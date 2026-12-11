@@ -98,7 +98,7 @@ def _write_database(operation: Callable[[Any], Result]) -> Result:
                 connect_timeout=10,
                 prepare_threshold=None,
             ) as connection,
-            connection.cursor() as cursor,
+            connection.cursor(row_factory=dict_row) as cursor,
         ):
             return operation(cursor)
     except psycopg.Error:

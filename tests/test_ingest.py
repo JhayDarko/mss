@@ -159,3 +159,25 @@ def test_submit_playing_now_never_opens_database(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_database_variant_lookup_supports_dict_rows(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "fallback-dashboard-key")
+
+    class DictRecordingCursor:
+        def execute(self, query: str) -> None:
+            assert "public.artists" in query
+
+        def fetchall(self):
+            return [
+                {"name": "Rose Villain", "name_key": "rose villain"},
+                {"name": "Nko", "name_key": "nko"},
+            ]
+
+    from core.ingest import _rules_with_database_variants
+    from core.normalize import load_rules
+
+    rules = _rules_with_database_variants(DictRecordingCursor(), load_rules())
+
+    assert rules.artist_variants["rose villain"] == "Rose Villain"
+    assert rules.artist_variants["nko"] == "Nko"

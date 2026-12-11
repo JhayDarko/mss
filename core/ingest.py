@@ -88,9 +88,9 @@ def _rules_with_database_variants(
         "select name, name_key from public.artists order by name_key"
     )
     variants = {
-        str(row[1]): str(row[0])
+        str(row["name_key"]): str(row["name"])
         for row in cursor.fetchall()
-        if row[0] and row[1]
+        if row["name"] and row["name_key"]
     }
     return replace(rules, artist_variants=variants)
 
@@ -140,7 +140,7 @@ def ingest_live_listens(
         track_row = cursor.fetchone()
         if track_row is None:
             continue
-        track_id = int(track_row[0])
+        track_id = int(track_row["id"])
 
         cursor.execute(
             """
@@ -189,7 +189,7 @@ def ingest_live_listens(
                 set role = excluded.role,
                     position = excluded.position
                 """,
-                (track_id, int(artist_row[0]), role, position),
+                (track_id, int(artist_row["id"]), role, position),
             )
 
         played_at = datetime.fromtimestamp(listen.listened_at, tz=UTC)
