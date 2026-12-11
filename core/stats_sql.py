@@ -520,6 +520,273 @@ offset %s
     return list(cursor.fetchall())
 
 
+def get_artist_profile(
+    cursor: Cursor[Any],
+    date_range: DateRange | None,
+    artist_name: str,
+    timezone_name: str,
+    limit: int = 20,
+) -> dict[str, Any]:
+    base, params = _base_ctes(date_range)
+    key = name_key(artist_name)
+    cursor.execute(
+        base
+        + """
+, artist_match as (
+    select id, name
+    from public.artists
+    where name_key = %s
+),
+artist_profile as (
+    select am.name,
+           count(distinct p.id) as plays,
+           count(distinct timezone(%s, p.played_at)::date) as active_days,
+           count(distinct (t.title_key, t.artist_keys)) as tracks,
+           count(distinct nullif(lower(btrim(t.album)), '')) as albums,
+           min(p.played_at) as first_play,
+           max(p.played_at) as last_play
+    from artist_match as am
+    join public.track_artists as ta on ta.artist_id = am.id
+    join filtered_plays as p on p.track_id = ta.track_id
+    join track_groups as t on t.track_id = p.track_id
+    group by am.id, am.name
+)
+select * from artist_profile
+""",
+        (*params, key, timezone_name),
+    )
+    profile = cursor.fetchone()
+    if not profile:
+        return {
+            "name": artist_name,
+            "plays": 0,
+            "active_days": 0,
+            "tracks": 0,
+            "albums": 0,
+            "first_play": None,
+            "last_play": None,
+            "top_tracks": [],
+            "top_albums": [],
+            "recent": [],
+        }
+
+    cursor.execute(
+        base
+        + """
+, artist_match as (
+    select id from public.artists where name_key = %s
+)
+select min(t.title) as title, t.artist_names as artists,
+       count(*) as plays,
+       count(distinct timezone(%s, p.played_at)::date) as active_days
+from filtered_plays as p
+join track_groups as t on t.track_id = p.track_id
+join public.track_artists as ta on ta.track_id = p.track_id
+join artist_match as am on am.id = ta.artist_id
+group by t.title_key, t.artist_keys, t.artist_names
+order by plays desc, lower(min(t.title)), t.artist_keys
+limit %s
+""",
+        (*params, key, timezone_name, limit),
+    )
+    top_tracks = list(cursor.fetchall())
+    cursor.execute(
+        base
+        + """
+, artist_match as (
+    select id from public.artists where name_key = %s
+)
+select min(t.album) as album,
+       count(*) as plays,
+       count(distinct timezone(%s, p.played_at)::date) as active_days,
+       count(distinct (t.title_key, t.artist_keys)) as tracks
+from filtered_plays as p
+join track_groups as t on t.track_id = p.track_id
+join public.track_artists as ta on ta.track_id = p.track_id
+join artist_match as am on am.id = ta.artist_id
+where t.album is not null and btrim(t.album) <> ''
+group by lower(btrim(t.album))
+order by plays desc, lower(min(t.album))
+limit %s
+""",
+        (*params, key, timezone_name, limit),
+    )
+    top_albums = list(cursor.fetchall())
+    cursor.execute(
+        base
+        + """
+, artist_match as (
+    select id from public.artists where name_key = %s
+)
+select p.played_at, t.title, t.album, t.artist_names as artists
+from filtered_plays as p
+join track_groups as t on t.track_id = p.track_id
+join public.track_artists as ta on ta.track_id = p.track_id
+join artist_match as am on am.id = ta.artist_id
+order by p.played_at desc, p.id desc
+limit %s
+""",
+        (*params, key, limit),
+    )
+    recent = list(cursor.fetchall())
+    return {
+        **profile,
+        "top_tracks": top_tracks,
+        "top_albums": top_albums,
+        "recent": recent,
+    }
+
+
+def get_track_profile(
+    cursor: Cursor[Any],
+    date_range: DateRange | None,
+    title: str,
+    artists: list[str],
+    timezone_name: str,
+    limit: int = 20,
+) -> dict[str, Any]:
+    base, params = _base_ctes(date_range)
+    artist_keys = sorted(name_key(artist) for artist in artists if name_key(artist))
+    cursor.execute(
+        base
+        + """
+, matching_tracks as (
+    select * from track_groups
+    where lower(btrim(title)) = lower(btrim(%s))
+      and (%s::text[] = array[]::text[] or artist_keys = %s::text[])
+)
+select min(mt.title) as title,
+       mt.artist_names as artists,
+       min(mt.album) as album,
+       count(distinct p.id) as plays,
+       count(distinct timezone(%s, p.played_at)::date) as active_days,
+       min(p.played_at) as first_play,
+       max(p.played_at) as last_play
+from filtered_plays as p
+join matching_tracks as mt on mt.track_id = p.track_id
+group by mt.artist_keys, mt.artist_names
+order by plays desc
+limit 1
+""",
+        (*params, title, artist_keys, artist_keys, timezone_name),
+    )
+    profile = cursor.fetchone()
+    if not profile:
+        return {
+            "title": title,
+            "artists": artists,
+            "album": None,
+            "plays": 0,
+            "active_days": 0,
+            "first_play": None,
+            "last_play": None,
+            "recent": [],
+        }
+
+    cursor.execute(
+        base
+        + """
+, matching_tracks as (
+    select * from track_groups
+    where lower(btrim(title)) = lower(btrim(%s))
+      and (%s::text[] = array[]::text[] or artist_keys = %s::text[])
+)
+select p.played_at, mt.album, mt.artist_names as artists
+from filtered_plays as p
+join matching_tracks as mt on mt.track_id = p.track_id
+order by p.played_at desc, p.id desc
+limit %s
+""",
+        (*params, title, artist_keys, artist_keys, limit),
+    )
+    return {**profile, "recent": list(cursor.fetchall())}
+
+
+def get_album_profile(
+    cursor: Cursor[Any],
+    date_range: DateRange | None,
+    album_name: str,
+    timezone_name: str,
+    limit: int = 20,
+) -> dict[str, Any]:
+    base, params = _base_ctes(date_range)
+    cursor.execute(
+        base
+        + """
+, matching_tracks as (
+    select * from track_groups
+    where lower(btrim(album)) = lower(btrim(%s))
+)
+select min(mt.album) as album,
+       count(distinct p.id) as plays,
+       count(distinct timezone(%s, p.played_at)::date) as active_days,
+       count(distinct (mt.title_key, mt.artist_keys)) as tracks,
+       array_agg(distinct a.name order by a.name) as artists,
+       min(p.played_at) as first_play,
+       max(p.played_at) as last_play
+from filtered_plays as p
+join matching_tracks as mt on mt.track_id = p.track_id
+join public.track_artists as ta on ta.track_id = mt.track_id
+join public.artists as a on a.id = ta.artist_id
+group by lower(btrim(mt.album))
+""",
+        (*params, album_name, timezone_name),
+    )
+    profile = cursor.fetchone()
+    if not profile:
+        return {
+            "album": album_name,
+            "plays": 0,
+            "active_days": 0,
+            "tracks": 0,
+            "artists": [],
+            "first_play": None,
+            "last_play": None,
+            "top_tracks": [],
+            "recent": [],
+        }
+
+    cursor.execute(
+        base
+        + """
+, matching_tracks as (
+    select * from track_groups
+    where lower(btrim(album)) = lower(btrim(%s))
+)
+select min(mt.title) as title, mt.artist_names as artists,
+       count(*) as plays,
+       count(distinct timezone(%s, p.played_at)::date) as active_days
+from filtered_plays as p
+join matching_tracks as mt on mt.track_id = p.track_id
+group by mt.title_key, mt.artist_keys, mt.artist_names
+order by plays desc, lower(min(mt.title)), mt.artist_keys
+limit %s
+""",
+        (*params, album_name, timezone_name, limit),
+    )
+    top_tracks = list(cursor.fetchall())
+    cursor.execute(
+        base
+        + """
+, matching_tracks as (
+    select * from track_groups
+    where lower(btrim(album)) = lower(btrim(%s))
+)
+select p.played_at, mt.title, mt.artist_names as artists
+from filtered_plays as p
+join matching_tracks as mt on mt.track_id = p.track_id
+order by p.played_at desc, p.id desc
+limit %s
+""",
+        (*params, album_name, limit),
+    )
+    return {
+        **profile,
+        "top_tracks": top_tracks,
+        "recent": list(cursor.fetchall()),
+    }
+
+
 def get_period_reports(
     cursor: Cursor[Any],
     timezone_name: str,

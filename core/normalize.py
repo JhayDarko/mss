@@ -317,7 +317,9 @@ def _split_artist_text(value: str, rules: Rules) -> list[str]:
         def restore(match: re.Match[str]) -> str:
             return protected[int(match.group(1))]
 
-        restored.append(marker_pattern.sub(restore, part).strip())
+        restored.append(
+            marker_pattern.sub(restore, part).strip().lstrip(".").strip()
+        )
     return restored
 
 

@@ -417,6 +417,19 @@ def test_new_analytics_routes_require_the_api_key(monkeypatch) -> None:
     assert [response.status_code for response in responses] == [401, 401, 401, 401]
 
 
+def test_entity_profile_routes_require_the_api_key(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        responses = [
+            client.get("/api/artist-profile?name=Rose%20Villain"),
+            client.get("/api/track-profile?title=CELL&artists=Nko"),
+            client.get("/api/album-profile?name=Trenches%20Baby"),
+        ]
+
+    assert [response.status_code for response in responses] == [401, 401, 401]
+
+
 def test_dashboard_is_served_without_exposing_statistics(monkeypatch) -> None:
     monkeypatch.delenv("APP_API_KEY", raising=False)
 

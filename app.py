@@ -28,8 +28,10 @@ from core.stats_sql import (
     ReportPeriod,
     TimelineUnit,
     get_activity,
+    get_album_profile,
     get_artist_lifecycle,
     get_artist_marathons,
+    get_artist_profile,
     get_collaborations,
     get_comparisons,
     get_data_quality,
@@ -46,6 +48,7 @@ from core.stats_sql import (
     get_summary,
     get_timeline,
     get_top,
+    get_track_profile,
     get_yearly_recap,
     resolve_date_range,
 )
@@ -178,6 +181,59 @@ def top(
             timezone_name=_timezone_name(),
             limit=limit,
             offset=offset,
+        )
+    )
+
+
+@app.get("/api/artist-profile", dependencies=[Depends(require_api_key)])
+def artist_profile(
+    name: str,
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> dict[str, Any]:
+    return _query_database(
+        lambda cursor: get_artist_profile(
+            cursor,
+            date_range,
+            name,
+            _timezone_name(),
+            limit,
+        )
+    )
+
+
+@app.get("/api/track-profile", dependencies=[Depends(require_api_key)])
+def track_profile(
+    title: str,
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+    artists: Annotated[list[str] | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> dict[str, Any]:
+    return _query_database(
+        lambda cursor: get_track_profile(
+            cursor,
+            date_range,
+            title,
+            artists or [],
+            _timezone_name(),
+            limit,
+        )
+    )
+
+
+@app.get("/api/album-profile", dependencies=[Depends(require_api_key)])
+def album_profile(
+    name: str,
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> dict[str, Any]:
+    return _query_database(
+        lambda cursor: get_album_profile(
+            cursor,
+            date_range,
+            name,
+            _timezone_name(),
+            limit,
         )
     )
 

@@ -20,6 +20,7 @@ remix	\s*(?:[-–—]\s*)?(?:\(\s*(?:remix|rmx)\s*\)|\[\s*(?:remix|rmx)\s*\]|(?<
 artist_title	^\s*(?P<artists>.+?,.+?)\s+[-–—]\s+(?P<title>.+?)\s*$
 artist_separator	\s+e\s+
 featuring	[\[(]\s*(?:con|feat(?:uring)?\.?|ft\.?)\s+(?P<names>[^)\]]+?)\s*[\])]\s*
+featuring	[\[(]\s*(?:feat(?:uring)?\.?|ft\.?)\s*\.\s*(?P<names>[^)\]]+?)\s*[\])]\s*
 featuring_with	[\[(]\s*with\s+(?P<names>[^)\]]+?)\s*[\])]\s*
 featuring	\s+[-–—]\s*(?:feat(?:uring)?\.?|ft\.?)\s+(?P<dash_names>.+?)\s*$
 producer	[\[(]\s*(?:con\s+)?prod(?:\.|uced)?(?:\s+by)?\s+[^)\]]+[\])]\s*

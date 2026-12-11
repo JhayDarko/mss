@@ -213,6 +213,18 @@
     .rank-subline { display: block; margin-top: 4px; color: var(--muted); font-size: .75rem; }
     .rank-table { max-height: min(66vh, 720px); overflow: auto; scrollbar-color: var(--moss) transparent; }
     .rank-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+    .entity-link { appearance: none; border: 0; padding: 0; background: transparent; color: var(--mint); font: inherit; font-weight: 700; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+    .entity-link:hover { color: var(--emerald); text-decoration: underline; text-underline-offset: 3px; }
+    .entity-profile-dialog { width: min(980px, calc(100vw - 28px)); max-height: calc(100vh - 28px); padding: 0; border: 1px solid var(--border); border-radius: 24px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+    .entity-profile-dialog::backdrop { background: rgb(11 31 23 / 78%); backdrop-filter: blur(8px); }
+    .profile-shell { max-height: calc(100vh - 28px); overflow: auto; }
+    .profile-header { position: sticky; top: 0; z-index: 3; display: flex; align-items: start; justify-content: space-between; gap: 16px; padding: 22px 24px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+    .profile-header h2 { margin: 3px 0 0; font-size: clamp(1.5rem, 3vw, 2.2rem); }
+    .profile-close { flex: 0 0 auto; }
+    .profile-content { padding: 18px 24px 24px; }
+    .profile-summary { margin-bottom: 16px; }
+    .profile-layout { align-items: start; }
+    .profile-list { max-height: 320px; overflow: auto; }
     .rank-options, .table-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: .78rem; }
     .rank-options select { min-height: 38px; }
     .table-pager { justify-content: space-between; margin-top: 10px; }
@@ -890,6 +902,31 @@
       </section>
     </div>
 
+    <dialog class="entity-profile-dialog" id="entity-profile-dialog">
+      <div class="profile-shell">
+        <header class="profile-header">
+          <div>
+            <div class="eyebrow" id="profile-kind">PERFIL</div>
+            <h2 id="profile-title">Detalle</h2>
+          </div>
+          <button class="secondary-button profile-close" id="profile-close" type="button">Cerrar</button>
+        </header>
+        <div class="profile-content">
+          <div class="report-summary-grid profile-summary" id="profile-summary"></div>
+          <div class="layout profile-layout">
+            <article class="panel col-6">
+              <div class="panel-header"><div><h3 id="profile-primary-list-title">Temas principales</h3><p id="profile-primary-list-caption">Las reproducciones más altas dentro del perfil.</p></div></div>
+              <div class="table-wrap profile-list" id="profile-primary-list"></div>
+            </article>
+            <article class="panel col-6">
+              <div class="panel-header"><div><h3>Reproducciones recientes</h3><p>Últimas escuchas registradas dentro del periodo.</p></div></div>
+              <div class="table-wrap profile-list" id="profile-recent-list"></div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
@@ -1098,7 +1135,18 @@
           } else {
             let value = item[column.key];
             if (column.format) value = column.format(value, item);
-            addCell(row, value, column.numeric ? "number-cell" : "");
+            if (column.profile) {
+              const cell = document.createElement("td");
+              const button = document.createElement("button");
+              button.type = "button";
+              button.className = "entity-link";
+              button.textContent = value == null ? "—" : String(value);
+              button.addEventListener("click", () => openEntityProfile(column.profile, item, value));
+              cell.append(button);
+              row.append(cell);
+            } else {
+              addCell(row, value, column.numeric ? "number-cell" : "");
+            }
           }
         }
         body.append(row);
@@ -1161,6 +1209,94 @@
 
     function resetTablePages() {
       tablePageOffsets.clear();
+    }
+
+    async function openEntityProfile(profile, item, value) {
+      const dialog = document.getElementById("entity-profile-dialog");
+      const kind = { artist: "PERFIL DE ARTISTA", track: "PERFIL DE CANCIÓN", album: "PERFIL DE ÁLBUM" }[profile];
+      document.getElementById("profile-kind").textContent = kind;
+      document.getElementById("profile-title").textContent = String(value || "Detalle");
+      renderStatCards("profile-summary", [["Cargando", "Perfil"]]);
+      document.getElementById("profile-primary-list").replaceChildren();
+      document.getElementById("profile-recent-list").replaceChildren();
+      if (!dialog.open) dialog.showModal();
+
+      const params = rangeParams();
+      try {
+        let data;
+        if (profile === "artist") {
+          params.set("name", String(value));
+          data = await request("artist-profile", params);
+          document.getElementById("profile-title").textContent = data.name || value;
+          renderStatCards("profile-summary", [
+            ["Reproducciones totales", formatNumber(data.plays)],
+            ["Días activos", formatNumber(data.activeDays || data.active_days)],
+            ["Canciones distintas", formatNumber(data.tracks)],
+            ["Álbumes", formatNumber(data.albums)],
+            ["Primera escucha", formatDateTime(data.first_play)],
+            ["Última escucha", formatDateTime(data.last_play)],
+            ["Duración real", "No disponible en el CSV"]
+          ]);
+          document.getElementById("profile-primary-list-title").textContent = "Temas principales";
+          renderPaginatedTable("profile-primary-list", data.top_tracks, [
+            { label: "Canción", key: "title", profile: "track" },
+            { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
+            { label: "Días activos", key: "active_days", numeric: true, format: formatNumber }
+          ]);
+          renderPaginatedTable("profile-recent-list", data.recent, [
+            { label: "Fecha", key: "played_at", format: formatDateTime },
+            { label: "Canción", key: "title", profile: "track" },
+            { label: "Álbum", key: "album", profile: "album" }
+          ]);
+        } else if (profile === "track") {
+          params.set("title", String(item.title || value));
+          for (const artist of item.artists || []) params.append("artists", artist);
+          data = await request("track-profile", params);
+          document.getElementById("profile-title").textContent = data.title || value;
+          renderStatCards("profile-summary", [
+            ["Reproducciones totales", formatNumber(data.plays)],
+            ["Días activos", formatNumber(data.active_days)],
+            ["Artistas", formatArtists(data.artists)],
+            ["Álbum", data.album || "Sencillo / no identificado"],
+            ["Primera escucha", formatDateTime(data.first_play)],
+            ["Última escucha", formatDateTime(data.last_play)],
+            ["Duración real", "No disponible en el CSV"]
+          ]);
+          document.getElementById("profile-primary-list-title").textContent = "Créditos";
+          renderPaginatedTable("profile-primary-list", (data.artists || []).map(name => ({ name })), [
+            { label: "Artista", key: "name", profile: "artist" }
+          ]);
+          renderPaginatedTable("profile-recent-list", data.recent, [
+            { label: "Fecha", key: "played_at", format: formatDateTime },
+            { label: "Álbum", key: "album", profile: "album" }
+          ]);
+        } else {
+          params.set("name", String(item.album || value));
+          data = await request("album-profile", params);
+          document.getElementById("profile-title").textContent = data.album || value;
+          renderStatCards("profile-summary", [
+            ["Reproducciones totales", formatNumber(data.plays)],
+            ["Días activos", formatNumber(data.active_days)],
+            ["Canciones distintas", formatNumber(data.tracks)],
+            ["Artistas", formatNumber((data.artists || []).length)],
+            ["Primera escucha", formatDateTime(data.first_play)],
+            ["Última escucha", formatDateTime(data.last_play)],
+            ["Duración real", "No disponible en el CSV"]
+          ]);
+          document.getElementById("profile-primary-list-title").textContent = "Temas del álbum";
+          renderPaginatedTable("profile-primary-list", data.top_tracks, [
+            { label: "Canción", key: "title", profile: "track" },
+            { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
+            { label: "Días activos", key: "active_days", numeric: true, format: formatNumber }
+          ]);
+          renderPaginatedTable("profile-recent-list", data.recent, [
+            { label: "Fecha", key: "played_at", format: formatDateTime },
+            { label: "Canción", key: "title", profile: "track" }
+          ]);
+        }
+      } catch (error) {
+        renderStatCards("profile-summary", [["Estado", error instanceof Error ? error.message : "No se pudo cargar el perfil"]]);
+      }
     }
 
     function renderSummary(summary) {
@@ -1524,17 +1660,17 @@
       renderStatCards("current-year-summary", entries);
       renderPaginatedTable("year-artists-table", rankings.artists, [
         { label: "#", rank: true },
-        { label: "Artista", key: "name" },
+        { label: "Artista", key: "name", profile: "artist" },
         { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber }
       ]);
       renderPaginatedTable("year-tracks-table", rankings.tracks, [
         { label: "#", rank: true },
-        { label: "Canción · artistas", key: "title", format: (value, row) => `${value} — ${formatArtists(row.artists)}` },
+        { label: "Canción · artistas", key: "title", profile: "track", format: (value, row) => `${value} — ${formatArtists(row.artists)}` },
         { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber }
       ]);
       renderPaginatedTable("year-albums-table", rankings.albums, [
         { label: "#", rank: true },
-        { label: "Álbum", key: "album" },
+        { label: "Álbum", key: "album", profile: "album" },
         { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber }
       ]);
     }
@@ -1637,7 +1773,7 @@
       document.getElementById("album-rank-caption").textContent = `Orden: ${metricLabel(albumMetric)}`;
       const artistColumns = [
         { label: "#", rank: true },
-        { label: "Artista", key: "name" },
+        { label: "Artista", key: "name", profile: "artist" },
         { label: metricLabel(artistMetric), key: "rank_value", numeric: true, format: value => metricValue(value, artistMetric) }
       ];
       if (artistMetric !== "plays") {
@@ -1645,7 +1781,7 @@
       }
       const trackColumns = [
         { label: "#", rank: true },
-        { label: "Canción · artistas", key: "title", format: (value, row) => `${value} — ${formatArtists(row.artists)}` },
+        { label: "Canción · artistas", key: "title", profile: "track", format: (value, row) => `${value} — ${formatArtists(row.artists)}` },
         { label: metricLabel(trackMetric), key: "rank_value", numeric: true, format: value => metricValue(value, trackMetric) }
       ];
       if (trackMetric !== "plays") {
@@ -1653,7 +1789,7 @@
       }
       const albumColumns = [
         { label: "#", rank: true },
-        { label: "Álbum", key: "album" },
+        { label: "Álbum", key: "album", profile: "album" },
         { label: "Canciones", key: "tracks", numeric: true, format: formatNumber },
         { label: metricLabel(albumMetric), key: "rank_value", numeric: true, format: value => metricValue(value, albumMetric) }
       ];
@@ -1858,7 +1994,7 @@
       } else if (tabId === "panel-explore") {
         renderDiscoveries(data.newArtists);
         renderPaginatedTable("artist-lifecycle-table", data.lifecycle, [
-          { label: "Artista", key: "name" },
+          { label: "Artista", key: "name", profile: "artist" },
           { label: "Primera escucha", key: "first_day", format: formatDate },
           { label: "Última escucha", key: "last_day", format: formatDate },
           { label: "Regresos ≥30 días", key: "comebacks", numeric: true, format: formatNumber },
@@ -1884,9 +2020,9 @@
         ]);
         renderPaginatedTable("recent-table", data.recent, [
           { label: "Fecha", key: "played_at", format: formatDateTime },
-          { label: "Canción", key: "title" },
+          { label: "Canción", key: "title", profile: "track" },
           { label: "Artistas", key: "artists", format: formatArtists },
-          { label: "Álbum", key: "album" }
+          { label: "Álbum", key: "album", profile: "album" }
         ]);
       } else if (tabId === "panel-insights") {
         renderInsights(data, summary);
@@ -2094,6 +2230,9 @@
       requestAnimationFrame(() => {
         for (const chart of charts.values()) chart.resize();
       });
+    });
+    document.getElementById("profile-close").addEventListener("click", () => {
+      document.getElementById("entity-profile-dialog").close();
     });
     document.getElementById("range-select").addEventListener("change", () => {
       document.getElementById("from-date").value = "";

@@ -147,6 +147,56 @@ def test_normalizes_unicode_to_nfc_without_dropping_symbols() -> None:
     ]
 
 
+def test_normalizes_leading_dot_before_oniria_featuring_credit() -> None:
+    result = normalize_track(
+        "Ysy A",
+        "YSYSMO",
+        "24/7 6.5 (feat .ONIRIA & JERE KLEIN)",
+        RULES,
+    )
+
+    assert result.title == "24/7 6.5"
+    assert result.artists == [
+        ("Ysy A", "primary", 0),
+        ("ONIRIA", "featuring", 1),
+        ("JERE KLEIN", "featuring", 2),
+    ]
+
+
+def test_keeps_rose_villain_nko_and_guali_as_separate_features() -> None:
+    result = normalize_track(
+        "Rondodasosa",
+        "Trenches Baby",
+        "CELL (feat. Nko, Rose Villain & Ghali)",
+        RULES,
+    )
+
+    assert result.title == "CELL"
+    assert result.artists == [
+        ("Rondodasosa", "primary", 0),
+        ("Nko", "featuring", 1),
+        ("Rose Villain", "featuring", 2),
+        ("Ghali", "featuring", 3),
+    ]
+
+
+def test_repairs_malformed_cell_rose_nko_credit() -> None:
+    result = normalize_track(
+        "Rondodasosa",
+        "Trenches Baby",
+        "CELL (feat. Rose Nko, Villain & Ghali)",
+        RULES,
+    )
+
+    assert result.title == "CELL"
+    assert result.artists == [
+        ("Rondodasosa", "primary", 0),
+        ("Nko", "featuring", 1),
+        ("Rose Villain", "featuring", 2),
+        ("Ghali", "featuring", 3),
+    ]
+
+
 def test_removes_title_noise_but_preserves_version_words() -> None:
     result = normalize_track(
         "Artist", None, "Song (Official Music Video) - Remix 4K", RULES
