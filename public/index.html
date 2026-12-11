@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Last.fm Stats Lite</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #10131a;
+      --surface: #181d27;
+      --surface-raised: #202735;
+      --border: #2b3444;
+      --text: #f3f5f8;
+      --muted: #a4afbf;
+      --accent: #ff6b73;
+      --accent-soft: #42272f;
+      --green: #67d6ac;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    button, input, select { font: inherit; }
+    button, select, input {
+      min-height: 42px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--surface-raised);
+      color: var(--text);
+      padding: 0 12px;
+    }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    a { color: var(--accent); }
+    .shell { max-width: 1440px; margin: auto; padding: 28px clamp(16px, 3vw, 42px) 48px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 26px; }
+    h1 { margin: 0; font-size: clamp(1.55rem, 3vw, 2.25rem); letter-spacing: -.04em; }
+    h2 { margin: 0 0 18px; font-size: 1.08rem; }
+    h3 { margin: 0 0 10px; font-size: .92rem; color: var(--muted); font-weight: 600; }
+    p { color: var(--muted); }
+    .brand { display: flex; gap: 13px; align-items: center; }
+    .brand-mark { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
+    .brand-subtitle { margin: 5px 0 0; font-size: .88rem; color: var(--muted); }
+    .header-actions, .filters, .filter-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .filters { padding: 16px; margin-bottom: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+    .filter-group label { color: var(--muted); font-size: .85rem; }
+    .filter-group { gap: 8px; }
+    .primary { color: #1b1012; background: var(--accent); border-color: var(--accent); font-weight: 700; }
+    .primary:hover { background: #ff8990; }
+    .cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .card, .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+    .card { padding: 17px; min-height: 110px; }
+    .card-label { color: var(--muted); font-size: .82rem; }
+    .card-value { margin-top: 9px; font-size: clamp(1.25rem, 2vw, 1.8rem); font-weight: 750; letter-spacing: -.03em; overflow-wrap: anywhere; }
+    .card-detail { display: block; margin-top: 5px; font-size: .8rem; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+    .panel { min-width: 0; padding: 19px; }
+    .span-12 { grid-column: span 12; }
+    .span-8 { grid-column: span 8; }
+    .span-7 { grid-column: span 7; }
+    .span-6 { grid-column: span 6; }
+    .span-5 { grid-column: span 5; }
+    .span-4 { grid-column: span 4; }
+    .chart-wrap { position: relative; width: 100%; height: 280px; }
+    .chart-wrap.short { height: 230px; }
+    .panel-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .panel-title-row h2 { margin: 0; }
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    th, td { padding: 10px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-size: .78rem; font-weight: 650; white-space: nowrap; }
+    td:last-child, th:last-child { text-align: right; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .rank { color: var(--muted); width: 35px; }
+    .muted { color: var(--muted); }
+    .error { display: none; padding: 13px 15px; border: 1px solid #713a43; border-radius: 10px; background: #321f25; color: #ffc0c4; margin: 0 0 18px; }
+    .status { color: var(--muted); font-size: .85rem; }
+    .key-gate { position: fixed; inset: 0; z-index: 5; display: none; place-items: center; padding: 20px; background: rgb(7 9 13 / 86%); backdrop-filter: blur(7px); }
+    .key-gate.open { display: grid; }
+    .key-card { width: min(100%, 430px); padding: 25px; border: 1px solid var(--border); border-radius: 17px; background: var(--surface); box-shadow: 0 22px 80px #0008; }
+    .key-card h2 { margin-bottom: 8px; }
+    .key-card p { margin: 0 0 18px; line-height: 1.5; }
+    .key-form { display: grid; gap: 10px; }
+    .key-form input { width: 100%; }
+    .key-error { min-height: 1.2em; color: #ff9aa1; font-size: .86rem; }
+    .empty { color: var(--muted); text-align: center; padding: 22px 8px; }
+    footer { padding-top: 6px; color: var(--muted); font-size: .8rem; text-align: center; }
+
+    @media (max-width: 1060px) {
+      .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .span-8, .span-7, .span-5, .span-4 { grid-column: span 6; }
+    }
+    @media (max-width: 680px) {
+      .shell { padding-top: 18px; }
+      header { align-items: flex-start; }
+      .header-actions { justify-content: flex-end; }
+      .filters { align-items: stretch; }
+      .filter-group { width: 100%; justify-content: space-between; }
+      .filter-group select, .filter-group input { flex: 1; min-width: 105px; }
+      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+      .card { padding: 13px; min-height: 98px; }
+      .span-12, .span-8, .span-7, .span-6, .span-5, .span-4 { grid-column: span 12; }
+      .panel { padding: 15px; }
+      .chart-wrap { height: 245px; }
+      header .header-actions button { padding: 0 9px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
+    <div class="key-card">
+      <h2 id="key-title">Acceso privado</h2>
+      <p>Introduce tu clave de API para cargar tus estadísticas. Se guarda únicamente en este navegador.</p>
+      <form class="key-form" id="key-form">
+        <input id="api-key" type="password" autocomplete="current-password" placeholder="APP_API_KEY" required>
+        <button class="primary" type="submit">Entrar</button>
+        <div class="key-error" id="key-error" aria-live="polite"></div>
+      </form>
+    </div>
+  </div>
+
+  <main class="shell">
+    <header>
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">lf</div>
+        <div>
+          <h1>Tu música, en números</h1>
+          <p class="brand-subtitle">Estadísticas personales de Last.fm</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="status" id="load-status" aria-live="polite"></span>
+        <button id="refresh-button" type="button">Actualizar</button>
+        <button id="logout-button" type="button" aria-label="Cerrar sesión">Salir</button>
+      </div>
+    </header>
+
+    <div class="error" id="page-error" role="alert"></div>
+
+    <section class="filters" aria-label="Filtros de estadísticas">
+      <div class="filter-group">
+        <label for="range-select">Periodo</label>
+        <select id="range-select">
+          <option value="all">Todo el tiempo</option>
+          <option value="today">Hoy</option>
+          <option value="7d">Últimos 7 días</option>
+          <option value="30d">Últimos 30 días</option>
+          <option value="month">Este mes</option>
+          <option value="year">Este año</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="from-date">Desde</label>
+        <input id="from-date" type="date">
+        <label for="to-date">Hasta</label>
+        <input id="to-date" type="date">
+      </div>
+      <div class="filter-group">
+        <label for="timeline-unit">Gráfico</label>
+        <select id="timeline-unit">
+          <option value="day">Por día</option>
+          <option value="week">Por semana</option>
+          <option value="month">Por mes</option>
+          <option value="year">Por año</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="artist-role">Artistas</label>
+        <select id="artist-role">
+          <option value="all">Todos los créditos</option>
+          <option value="primary">Principales</option>
+          <option value="featuring">Featurings</option>
+        </select>
+      </div>
+      <button class="primary" id="apply-filters" type="button">Aplicar</button>
+    </section>
+
+    <section class="cards" id="summary-cards" aria-label="Resumen"></section>
+
+    <section class="grid">
+      <article class="panel span-8">
+        <div class="panel-title-row"><h2>Actividad a lo largo del tiempo</h2></div>
+        <div class="chart-wrap"><canvas id="timeline-chart" aria-label="Reproducciones y artistas por periodo"></canvas></div>
+      </article>
+      <article class="panel span-4">
+        <h2>Actividad por hora</h2>
+        <div class="chart-wrap"><canvas id="hour-chart" aria-label="Reproducciones por hora"></canvas></div>
+      </article>
+    </section>
+
+    <section class="grid">
+      <article class="panel span-4">
+        <h2>Días de la semana</h2>
+        <div class="chart-wrap short"><canvas id="weekday-chart" aria-label="Reproducciones por día de la semana"></canvas></div>
+      </article>
+      <article class="panel span-4">
+        <h2>Artistas nuevos por mes</h2>
+        <div class="table-wrap" id="new-artists-table"></div>
+      </article>
+      <article class="panel span-4">
+        <h2>Rachas</h2>
+        <div id="streak-summary"></div>
+        <div class="table-wrap" id="artist-streaks-table"></div>
+      </article>
+    </section>
+
+    <section class="grid">
+      <article class="panel span-4">
+        <h2>Artistas más escuchados</h2>
+        <div class="table-wrap" id="top-artists-table"></div>
+      </article>
+      <article class="panel span-4">
+        <h2>Canciones más escuchadas</h2>
+        <div class="table-wrap" id="top-tracks-table"></div>
+      </article>
+      <article class="panel span-4">
+        <h2>Álbumes más escuchados</h2>
+        <div class="table-wrap" id="top-albums-table"></div>
+      </article>
+    </section>
+
+    <section class="grid">
+      <article class="panel span-6">
+        <h2>Obsesiones de un día</h2>
+        <div class="table-wrap" id="obsessions-table"></div>
+      </article>
+      <article class="panel span-6">
+        <h2>Artistas con más featurings</h2>
+        <div class="table-wrap" id="featured-table"></div>
+      </article>
+    </section>
+
+    <section class="grid">
+      <article class="panel span-6">
+        <h2>Colaboraciones más frecuentes</h2>
+        <div class="table-wrap" id="pairs-table"></div>
+      </article>
+      <article class="panel span-6">
+        <h2>Reproducciones recientes</h2>
+        <div class="table-wrap" id="recent-table"></div>
+      </article>
+    </section>
+
+    <footer>Las reproducciones de una colaboración cuentan completas para cada artista acreditado.</footer>
+  </main>
+
+  <script>
+    "use strict";
+
+    const numberFormat = new Intl.NumberFormat("es-ES");
+    const dateFormat = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium" });
+    const dateTimeFormat = new Intl.DateTimeFormat("es-ES", {
+      dateStyle: "medium",
+      timeStyle: "short"
+    });
+    const gate = document.getElementById("key-gate");
+    const keyInput = document.getElementById("api-key");
+    const keyError = document.getElementById("key-error");
+    const pageError = document.getElementById("page-error");
+    const loadStatus = document.getElementById("load-status");
+    const charts = new Map();
+    let apiKey = localStorage.getItem("lastfm-api-key") || "";
+
+    function showGate(message = "") {
+      gate.classList.add("open");
+      keyError.textContent = message;
+      keyInput.focus();
+    }
+
+    function hideGate() {
+      gate.classList.remove("open");
+      keyError.textContent = "";
+    }
+
+    function clearKey() {
+      apiKey = "";
+      localStorage.removeItem("lastfm-api-key");
+      showGate("La clave no es válida o ya no está configurada.");
+    }
+
+    async function request(path, params) {
+      const response = await fetch(`/api/${path}?${params.toString()}`, {
+        headers: { "X-API-Key": apiKey }
+      });
+      if (response.status === 401) {
+        clearKey();
+        throw new Error("La clave no es válida.");
+      }
+      if (!response.ok) {
+        throw new Error(response.status === 503
+          ? "El servicio no está disponible. Comprueba la conexión y la configuración."
+          : "No se pudieron cargar las estadísticas. Revisa los filtros.");
+      }
+      return response.json();
+    }
+
+    function rangeParams() {
+      const from = document.getElementById("from-date").value;
+      const to = document.getElementById("to-date").value;
+      const params = new URLSearchParams();
+      if (from || to) {
+        if (!from || !to) {
+          throw new Error("Selecciona las dos fechas para aplicar un rango personalizado.");
+        }
+        params.set("from", from);
+        params.set("to", to);
+      } else {
+        params.set("range", document.getElementById("range-select").value);
+      }
+      return params;
+    }
+
+    function withParams(path, params, extra = {}) {
+      const result = new URLSearchParams(params);
+      for (const [key, value] of Object.entries(extra)) result.set(key, value);
+      return request(path, result);
+    }
+
+    function showPageError(message) {
+      pageError.textContent = message;
+      pageError.style.display = message ? "block" : "none";
+    }
+
+    function formatNumber(value) {
+      return numberFormat.format(Number(value || 0));
+    }
+
+    function formatDate(value) {
+      if (!value) return "—";
+      const parsed = new Date(`${value}T12:00:00`);
+      return Number.isNaN(parsed.getTime()) ? String(value) : dateFormat.format(parsed);
+    }
+
+    function formatDateTime(value) {
+      if (!value) return "—";
+      const parsed = new Date(value);
+      return Number.isNaN(parsed.getTime()) ? String(value) : dateTimeFormat.format(parsed);
+    }
+
+    function displayArtists(artists) {
+      if (Array.isArray(artists)) return artists.join(", ") || "—";
+      if (typeof artists === "string") {
+        try {
+          const parsed = JSON.parse(artists);
+          return Array.isArray(parsed) ? parsed.join(", ") || "—" : artists;
+        } catch {
+          return artists || "—";
+        }
+      }
+      return "—";
+    }
+
+    function renderTable(containerId, rows, columns) {
+      const container = document.getElementById(containerId);
+      container.replaceChildren();
+      if (!rows || rows.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "Sin datos en este periodo.";
+        container.append(empty);
+        return;
+      }
+      const table = document.createElement("table");
+      const head = document.createElement("thead");
+      const headerRow = document.createElement("tr");
+      for (const column of columns) {
+        const cell = document.createElement("th");
+        cell.textContent = column.label;
+        headerRow.append(cell);
+      }
+      head.append(headerRow);
+      table.append(head);
+      const body = document.createElement("tbody");
+      rows.forEach((row, index) => {
+        const tableRow = document.createElement("tr");
+        for (const column of columns) {
+          const cell = document.createElement("td");
+          if (column.rank) {
+            cell.className = "rank";
+            cell.textContent = String(index + 1);
+          } else {
+            const value = row[column.key];
+            cell.textContent = column.format ? column.format(value, row) : String(value ?? "—");
+          }
+          tableRow.append(cell);
+        }
+        body.append(tableRow);
+      });
+      table.append(body);
+      container.append(table);
+    }
+
+    function renderCards(summary) {
+      const items = [
+        ["Reproducciones", summary.total_plays],
+        ["Canciones únicas", summary.unique_tracks],
+        ["Artistas", summary.unique_artists],
+        ["Álbumes", summary.unique_albums],
+        ["Días activos", summary.active_days],
+        ["Promedio / día activo", summary.average_plays_per_active_day]
+      ];
+      const container = document.getElementById("summary-cards");
+      container.replaceChildren();
+      for (const [label, value] of items) {
+        const card = document.createElement("article");
+        card.className = "card";
+        const title = document.createElement("div");
+        title.className = "card-label";
+        title.textContent = label;
+        const number = document.createElement("div");
+        number.className = "card-value";
+        number.textContent = formatNumber(value);
+        card.append(title, number);
+        container.append(card);
+      }
+      const peak = summary.peak_day;
+      if (peak) {
+        const card = document.createElement("article");
+        card.className = "card";
+        card.innerHTML = "";
+        const title = document.createElement("div");
+        title.className = "card-label";
+        title.textContent = "Día más activo";
+        const value = document.createElement("div");
+        value.className = "card-value";
+        value.textContent = formatNumber(peak.plays);
+        const detail = document.createElement("span");
+        detail.className = "card-detail";
+        detail.textContent = formatDate(peak.day);
+        card.append(title, value, detail);
+        container.append(card);
+      }
+    }
+
+    function drawChart(id, config) {
+      const canvas = document.getElementById(id);
+      const oldChart = charts.get(id);
+      if (oldChart) oldChart.destroy();
+      if (typeof Chart === "undefined") {
+        const message = document.createElement("div");
+        message.className = "empty";
+        message.textContent = "No se pudo cargar el servicio de gráficos.";
+        canvas.replaceWith(message);
+        return;
+      }
+      charts.set(id, new Chart(canvas, config));
+    }
+
+    function chartOptions() {
+      return {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { color: "#a4afbf", usePointStyle: true } }
+        },
+        scales: {
+          x: { ticks: { color: "#a4afbf" }, grid: { color: "#2b3444" } },
+          y: { beginAtZero: true, ticks: { color: "#a4afbf" }, grid: { color: "#2b3444" } }
+        }
+      };
+    }
+
+    function renderTimeline(rows) {
+      const labels = rows.map(row => formatDate(row.period));
+      drawChart("timeline-chart", {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Reproducciones",
+              data: rows.map(row => row.plays),
+              borderColor: "#ff6b73",
+              backgroundColor: "rgb(255 107 115 / 15%)",
+              fill: true,
+              tension: .28
+            },
+            {
+              label: "Artistas distintos",
+              data: rows.map(row => row.artists),
+              borderColor: "#67d6ac",
+              backgroundColor: "transparent",
+              yAxisID: "artists",
+              tension: .28
+            }
+          ]
+        },
+        options: {
+          ...chartOptions(),
+          scales: {
+            ...chartOptions().scales,
+            artists: {
+              position: "right",
+              beginAtZero: true,
+              grid: { drawOnChartArea: false },
+              ticks: { color: "#a4afbf" }
+            }
+          }
+        }
+      });
+    }
+
+    function renderActivity(id, rows, key, labels, horizontal = false) {
+      const values = new Map(rows.map(row => [Number(row[key]), Number(row.plays)]));
+      const data = labels.map((_, index) => values.get(index + (key === "weekday" ? 1 : 0)) || 0);
+      drawChart(id, {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [{
+            label: "Reproducciones",
+            data,
+            backgroundColor: "#ff6b73",
+            borderRadius: 5
+          }]
+        },
+        options: {
+          ...chartOptions(),
+          indexAxis: horizontal ? "y" : "x",
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    function renderStreaks(data) {
+      const longest = data.overall || {};
+      const summary = document.getElementById("streak-summary");
+      summary.replaceChildren();
+      const message = document.createElement("p");
+      message.className = "muted";
+      message.textContent = longest.longest_days
+        ? `${formatNumber(longest.longest_days)} días seguidos · ${formatDate(longest.started_at)} — ${formatDate(longest.ended_at)}`
+        : "No hay rachas en este periodo.";
+      summary.append(message);
+      renderTable("artist-streaks-table", data.by_artist, [
+        { label: "Artista", key: "name" },
+        { label: "Días", key: "longest_days", format: formatNumber }
+      ]);
+    }
+
+    function renderData(data) {
+      renderCards(data.summary);
+      renderTimeline(data.timeline);
+      renderActivity(
+        "hour-chart",
+        data.activity.by_hour,
+        "hour",
+        Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, "0")}:00`)
+      );
+      renderActivity(
+        "weekday-chart",
+        data.activity.by_weekday,
+        "weekday",
+        ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"],
+        true
+      );
+      renderTable("new-artists-table", data.newArtists, [
+        { label: "Mes", key: "month", format: formatDate },
+        { label: "Artistas", key: "artists", format: formatNumber }
+      ]);
+      renderStreaks(data.streaks);
+      renderTable("top-artists-table", data.artists, [
+        { label: "#", rank: true },
+        { label: "Artista", key: "name" },
+        { label: "Repros.", key: "plays", format: formatNumber }
+      ]);
+      renderTable("top-tracks-table", data.tracks, [
+        { label: "#", rank: true },
+        { label: "Canción", key: "title" },
+        { label: "Artistas", key: "artists", format: displayArtists },
+        { label: "Repros.", key: "plays", format: formatNumber }
+      ]);
+      renderTable("top-albums-table", data.albums, [
+        { label: "#", rank: true },
+        { label: "Álbum", key: "album" },
+        { label: "Repros.", key: "plays", format: formatNumber }
+      ]);
+      renderTable("obsessions-table", data.obsessions, [
+        { label: "Día", key: "day", format: formatDate },
+        { label: "Canción", key: "title" },
+        { label: "Artistas", key: "artists", format: displayArtists },
+        { label: "Repros.", key: "plays", format: formatNumber }
+      ]);
+      renderTable("featured-table", data.collabs.top_featurings, [
+        { label: "#", rank: true },
+        { label: "Artista invitado", key: "name" },
+        { label: "Repros.", key: "plays", format: formatNumber }
+      ]);
+      renderTable("pairs-table", data.collabs.top_pairs, [
+        { label: "Artista 1", key: "artist_1" },
+        { label: "Artista 2", key: "artist_2" },
+        { label: "Repros. juntos", key: "plays", format: formatNumber }
+      ]);
+      renderTable("recent-table", data.recent, [
+        { label: "Fecha", key: "played_at", format: formatDateTime },
+        { label: "Canción", key: "title" },
+        { label: "Artistas", key: "artists", format: displayArtists }
+      ]);
+    }
+
+    async function loadDashboard() {
+      if (!apiKey) {
+        showGate();
+        return;
+      }
+      hideGate();
+      showPageError("");
+      loadStatus.textContent = "Cargando…";
+      try {
+        const params = rangeParams();
+        const timelineParams = new URLSearchParams(params);
+        timelineParams.set("by", document.getElementById("timeline-unit").value);
+        const artistParams = new URLSearchParams(params);
+        artistParams.set("entity", "artist");
+        artistParams.set("role", document.getElementById("artist-role").value);
+        const trackParams = new URLSearchParams(params);
+        trackParams.set("entity", "track");
+        const albumParams = new URLSearchParams(params);
+        albumParams.set("entity", "album");
+        const limitParams = new URLSearchParams(params);
+        limitParams.set("limit", "10");
+        const [
+          summary, timeline, activity, newArtists, streaks,
+          artists, tracks, albums, obsessions, collabs, recent
+        ] = await Promise.all([
+          request("summary", params),
+          request("timeline", timelineParams),
+          request("activity", params),
+          request("new-artists", params),
+          request("streaks", params),
+          request("top", artistParams),
+          request("top", trackParams),
+          request("top", albumParams),
+          request("obsessions", limitParams),
+          request("collabs", limitParams),
+          withParams("recent", params, { limit: "20" })
+        ]);
+        renderData({
+          summary, timeline, activity, newArtists, streaks,
+          artists, tracks, albums, obsessions, collabs, recent
+        });
+        loadStatus.textContent = "Actualizado";
+      } catch (error) {
+        if (error instanceof Error) showPageError(error.message);
+        loadStatus.textContent = "No actualizado";
+      }
+    }
+
+    document.getElementById("key-form").addEventListener("submit", event => {
+      event.preventDefault();
+      apiKey = keyInput.value.trim();
+      if (!apiKey) return;
+      localStorage.setItem("lastfm-api-key", apiKey);
+      loadDashboard();
+    });
+    document.getElementById("apply-filters").addEventListener("click", loadDashboard);
+    document.getElementById("refresh-button").addEventListener("click", loadDashboard);
+    document.getElementById("logout-button").addEventListener("click", () => {
+      apiKey = "";
+      localStorage.removeItem("lastfm-api-key");
+      showGate();
+    });
+    document.getElementById("range-select").addEventListener("change", () => {
+      document.getElementById("from-date").value = "";
+      document.getElementById("to-date").value = "";
+    });
+    document.getElementById("timeline-unit").addEventListener("change", loadDashboard);
+    document.getElementById("artist-role").addEventListener("change", loadDashboard);
+
+    if (apiKey) loadDashboard();
+    else showGate();
+  </script>
+</body>
+</html>

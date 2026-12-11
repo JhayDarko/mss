@@ -1,0 +1,20 @@
+# Lines are tab-separated: kind<TAB>regular expression.
+# Kinds: noise, remix, artist_title, featuring, producer, artist_producer, artist_noise.
+noise	[\[(]\s*official\s+music\s+video\s*[\])]\s*
+noise	[\[(]\s*official\s+video\s*[\])]\s*
+noise	[\[(]\s*official\s+audio\s*[\])]\s*
+noise	[\[(]\s*lyric\s+video\s*[\])]\s*
+noise	[\[(]\s*lyrics?\s*[\])]\s*
+noise	[\[(]\s*visualizer\s*[\])]\s*
+noise	[\[(]\s*video\s+oficial\s*[\])]\s*
+noise	[\[(]\s*audio\s+oficial\s*[\])]\s*
+noise	[\[(]\s*letra\s*[\])]\s*
+noise	(?:\s*[\[(]\s*(?:HD|4K)\s*[\])]\s*|\s+(?:HD|4K))$
+remix	\s*(?:[-–—]\s*)?(?:\(\s*(?:remix|rmx)\s*\)|\[\s*(?:remix|rmx)\s*\]|(?<!\w)(?:remix|rmx))\s*$
+artist_title	^\s*(?P<artists>.+?,.+?)\s+[-–—]\s+(?P<title>.+?)\s*$
+featuring	[\[(]\s*(?:con|feat(?:uring)?\.?|ft\.?|with)\s+(?P<names>[^)\]]+?)\s*[\])]\s*
+featuring	\s+[-–—]\s*(?:feat(?:uring)?\.?|ft\.?)\s+(?P<dash_names>.+?)\s*$
+producer	[\[(]\s*(?:con\s+)?prod(?:\.|uced)?(?:\s+by)?\s+[^)\]]+[\])]\s*
+producer	[\[(]\s*(?:feat(?:uring)?\.?|ft\.?)\s+prod(?:\.|uced)?(?:\s+by)?\s+[^)\]]+[\])]\s*
+artist_producer	(?:\s+(?:y|and|&)\s+)?(?:[\[(]\s*)?(?:con\s+)?prod(?:\.|uced)?(?:\s+by)?\s+[^)\]]+(?:[)\]]\s*)?
+artist_noise	\s+[-–—]\s*(?:topic|tema)\s*$

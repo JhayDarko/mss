@@ -1,0 +1,541 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from core.normalize import load_rules, normalize_track
+
+RULES = load_rules(Path(__file__).resolve().parents[1] / "core" / "rules")
+
+
+@pytest.mark.parametrize(
+    ("raw_artist", "raw_title", "expected_title", "expected_artists"),
+    [
+        (
+            "Duki y Khea",
+            "Super Gotenks",
+            "Super Gotenks",
+            [("Duki", "primary", 0), ("Khea", "primary", 1)],
+        ),
+        (
+            "KHEA, Recycled J y Fuego",
+            "PIDEMELO",
+            "PIDEMELO",
+            [
+                ("KHEA", "primary", 0),
+                ("Recycled J", "primary", 1),
+                ("Fuego", "primary", 2),
+            ],
+        ),
+        (
+            "Natos y Waor, Recycled J y Hijos de la Ruina",
+            "Nosotros",
+            "Nosotros",
+            [
+                ("Natos y Waor", "primary", 0),
+                ("Recycled J", "primary", 1),
+                ("Hijos de la Ruina", "primary", 2),
+            ],
+        ),
+        (
+            "Gloosito",
+            "Homenaje (con Baby Pantera)",
+            "Homenaje",
+            [("Gloosito", "primary", 0), ("Baby Pantera", "featuring", 1)],
+        ),
+        (
+            "Escomar",
+            "Fratello mio (con Baby Gang y Simba La Rue)",
+            "Fratello mio",
+            [
+                ("Escomar", "primary", 0),
+                ("Baby Gang", "featuring", 1),
+                ("Simba La Rue", "featuring", 2),
+            ],
+        ),
+        (
+            "Rondodasosa y Nko",
+            "MOVIE (con Central Cee)",
+            "MOVIE",
+            [
+                ("Rondodasosa", "primary", 0),
+                ("Nko", "primary", 1),
+                ("Central Cee", "featuring", 2),
+            ],
+        ),
+        (
+            "Goa, Yung Beef y Sar1m",
+            "POBRE DIABLA (con prod. antoac)",
+            "POBRE DIABLA",
+            [
+                ("Goa", "primary", 0),
+                ("Yung Beef", "primary", 1),
+                ("Sar1m", "primary", 2),
+            ],
+        ),
+        (
+            "Mda y Prod by Ice G",
+            "Mozart",
+            "Mozart",
+            [("Mda", "primary", 0)],
+        ),
+        (
+            "The Kid LAROI",
+            "SLEEP (Official Audio)",
+            "SLEEP",
+            [("The Kid LAROI", "primary", 0)],
+        ),
+        (
+            "Mda y Yung Naik",
+            "QUE /\\/\\AL",
+            "QUE /\\/\\AL",
+            [("Mda", "primary", 0), ("Yung Naik", "primary", 1)],
+        ),
+        (
+            "Duki Y Neo Pistea",
+            "Diabla Soy Tu Fanático",
+            "Diabla Soy Tu Fanático",
+            [("Duki", "primary", 0), ("Neo Pistea", "primary", 1)],
+        ),
+        (
+            "Freeze Corleone",
+            "Desiigner - A COLORS SHOW",
+            "Desiigner - A COLORS SHOW",
+            [("Freeze Corleone", "primary", 0)],
+        ),
+        (
+            "Future",
+            "Life Is Good (con Drake)",
+            "Life Is Good",
+            [("Future", "primary", 0), ("Drake", "featuring", 1)],
+        ),
+        (
+            "Offset y Future",
+            "BROAD DAY",
+            "BROAD DAY",
+            [("Offset", "primary", 0), ("Future", "primary", 1)],
+        ),
+    ],
+)
+def test_required_normalization_cases(
+    raw_artist: str,
+    raw_title: str,
+    expected_title: str,
+    expected_artists: list[tuple[str, str, int]],
+) -> None:
+    album = "SLEEP (Official Audio)" if raw_artist == "The Kid LAROI" else None
+
+    result = normalize_track(raw_artist, album, raw_title, RULES)
+
+    assert result.title == expected_title
+    assert result.artists == expected_artists
+    assert result.album is None
+    if raw_title == "Desiigner - A COLORS SHOW":
+        assert result.review_reason
+    else:
+        assert result.review_reason is None
+
+
+def test_normalizes_unicode_to_nfc_without_dropping_symbols() -> None:
+    result = normalize_track("Cafe\u0301 🎵 y 東京", None, "Cafe\u0301 🎧", RULES)
+
+    assert result.title == "Café 🎧"
+    assert result.artists == [
+        ("Café 🎵", "primary", 0),
+        ("東京", "primary", 1),
+    ]
+
+
+def test_removes_title_noise_but_preserves_version_words() -> None:
+    result = normalize_track(
+        "Artist", None, "Song (Official Music Video) - Remix 4K", RULES
+    )
+
+    assert result.title == "Song (Remix)"
+
+
+@pytest.mark.parametrize(
+    ("raw_title", "expected_title"),
+    [
+        ("Song Remix", "Song (Remix)"),
+        ("Song - remix", "Song (Remix)"),
+        ("Song rmx", "Song (Remix)"),
+        ("Song (RMX)", "Song (Remix)"),
+        ("Song (Live) Remix", "Song (Live) [Remix]"),
+        ("Song (Radio Edit) - rmx", "Song (Radio Edit) [Remix]"),
+        ("Song Remix (Official Audio)", "Song (Remix)"),
+        ("Koro-sensei - RMX", "Koro-sensei (Remix)"),
+        ("Song", "Song"),
+        ("Remix", "Remix"),
+    ],
+)
+def test_normalizes_remix_spelling_and_keeps_version_distinct(
+    raw_title: str, expected_title: str
+) -> None:
+    result = normalize_track("Artist", None, raw_title, RULES)
+
+    assert result.title == expected_title
+
+
+def test_remix_variants_share_a_title_but_not_the_original_song() -> None:
+    from core.normalize import song_fingerprint
+
+    remix = normalize_track("Artist", None, "Song - remix", RULES)
+    abbreviated = normalize_track("Artist", None, "Song RMX", RULES)
+    original = normalize_track("Artist", None, "Song", RULES)
+
+    assert song_fingerprint(remix) == song_fingerprint(abbreviated)
+    assert song_fingerprint(remix) != song_fingerprint(original)
+
+
+def test_extracts_featuring_after_dash_and_removes_duplicate_credit() -> None:
+    result = normalize_track(
+        "Future y Drake", None, "Life Is Good - feat. Drake", RULES
+    )
+
+    assert result.title == "Life Is Good"
+    assert result.artists == [("Future", "primary", 0), ("Drake", "primary", 1)]
+
+
+def test_album_matching_clean_title_is_null() -> None:
+    result = normalize_track(
+        "Artist", "Song [Official Audio]", "Song (official audio)", RULES
+    )
+
+    assert result.album is None
+
+
+def test_alias_rule_selects_canonical_artist_name() -> None:
+    result = normalize_track("GOA", None, "Song", RULES)
+
+    assert result.artists == [("Goa", "primary", 0)]
+
+
+@pytest.mark.parametrize(
+    ("raw_artist", "canonical_name"),
+    [
+        ("Leïti Sene", "Leïti"),
+        ("LEÏTI", "Leïti"),
+        ("Cruz Cafuné", "Cruzzi"),
+        ("Cruzzi", "Cruzzi"),
+        ("D.Valentino", "D. Valentino"),
+        ("D. Valentino", "D. Valentino"),
+        ("Abhir Hathi", "Abhir"),
+        ("ABHIR", "Abhir"),
+    ],
+)
+def test_rebranded_artist_aliases_use_the_canonical_name(
+    raw_artist: str, canonical_name: str
+) -> None:
+    result = normalize_track(raw_artist, None, "Song", RULES)
+
+    assert result.artists == [(canonical_name, "primary", 0)]
+
+
+@pytest.mark.parametrize(
+    ("raw_artist", "canonical_name"),
+    [
+        ("Machine Gun Kelly", "MGK"),
+        ("mgk", "MGK"),
+        ("Cecilio G.", "Cecilio G"),
+        ("Cecilio G", "Cecilio G"),
+        ("Lil' Wayne", "Lil Wayne"),
+        ("Lil’ Wayne", "Lil Wayne"),
+        ("Digital Astro", "Astro"),
+        ("C.R.O.", "C.R.O"),
+        ("Rusher King", "Rusherking"),
+        ("Saramalacara", "Saramalacara"),
+        ("saramalacara", "Saramalacara"),
+        ("YungBeef", "Yung Beef"),
+        ("YUNG BEEF", "Yung Beef"),
+        ("Old Purp", "OldPurp"),
+        ("Oldpurp", "OldPurp"),
+        ("luckra", "Luck Ra"),
+        ("G. Lesson", "G.Lesson"),
+        ("Pi’erre Bourne", "Pi'erre Bourne"),
+        ("Tito El Bambino", 'Tito "El Bambino"'),
+        ("L1am", "L1am!"),
+        ("MR. WORTH", "Mr Worth"),
+        ("KHEA - Tema", "KHEA"),
+        ("KHEA - Topic", "KHEA"),
+    ],
+)
+def test_normalizes_rebranded_and_topic_artist_names(
+    raw_artist: str, canonical_name: str
+) -> None:
+    result = normalize_track(raw_artist, None, "Song", RULES)
+
+    assert result.artists == [(canonical_name, "primary", 0)]
+
+
+def test_protects_k_y_b_as_a_single_known_artist() -> None:
+    result = normalize_track("Beny Jr, Morad y K y B", None, "Sigue", RULES)
+
+    assert result.artists == [
+        ("Beny Jr", "primary", 0),
+        ("Morad", "primary", 1),
+        ("K y B", "primary", 2),
+    ]
+    assert result.review_reason is None
+
+
+def test_protects_takagi_and_ketra_as_one_duo_in_artist_and_featuring_fields() -> None:
+    collaboration = normalize_track(
+        "Takagi & Ketra, Shiva y ANNA",
+        None,
+        "EVERYDAY",
+        RULES,
+    )
+    featuring = normalize_track(
+        "Artist",
+        None,
+        "Song (feat. Takagi & Ketra)",
+        RULES,
+    )
+
+    assert collaboration.artists == [
+        ("Takagi & Ketra", "primary", 0),
+        ("Shiva", "primary", 1),
+        ("ANNA", "primary", 2),
+    ]
+    assert featuring.artists == [
+        ("Artist", "primary", 0),
+        ("Takagi & Ketra", "featuring", 1),
+    ]
+
+
+def test_drops_producer_mislabeled_as_a_featuring_in_the_title() -> None:
+    result = normalize_track("MDA", None, "Mozart (feat. Prod by Ice G)", RULES)
+
+    assert result.title == "Mozart"
+    assert result.artists == [("MDA", "primary", 0)]
+
+
+def test_removes_youtube_artist_prefix_only_when_it_matches_all_primary_artists() -> (
+    None
+):
+    matching = normalize_track(
+        "Duki y Khea",
+        None,
+        "Duki, Khea - Remember Me (Video Oficial)",
+        RULES,
+    )
+    mismatching = normalize_track(
+        "Duki y Khea",
+        None,
+        "Duki - Remember Me (Video Oficial)",
+        RULES,
+    )
+
+    assert matching.title == "Remember Me"
+    assert mismatching.title == "Duki - Remember Me"
+
+
+@pytest.mark.parametrize(
+    ("raw_title", "expected_title", "expected_artists"),
+    [
+        (
+            "Abhir, AKRIILA - Balasera Santana",
+            "Balasera Santana",
+            [("Abhir", "primary", 0), ("AKRIILA", "primary", 1)],
+        ),
+        (
+            "Abhir, Ralphie Choo - Baby baby",
+            "Baby baby",
+            [("Abhir", "primary", 0), ("Ralphie Choo", "primary", 1)],
+        ),
+        (
+            "Abhir, ShakeDaBlock! - Boostamante",
+            "Boostamante",
+            [("Abhir", "primary", 0), ("ShakeDaBlock!", "primary", 1)],
+        ),
+        ("ABHIR - Acapulco", "Acapulco", [("Abhir", "primary", 0)]),
+        ("Abhir - Hermes", "Hermes", [("Abhir", "primary", 0)]),
+    ],
+)
+def test_extracts_abhir_artist_credits_from_title_prefix(
+    raw_title: str,
+    expected_title: str,
+    expected_artists: list[tuple[str, str, int]],
+) -> None:
+    result = normalize_track("Abhir Hathi", None, raw_title, RULES)
+
+    assert result.title == expected_title
+    assert result.artists == expected_artists
+    assert result.review_reason is None
+
+
+def test_comma_separated_title_credits_match_duki_and_salastakbron() -> None:
+    result = normalize_track(
+        "Duki",
+        None,
+        "Duki, Salastakbron - Test Track",
+        RULES,
+    )
+
+    assert result.title == "Test Track"
+    assert result.artists == [
+        ("Duki", "primary", 0),
+        ("Salastakbron", "primary", 1),
+    ]
+
+
+def test_global_comma_separated_artist_title_prefix_is_extracted() -> None:
+    result = normalize_track(
+        "Artist One",
+        None,
+        "Artist One, Artist Two - Track Name",
+        RULES,
+    )
+
+    assert result.title == "Track Name"
+    assert result.artists == [
+        ("Artist One", "primary", 0),
+        ("Artist Two", "primary", 1),
+    ]
+
+
+def test_global_artist_title_pattern_requires_a_source_credit_match() -> None:
+    result = normalize_track(
+        "Uploader",
+        None,
+        "Artist One, Artist Two - Track Name",
+        RULES,
+    )
+
+    assert result.title == "Artist One, Artist Two - Track Name"
+    assert result.artists == [("Uploader", "primary", 0)]
+    assert result.review_reason
+
+
+def test_exact_track_override_uses_title_credits_without_repost_channel_or_emoji() -> None:
+    result = normalize_track(
+        "N W C",
+        None,
+        "Rojuu & Sticky M.A - Stos Demonios 💔 || LETRA",
+        RULES,
+    )
+
+    assert result.title == "Stos Demonios"
+    assert result.artists == [
+        ("Rojuu", "primary", 0),
+        ("Sticky M.A.", "primary", 1),
+    ]
+    assert result.review_reason is None
+
+
+def test_stos_demonios_repost_and_original_credits_have_same_track_fingerprint() -> None:
+    from core.normalize import song_fingerprint
+
+    repost = normalize_track(
+        "N W C",
+        None,
+        "Rojuu & Sticky M.A - Stos Demonios 💔 || LETRA",
+        RULES,
+    )
+    original_credits = normalize_track(
+        "Rojuu, Steve Lean y Sticky M.A.",
+        "Starina",
+        "Stos Demonios",
+        RULES,
+    )
+
+    assert repost.title == original_credits.title == "Stos Demonios"
+    assert repost.artists == original_credits.artists == [
+        ("Rojuu", "primary", 0),
+        ("Sticky M.A.", "primary", 1),
+    ]
+    assert song_fingerprint(repost) == song_fingerprint(original_credits)
+
+
+def test_track_override_does_not_change_other_titles_from_the_same_channel() -> None:
+    result = normalize_track("N W C", None, "Another Upload", RULES)
+
+    assert result.title == "Another Upload"
+    assert result.artists == [("N W C", "primary", 0)]
+
+
+def test_yung_beef_title_override_merges_and_removes_polima_credit() -> None:
+    from core.normalize import song_fingerprint
+
+    collab_source = normalize_track(
+        "Yung Beef y Polimá Westcoast",
+        None,
+        "Title",
+        RULES,
+    )
+    solo_source = normalize_track("Yung Beef", None, "Title", RULES)
+
+    assert collab_source.title == "Title"
+    assert collab_source.artists == [("Yung Beef", "primary", 0)]
+    assert song_fingerprint(collab_source) == song_fingerprint(solo_source)
+
+
+def test_title_hyphen_inside_word_is_not_a_youtube_artist_prefix() -> None:
+    result = normalize_track("Artist", None, "Koro-sensei", RULES)
+
+    assert result.title == "Koro-sensei"
+
+
+def test_song_fingerprint_ignores_artist_order_but_preserves_title_hyphens() -> None:
+    from core.normalize import song_fingerprint
+
+    forward = normalize_track("Duki y Khea", None, "Remember Me", RULES)
+    reversed_order = normalize_track("Khea y Duki", None, "Remember Me", RULES)
+    hyphenated = normalize_track("Duki y Khea", None, "Koro-sensei", RULES)
+
+    assert song_fingerprint(forward) == song_fingerprint(reversed_order)
+    assert song_fingerprint(forward) != song_fingerprint(hyphenated)
+
+
+def test_override_rule_is_loaded_from_csv(tmp_path: Path) -> None:
+    (tmp_path / "known_artists.txt").write_text("", encoding="utf-8")
+    (tmp_path / "artist_overrides.csv").write_text(
+        "raw_artist,artists\nRaw Act,Override One|Override Two\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "artist_aliases.csv").write_text(
+        "alias,canonical\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "track_overrides.csv").write_text(
+        "raw_artist,raw_title,title,artists\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "title_noise.txt").write_text("", encoding="utf-8")
+
+    rules = load_rules(tmp_path)
+    result = normalize_track("raw act", None, "Song", rules)
+
+    assert result.artists == [
+        ("Override One", "primary", 0),
+        ("Override Two", "primary", 1),
+    ]
+
+
+def test_flags_single_character_artist_for_review() -> None:
+    result = normalize_track("x", None, "Song", RULES)
+
+    assert result.review_reason
+    assert "un solo carácter" in result.review_reason
+
+
+@pytest.mark.parametrize(
+    ("raw_artist", "raw_title"),
+    [
+        ("", "Song"),
+        ("Artist", ""),
+        ("Artist", "Producer (prod by Someone)"),
+    ],
+)
+def test_marks_missing_data_or_drops_producer_credits(
+    raw_artist: str, raw_title: str
+) -> None:
+    result = normalize_track(raw_artist, None, raw_title, RULES)
+
+    if raw_artist and raw_title:
+        assert result.title == "Producer"
+        assert result.review_reason is None
+    else:
+        assert result.review_reason

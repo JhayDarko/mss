@@ -1,0 +1,39 @@
+create table tracks (
+  id            bigserial primary key,
+  raw_artist    text not null,
+  raw_album     text,
+  raw_title     text not null,
+  title         text not null,
+  album         text,
+  review_reason text,
+  unique nulls not distinct (raw_artist, raw_album, raw_title)
+);
+
+create table plays (
+  id        bigserial primary key,
+  played_at timestamptz not null,
+  track_id  bigint not null references tracks(id),
+  unique (played_at, track_id)
+);
+create index plays_played_at_idx on plays (played_at);
+create index plays_track_idx on plays (track_id);
+
+create table artists (
+  id       bigserial primary key,
+  name     text not null,
+  name_key text not null unique
+);
+
+create table track_artists (
+  track_id  bigint not null references tracks(id) on delete cascade,
+  artist_id bigint not null references artists(id),
+  role      text not null check (role in ('primary', 'featuring')),
+  position  smallint not null,
+  primary key (track_id, artist_id)
+);
+create index track_artists_artist_idx on track_artists (artist_id);
+
+alter table tracks enable row level security;
+alter table plays enable row level security;
+alter table artists enable row level security;
+alter table track_artists enable row level security;

@@ -1,0 +1,217 @@
+"""FastAPI application for the private Last.fm statistics dashboard."""
+
+from __future__ import annotations
+
+import os
+import secrets
+from collections.abc import Callable
+from datetime import date
+from pathlib import Path
+from typing import Annotated, Any, TypeVar
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import psycopg
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.responses import HTMLResponse
+from psycopg.rows import dict_row
+
+from core.config import load_env_file
+from core.stats_sql import (
+    ArtistRole,
+    DateRange,
+    Entity,
+    RangePreset,
+    TimelineUnit,
+    get_activity,
+    get_collaborations,
+    get_new_artists,
+    get_obsessions,
+    get_recent,
+    get_streaks,
+    get_summary,
+    get_timeline,
+    get_top,
+    resolve_date_range,
+)
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+load_env_file(PROJECT_ROOT / ".env")
+
+app = FastAPI(title="Last.fm Stats Lite", docs_url=None, redoc_url=None)
+
+Result = TypeVar("Result")
+
+
+def _query_database(operation: Callable[[Any], Result]) -> Result:
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise HTTPException(status_code=503, detail="Servicio no disponible.")
+
+    try:
+        with (
+            psycopg.connect(
+                database_url,
+                sslmode="require",
+                connect_timeout=10,
+                prepare_threshold=None,
+            ) as connection,
+            connection.cursor(row_factory=dict_row) as cursor,
+        ):
+            return operation(cursor)
+    except psycopg.Error:
+        raise HTTPException(
+            status_code=503,
+            detail="Servicio no disponible.",
+        ) from None
+
+
+def require_api_key(
+    api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
+) -> None:
+    configured_key = os.environ.get("APP_API_KEY")
+    if not configured_key:
+        raise HTTPException(status_code=503, detail="Servicio no disponible.")
+    if api_key is None or not secrets.compare_digest(api_key, configured_key):
+        raise HTTPException(status_code=401, detail="Credenciales no válidas.")
+
+
+def get_date_range(
+    preset: Annotated[RangePreset, Query(alias="range")] = "all",
+    start_date: Annotated[date | None, Query(alias="from")] = None,
+    end_date: Annotated[date | None, Query(alias="to")] = None,
+) -> DateRange | None:
+    timezone_name = os.environ.get("APP_TIMEZONE", "America/Bogota")
+    try:
+        ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError:
+        raise HTTPException(
+            status_code=503,
+            detail="Servicio no disponible.",
+        ) from None
+
+    try:
+        return resolve_date_range(
+            preset,
+            start_date,
+            end_date,
+            timezone_name,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+
+
+def _timezone_name() -> str:
+    return os.environ.get("APP_TIMEZONE", "America/Bogota")
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def dashboard() -> str:
+    return (PROJECT_ROOT / "public" / "index.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    def check(cursor: Any) -> dict[str, str]:
+        cursor.execute("select 1")
+        cursor.fetchone()
+        return {"status": "ok"}
+
+    return _query_database(check)
+
+
+@app.get("/api/summary", dependencies=[Depends(require_api_key)])
+def summary(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+) -> dict[str, Any]:
+    return _query_database(
+        lambda cursor: get_summary(cursor, date_range, _timezone_name())
+    )
+
+
+@app.get("/api/top", dependencies=[Depends(require_api_key)])
+def top(
+    entity: Entity,
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+    role: ArtistRole = "all",
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+) -> list[dict[str, Any]]:
+    return _query_database(
+        lambda cursor: get_top(cursor, date_range, entity, role=role, limit=limit)
+    )
+
+
+@app.get("/api/timeline", dependencies=[Depends(require_api_key)])
+def timeline(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+    by: TimelineUnit = "day",
+) -> list[dict[str, Any]]:
+    return _query_database(
+        lambda cursor: get_timeline(
+            cursor,
+            date_range,
+            _timezone_name(),
+            by,
+        )
+    )
+
+
+@app.get("/api/activity", dependencies=[Depends(require_api_key)])
+def activity(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+) -> dict[str, list[dict[str, Any]]]:
+    return _query_database(
+        lambda cursor: get_activity(cursor, date_range, _timezone_name())
+    )
+
+
+@app.get("/api/new-artists", dependencies=[Depends(require_api_key)])
+def new_artists(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+) -> list[dict[str, Any]]:
+    return _query_database(
+        lambda cursor: get_new_artists(cursor, date_range, _timezone_name())
+    )
+
+
+@app.get("/api/streaks", dependencies=[Depends(require_api_key)])
+def streaks(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+) -> dict[str, Any]:
+    return _query_database(
+        lambda cursor: get_streaks(cursor, date_range, _timezone_name())
+    )
+
+
+@app.get("/api/obsessions", dependencies=[Depends(require_api_key)])
+def obsessions(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+) -> list[dict[str, Any]]:
+    return _query_database(
+        lambda cursor: get_obsessions(
+            cursor,
+            date_range,
+            _timezone_name(),
+            limit,
+        )
+    )
+
+
+@app.get("/api/collabs", dependencies=[Depends(require_api_key)])
+def collaborations(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+) -> dict[str, list[dict[str, Any]]]:
+    return _query_database(
+        lambda cursor: get_collaborations(cursor, date_range, limit)
+    )
+
+
+@app.get("/api/recent", dependencies=[Depends(require_api_key)])
+def recent(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[dict[str, Any]]:
+    return _query_database(
+        lambda cursor: get_recent(cursor, date_range, limit)
+    )

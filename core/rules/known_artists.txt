@@ -1,0 +1,8 @@
+# One protected artist name per line; longer names are matched first.
+Natos y Waor
+Simon & Garfunkel
+Tyler, The Creator
+Earth, Wind & Fire
+AC/DC
+K y B
+Takagi & Ketra
