@@ -28,3 +28,12 @@ No publiques el token en capturas, Git ni en mensajes.
 - La combinación `(played_at, track_id)` evita duplicados.
 - Los títulos y artistas pasan por `core/normalize.py` y los archivos de `core/rules/`.
 - El CSV no aporta duración real, por lo que el receptor no calcula minutos escuchados.
+
+## Revisar lo que recibió el servidor
+
+Ejecuta `py -3.13 scripts/export_pano_log.py` y abre
+`reports/pano_requests.csv`.
+
+El archivo incluye cada recepción con el tipo de envío, artista, tema, álbum,
+timestamp, payload JSON, autenticación, estado HTTP y resultado de ingesta.
+No incluye el token de Pano.
