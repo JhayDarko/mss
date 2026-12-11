@@ -20,13 +20,17 @@ from core.stats_sql import (
     ArtistRole,
     DateRange,
     Entity,
+    LeaderPeriod,
     Metric,
     RangePreset,
+    ReportPeriod,
     TimelineUnit,
     get_activity,
     get_collaborations,
     get_new_artists,
     get_obsessions,
+    get_period_leader_wins,
+    get_period_reports,
     get_recent,
     get_records,
     get_streaks,
@@ -137,7 +141,8 @@ def top(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
     role: ArtistRole = "all",
     metric: Metric = "plays",
-    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+    limit: Annotated[int, Query(ge=1, le=101)] = 10,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
 ) -> list[dict[str, Any]]:
     allowed_metrics = {
         "artist": {"plays", "active_days", "tracks", "albums"},
@@ -163,6 +168,7 @@ def top(
             metric=metric,
             timezone_name=_timezone_name(),
             limit=limit,
+            offset=offset,
         )
     )
 
@@ -224,6 +230,34 @@ def recap(
 ) -> list[dict[str, Any]]:
     return _query_database(
         lambda cursor: get_yearly_recap(cursor, date_range, _timezone_name())
+    )
+
+
+@app.get("/api/report-history", dependencies=[Depends(require_api_key)])
+def report_history(
+    period: ReportPeriod,
+    limit: Annotated[int, Query(ge=1, le=2000)] = 1000,
+) -> list[dict[str, Any]]:
+    return _query_database(
+        lambda cursor: get_period_reports(
+            cursor,
+            _timezone_name(),
+            period,
+            limit,
+        )
+    )
+
+
+@app.get("/api/period-leaders", dependencies=[Depends(require_api_key)])
+def period_leaders(
+    period: LeaderPeriod,
+) -> list[dict[str, Any]]:
+    return _query_database(
+        lambda cursor: get_period_leader_wins(
+            cursor,
+            _timezone_name(),
+            period,
+        )
     )
 
 

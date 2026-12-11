@@ -9,11 +9,13 @@ from zoneinfo import ZoneInfo
 
 from psycopg import Cursor
 
-RangePreset = Literal["today", "7d", "30d", "month", "year", "all"]
+RangePreset = Literal["today", "week", "7d", "30d", "month", "year", "all"]
 Entity = Literal["artist", "track", "album"]
 ArtistRole = Literal["all", "primary", "featuring"]
 TimelineUnit = Literal["day", "week", "month", "year"]
 Metric = Literal["plays", "active_days", "tracks", "albums"]
+ReportPeriod = Literal["week", "month", "year"]
+LeaderPeriod = Literal["week", "month"]
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,8 @@ def resolve_date_range(
         first_day = local_today - timedelta(days=6)
     elif preset == "30d":
         first_day = local_today - timedelta(days=29)
+    elif preset == "week":
+        first_day = local_today - timedelta(days=local_today.isoweekday() - 1)
     elif preset == "month":
         first_day = local_today.replace(day=1)
     else:
@@ -245,6 +249,7 @@ def get_top(
     metric: Metric = "plays",
     timezone_name: str = "America/Bogota",
     limit: int = 10,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     base, params = _base_ctes(date_range)
     if entity == "artist":
@@ -275,8 +280,9 @@ select name, role, plays, active_days, tracks, albums, {metric} as rank_value
 from artist_metrics
 order by rank_value desc, name_key {role_order}
 limit %s
+offset %s
 """,
-            (*params, timezone_name, *role_params, limit),
+            (*params, timezone_name, *role_params, limit, offset),
         )
     elif entity == "track":
         if metric not in {"plays", "active_days"}:
@@ -297,8 +303,9 @@ select title, artists, plays, active_days, {metric} as rank_value
 from track_metrics
 order by rank_value desc, lower(title), artist_keys
 limit %s
+offset %s
 """,
-            (*params, timezone_name, limit),
+            (*params, timezone_name, limit, offset),
         )
     else:
         if metric not in {"plays", "active_days"}:
@@ -319,9 +326,142 @@ select album, plays, active_days, {metric} as rank_value
 from album_metrics
 order by rank_value desc, album_key
 limit %s
+offset %s
 """,
-            (*params, timezone_name, limit),
+            (*params, timezone_name, limit, offset),
         )
+    return list(cursor.fetchall())
+
+
+def get_period_reports(
+    cursor: Cursor[Any],
+    timezone_name: str,
+    period: ReportPeriod,
+    limit: int,
+) -> list[dict[str, Any]]:
+    base, params = _base_ctes(None)
+    cursor.execute(
+        base
+        + """
+, period_plays as (
+    select p.id, p.played_at, p.track_id,
+           timezone(%s, p.played_at)::date as local_day,
+           date_trunc(%s, timezone(%s, p.played_at))::date as period_start
+    from filtered_plays as p
+),
+period_stats as (
+    select pp.period_start,
+           count(distinct pp.id) as plays,
+           count(distinct pp.local_day) as active_days,
+           count(distinct ta.artist_id) as artists,
+           count(distinct (t.title_key, t.artist_keys)) as tracks,
+           count(distinct nullif(lower(btrim(t.album)), '')) as albums
+    from period_plays as pp
+    join track_groups as t on t.track_id = pp.track_id
+    left join public.track_artists as ta on ta.track_id = pp.track_id
+    group by pp.period_start
+),
+artist_ranks as (
+    select pp.period_start, a.name, count(distinct pp.id) as plays,
+           row_number() over (
+               partition by pp.period_start
+               order by count(distinct pp.id) desc, a.name_key
+           ) as rank
+    from period_plays as pp
+    join public.track_artists as ta on ta.track_id = pp.track_id
+    join public.artists as a on a.id = ta.artist_id
+    group by pp.period_start, a.id, a.name, a.name_key
+),
+track_ranks as (
+    select pp.period_start, min(t.title) as title,
+           t.artist_names as artists, count(*) as plays,
+           row_number() over (
+               partition by pp.period_start
+               order by count(*) desc, lower(min(t.title)), t.artist_keys
+           ) as rank
+    from period_plays as pp
+    join track_groups as t on t.track_id = pp.track_id
+    group by pp.period_start, t.title_key, t.artist_keys, t.artist_names
+),
+album_ranks as (
+    select pp.period_start, min(t.album) as album, count(*) as plays,
+           row_number() over (
+               partition by pp.period_start
+               order by count(*) desc, lower(min(t.album))
+           ) as rank
+    from period_plays as pp
+    join track_groups as t on t.track_id = pp.track_id
+    where t.album is not null and btrim(t.album) <> ''
+    group by pp.period_start, lower(btrim(t.album))
+)
+select ps.period_start, ps.plays, ps.active_days, ps.artists, ps.tracks,
+       ps.albums, ar.name as top_artist, ar.plays as top_artist_plays,
+       tr.title as top_track, tr.artists as top_track_artists,
+       tr.plays as top_track_plays,
+       al.album as top_album, al.plays as top_album_plays
+from period_stats as ps
+left join artist_ranks as ar
+  on ar.period_start = ps.period_start and ar.rank = 1
+left join track_ranks as tr
+  on tr.period_start = ps.period_start and tr.rank = 1
+left join album_ranks as al
+  on al.period_start = ps.period_start and al.rank = 1
+order by ps.period_start desc
+limit %s
+""",
+        (*params, timezone_name, period, timezone_name, limit),
+    )
+    return list(cursor.fetchall())
+
+
+def get_period_leader_wins(
+    cursor: Cursor[Any],
+    timezone_name: str,
+    period: LeaderPeriod,
+) -> list[dict[str, Any]]:
+    base, params = _base_ctes(None)
+    cursor.execute(
+        base
+        + """
+, period_plays as (
+    select p.id, p.track_id,
+           date_trunc(%s, timezone(%s, p.played_at))::date as period_start
+    from filtered_plays as p
+),
+artist_period_plays as (
+    select pp.period_start, a.id as artist_id, a.name, a.name_key,
+           count(distinct pp.id) as plays
+    from period_plays as pp
+    join public.track_artists as ta on ta.track_id = pp.track_id
+    join public.artists as a on a.id = ta.artist_id
+    where pp.period_start < date_trunc(%s, timezone(%s, now()))::date
+    group by pp.period_start, a.id, a.name, a.name_key
+),
+ranked_artists as (
+    select period_start, artist_id, name, name_key, plays,
+           row_number() over (
+               partition by period_start
+               order by plays desc, name_key
+           ) as rank
+    from artist_period_plays
+),
+period_count as (
+    select count(distinct period_start) as periods_with_plays
+    from ranked_artists
+)
+select ra.artist_id, ra.name,
+       count(*) as periods_as_top_artist,
+       min(ra.period_start) as first_period,
+       max(ra.period_start) as last_period,
+       pc.periods_with_plays
+from ranked_artists as ra
+cross join period_count as pc
+where ra.rank = 1
+group by ra.artist_id, ra.name, ra.name_key, pc.periods_with_plays
+order by periods_as_top_artist desc, ra.name_key
+""",
+        (*params, period, timezone_name, period, timezone_name),
+    )
     return list(cursor.fetchall())
 
 

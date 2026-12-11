@@ -198,10 +198,10 @@ Casos adicionales del refinamiento del normalizador: alias explícitos para rebr
 
 ## 6. Estadísticas del MVP (`core/stats_sql.py`)
 
-Todas aceptan un rango: `from`/`to` (fechas inclusivas en `APP_TIMEZONE`) o un preset `range=today|7d|30d|month|year|all`. Por defecto `all`.
+Todas aceptan un rango: `from`/`to` (fechas inclusivas en `APP_TIMEZONE`) o un preset `range=today|week|7d|30d|month|year|all`. Por defecto `all`.
 
 1. **Resumen:** reproducciones, canciones/artistas/álbumes únicos, fechas de primera y última escucha, días activos, duración del historial en días, promedios por día activo y por día del historial, mediana diaria, repeticiones posteriores a la primera escucha y top 1 de artista/canción/álbum.
-2. **Rankings:** artistas por reproducciones, días escuchados, canciones y álbumes; canciones y álbumes por reproducciones o días escuchados. Para artistas, filtro `role=all|primary|featuring`.
+2. **Rankings:** artistas por reproducciones, días escuchados, canciones y álbumes; canciones y álbumes por reproducciones o días escuchados. Para artistas, filtro `role=all|primary|featuring`. Todos los resultados se pueden recorrer con paginación y tamaño de página ajustable.
 3. **Línea de tiempo:** reproducciones, artistas, canciones y álbumes por día, semana, mes o año.
 4. **Actividad:** reproducciones por hora y día de semana, mapa hora × día, y comparación de promedios diarios activos entre semana y fin de semana.
 5. **Artistas nuevos por mes** (primer mes en que aparece cada artista).
@@ -212,9 +212,11 @@ Todas aceptan un rango: `from`/`to` (fechas inclusivas en `APP_TIMEZONE`) o un p
 10. **Colaboraciones:** artistas con más featurings y los pares de artistas que más aparecen juntos.
 11. **Recientes:** últimas N reproducciones con título, álbum y artistas normalizados.
 12. *(Opcional)* **Tiempo escuchado estimado:** el export no incluye duraciones reales y el umbral que separa sesiones no está definido; no calcularlo hasta acordar ese criterio. No presentar minutos estimados como tiempo real.
+13. **Informes históricos:** resumen por semana ISO (lunes a domingo), mes y año, con reproducciones, días activos, variedad y artistas/canciones/álbumes principales. Se calculan desde el historial existente y no se guardan snapshots.
+14. **Consistencia por periodo:** artistas ordenados por cuántas semanas ISO completas o meses completos lideraron en reproducciones; se excluye el periodo en curso y los empates se resuelven de forma determinista por nombre.
 
 ### API (solo lectura, `app.py`)
-`GET /api/health` (abierto; responde 200 si la base responde y 503 con mensaje genérico si no) · `/api/summary` · `/api/top?entity=artist|track|album&role=&metric=&limit=` · `/api/timeline?by=day|week|month|year` · `/api/activity` · `/api/records` · `/api/recap` · `/api/new-artists` · `/api/streaks` · `/api/obsessions` · `/api/collabs` · `/api/recent?limit=`.
+`GET /api/health` (abierto; responde 200 si la base responde y 503 con mensaje genérico si no) · `/api/summary` · `/api/top?entity=artist|track|album&role=&metric=&limit=&offset=` · `/api/timeline?by=day|week|month|year` · `/api/activity` · `/api/records` · `/api/recap` · `/api/report-history?period=week|month|year` · `/api/period-leaders?period=week|month` · `/api/new-artists` · `/api/streaks` · `/api/obsessions` · `/api/collabs` · `/api/recent?limit=`.
 Todas (salvo health) con cabecera `X-API-Key: <APP_API_KEY>`. Respuestas JSON, errores uniformes, parámetros validados.
 
 ### Conexión a la base desde Vercel
@@ -226,7 +228,7 @@ Todas (salvo health) con cabecera `X-API-Key: <APP_API_KEY>`. Respuestas JSON, e
 
 Una sola página, HTML + JS sin build, con Chart.js desde un CDN (cdnjs o jsdelivr, versión fija). Seguir el manual de identidad visual: bosque `#0B1F17`, pino `#14382A`, esmeralda `#17B26A`, menta `#8FE3B2`, marfil `#F4F1E8` y oro `#D9B66B` solo para récords/favoritos; Fraunces en titulares/cifras, Inter en interfaz, logo de ecualizador circular, radios de 20 px en tarjetas y botones tipo píldora. Ofrecer modos oscuro y claro.
 
-Al abrir pide la clave y la guarda en `localStorage`. Selector de rango (presets + fechas personalizadas), resumen, rankings con distintas métricas, gráficos de evolución y hábitos, mapa horario, récords, recap anual, descubrimientos, rachas, obsesiones, colaboraciones y recientes. Debe verse bien en el celular. Toda cifra debe llevar nombre/unidad y periodo; no inventar duración real, géneros ni datos que el esquema no contiene.
+Al abrir pide la clave y la guarda en `localStorage`. Organizar el contenido en pestañas; selector de rango (presets + fechas personalizadas) y controles de ranking se actualizan automáticamente. Permitir navegar rankings completos por páginas, alternar su tamaño y consultar el recap del año en curso, informes históricos semanal/mensual/anual y el informe general. Incluir gráficos de evolución y hábitos, mapa horario, récords, descubrimientos, rachas, obsesiones, colaboraciones y recientes. Evitar truncar nombres y títulos; debe verse bien en laptop y celular, con animaciones discretas y respeto por `prefers-reduced-motion`. Toda cifra debe llevar nombre/unidad y periodo; no inventar duración real, géneros ni datos que el esquema no contiene.
 
 ---
 

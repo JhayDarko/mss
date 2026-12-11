@@ -7,7 +7,16 @@ import psycopg
 from fastapi.testclient import TestClient
 
 from app import app
-from core.stats_sql import resolve_date_range
+from core.stats_sql import get_top, resolve_date_range
+
+
+class RecordingCursor:
+    def execute(self, query: str, params: tuple[object, ...]) -> None:
+        self.query = query
+        self.params = params
+
+    def fetchall(self) -> list[dict[str, object]]:
+        return []
 
 
 def test_custom_date_range_uses_inclusive_local_dates_across_dst() -> None:
@@ -51,6 +60,36 @@ def test_preset_range_uses_local_today_and_validates_reversed_dates() -> None:
         assert "posterior" in str(error)
     else:
         raise AssertionError("Expected reversed dates to be rejected")
+
+
+def test_current_week_starts_on_monday_in_the_configured_timezone() -> None:
+    bounds = resolve_date_range(
+        "week",
+        None,
+        None,
+        "America/Bogota",
+        today=date(2026, 12, 11),
+    )
+
+    assert bounds is not None
+    assert bounds.start.date() == date(2026, 12, 7)
+    assert bounds.end_exclusive.date() == date(2026, 12, 12)
+
+
+def test_artist_ranking_applies_page_offset_after_the_limit() -> None:
+    cursor = RecordingCursor()
+
+    rows = get_top(
+        cursor,
+        None,
+        "artist",
+        limit=21,
+        offset=40,
+    )
+
+    assert rows == []
+    assert "limit %s\noffset %s" in cursor.query
+    assert cursor.params[-2:] == (21, 40)
 
 
 def test_custom_range_requires_both_dates() -> None:
@@ -100,6 +139,42 @@ def test_top_rejects_rankings_not_supported_for_the_entity(monkeypatch) -> None:
     with TestClient(app) as client:
         response = client.get(
             "/api/top?entity=track&metric=albums",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 422
+
+
+def test_top_rejects_offsets_outside_the_supported_range(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/top?entity=artist&offset=10001",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 422
+
+
+def test_report_history_rejects_unknown_periods(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/report-history?period=day",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 422
+
+
+def test_period_leaders_accept_only_weekly_or_monthly_periods(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/period-leaders?period=year",
             headers={"X-API-Key": "expected-secret"},
         )
 
