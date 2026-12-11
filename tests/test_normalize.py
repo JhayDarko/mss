@@ -539,3 +539,104 @@ def test_marks_missing_data_or_drops_producer_credits(
         assert result.review_reason is None
     else:
         assert result.review_reason
+
+
+def test_splits_spanish_e_separator_without_splitting_names() -> None:
+    result = normalize_track("Mda e iagh0st", None, "Song", RULES)
+
+    assert result.artists == [
+        ("Mda", "primary", 0),
+        ("iagh0st", "primary", 1),
+    ]
+
+
+def test_applies_documented_natos_and_waor_credit_override() -> None:
+    result = normalize_track(
+        "Natos, Waor y Kutxi Romero",
+        None,
+        "Song",
+        RULES,
+    )
+
+    assert result.artists == [
+        ("Natos y Waor", "primary", 0),
+        ("Kutxi Romero", "primary", 1),
+    ]
+
+
+def test_removes_unparenthesized_producer_before_featuring() -> None:
+    result = normalize_track(
+        "Artist",
+        None,
+        "Song prod by. Carzé & Evar (feat. Saramalacara)",
+        RULES,
+    )
+
+    assert result.title == "Song"
+    assert result.artists == [
+        ("Artist", "primary", 0),
+        ("Saramalacara", "featuring", 1),
+    ]
+
+
+def test_does_not_treat_lowercase_with_parenthetical_as_an_artist() -> None:
+    result = normalize_track("Artist", None, "molly (with intro)", RULES)
+
+    assert result.title == "molly"
+    assert result.artists == [("Artist", "primary", 0)]
+
+
+def test_removes_additional_documented_video_lyric_noise() -> None:
+    result = normalize_track(
+        "Artist",
+        None,
+        "Song || LETRA (Official Karaoke Lyric Video)",
+        RULES,
+    )
+
+    assert result.title == "Song"
+
+
+def test_does_not_flag_title_prefix_when_album_provides_context() -> None:
+    result = normalize_track(
+        "Freeze Corleone",
+        "A COLORS SHOW",
+        "Desiigner - A COLORS SHOW",
+        RULES,
+    )
+
+    assert result.review_reason is None
+
+
+def test_does_not_flag_a_title_and_romanization_pair_for_review() -> None:
+    result = normalize_track(
+        "The Peggies",
+        None,
+        "センチメートル - Centimeter",
+        RULES,
+    )
+
+    assert result.review_reason is None
+
+
+def test_album_single_suffix_is_removed_before_comparison() -> None:
+    result = normalize_track("Artist", "Song - Single", "Song", RULES)
+
+    assert result.album is None
+
+
+@pytest.mark.parametrize(
+    ("raw_artist", "expected_artist"),
+    [
+        ("C.Tangana", "C. Tangana"),
+        ("Luchč", "Luchè"),
+        ("Pablo Chil-E", "Pablo Chill-E"),
+        ("StickyMAVEVO", "Sticky M.A."),
+    ],
+)
+def test_applies_documented_safe_artist_aliases(
+    raw_artist: str, expected_artist: str
+) -> None:
+    result = normalize_track(raw_artist, None, "Song", RULES)
+
+    assert result.artists == [(expected_artist, "primary", 0)]

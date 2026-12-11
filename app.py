@@ -16,23 +16,32 @@ from fastapi.responses import HTMLResponse
 from psycopg.rows import dict_row
 
 from core.config import load_env_file
+from core.normalize import load_rules
 from core.stats_sql import (
     ArtistRole,
     DateRange,
     Entity,
     LeaderPeriod,
     Metric,
+    ObsessionsPeriod,
     RangePreset,
     ReportPeriod,
     TimelineUnit,
     get_activity,
+    get_artist_lifecycle,
+    get_artist_marathons,
     get_collaborations,
+    get_comparisons,
+    get_data_quality,
+    get_inactive_artists,
+    get_milestones,
     get_new_artists,
     get_obsessions,
     get_period_leader_wins,
     get_period_reports,
     get_recent,
     get_records,
+    get_sessions,
     get_streaks,
     get_summary,
     get_timeline,
@@ -197,6 +206,70 @@ def activity(
     )
 
 
+@app.get("/api/sessions", dependencies=[Depends(require_api_key)])
+def sessions(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+) -> dict[str, Any]:
+    return _query_database(
+        lambda cursor: get_sessions(cursor, date_range, _timezone_name())
+    )
+
+
+@app.get("/api/artist-lifecycle", dependencies=[Depends(require_api_key)])
+def artist_lifecycle(
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[dict[str, Any]]:
+    return _query_database(
+        lambda cursor: get_artist_lifecycle(
+            cursor,
+            _timezone_name(),
+            comeback_gap_days=30,
+            limit=limit,
+        )
+    )
+
+
+@app.get("/api/inactive-artists", dependencies=[Depends(require_api_key)])
+def inactive_artists(
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> list[dict[str, Any]]:
+    return _query_database(
+        lambda cursor: get_inactive_artists(
+            cursor,
+            _timezone_name(),
+            inactive_days=90,
+            limit=limit,
+        )
+    )
+
+
+@app.get("/api/marathons", dependencies=[Depends(require_api_key)])
+def artist_marathons(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[dict[str, Any]]:
+    return _query_database(
+        lambda cursor: get_artist_marathons(cursor, date_range, limit)
+    )
+
+
+@app.get("/api/comparisons", dependencies=[Depends(require_api_key)])
+def comparisons() -> dict[str, Any]:
+    return _query_database(
+        lambda cursor: get_comparisons(cursor, _timezone_name())
+    )
+
+
+@app.get("/api/milestones", dependencies=[Depends(require_api_key)])
+def milestones() -> dict[str, Any]:
+    return _query_database(get_milestones)
+
+
+@app.get("/api/data-quality", dependencies=[Depends(require_api_key)])
+def data_quality() -> dict[str, Any]:
+    return _query_database(lambda cursor: get_data_quality(cursor, load_rules()))
+
+
 @app.get("/api/new-artists", dependencies=[Depends(require_api_key)])
 def new_artists(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
@@ -265,6 +338,7 @@ def period_leaders(
 def obsessions(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
     limit: Annotated[int, Query(ge=1, le=100)] = 10,
+    period: ObsessionsPeriod = "day",
 ) -> list[dict[str, Any]]:
     return _query_database(
         lambda cursor: get_obsessions(
@@ -272,6 +346,7 @@ def obsessions(
             date_range,
             _timezone_name(),
             limit,
+            period,
         )
     )
 

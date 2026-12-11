@@ -7,7 +7,21 @@ import psycopg
 from fastapi.testclient import TestClient
 
 from app import app
-from core.stats_sql import get_top, resolve_date_range
+from core.normalize import load_rules
+from core.stats_sql import (
+    get_artist_lifecycle,
+    get_artist_marathons,
+    get_comparison_ranges,
+    get_data_quality,
+    get_inactive_artists,
+    get_obsessions,
+    get_period_reports,
+    get_sessions,
+    get_streaks,
+    get_summary,
+    get_top,
+    resolve_date_range,
+)
 
 
 class RecordingCursor:
@@ -17,6 +31,21 @@ class RecordingCursor:
 
     def fetchall(self) -> list[dict[str, object]]:
         return []
+
+
+class ResultCursor:
+    def __init__(self, results: list[object]) -> None:
+        self.results = iter(results)
+        self.statements: list[tuple[str, tuple[object, ...]]] = []
+
+    def execute(self, query: str, params: tuple[object, ...] = ()) -> None:
+        self.statements.append((query, params))
+
+    def fetchone(self):
+        return next(self.results)
+
+    def fetchall(self):
+        return next(self.results)
 
 
 def test_custom_date_range_uses_inclusive_local_dates_across_dst() -> None:
@@ -179,6 +208,211 @@ def test_period_leaders_accept_only_weekly_or_monthly_periods(monkeypatch) -> No
         )
 
     assert response.status_code == 422
+
+
+def test_report_history_supports_quarterly_periods() -> None:
+    cursor = RecordingCursor()
+
+    assert get_period_reports(cursor, "America/Bogota", "quarter", 20) == []
+    assert "date_trunc(%s" in cursor.query
+    assert cursor.params == ("America/Bogota", "quarter", "America/Bogota", 20)
+
+
+def test_weekly_obsessions_group_by_iso_week() -> None:
+    cursor = RecordingCursor()
+
+    assert (
+        get_obsessions(
+            cursor,
+            None,
+            "America/Bogota",
+            10,
+            "week",
+        )
+        == []
+    )
+    assert "date_trunc(%s, timezone(%s, p.played_at))" in cursor.query
+    assert cursor.params == ("week", "America/Bogota", 10)
+
+
+def test_comparison_ranges_clamp_to_prior_month_and_year_lengths() -> None:
+    ranges = get_comparison_ranges(
+        date(2026, 3, 31),
+        "America/Bogota",
+    )
+
+    assert ranges["month"]["current"].start.date() == date(2026, 3, 1)
+    assert ranges["month"]["current"].end_exclusive.date() == date(2026, 4, 1)
+    assert ranges["month"]["previous"].start.date() == date(2026, 2, 1)
+    assert ranges["month"]["previous"].end_exclusive.date() == date(2026, 3, 1)
+    assert ranges["year"]["current"].end_exclusive.date() == date(2026, 4, 1)
+    assert ranges["year"]["previous"].end_exclusive.date() == date(2025, 4, 1)
+
+
+def test_sessions_use_the_configured_inactivity_gap_and_report_start_hours() -> None:
+    cursor = ResultCursor(
+        [
+            {"sessions": 2, "average_plays": 3.5, "longest_plays": 5},
+            {
+                "started_at": datetime(2026, 12, 10, 23, tzinfo=UTC),
+                "ended_at": datetime(2026, 12, 11, 0, tzinfo=UTC),
+                "plays": 5,
+                "span_seconds": 3600,
+            },
+            [{"hour": 18, "sessions": 2}],
+        ]
+    )
+
+    result = get_sessions(cursor, None, "America/Bogota")
+
+    assert result["sessions"] == 2
+    assert result["longest"]["span_seconds"] == 3600
+    assert result["start_hours"] == [{"hour": 18, "sessions": 2}]
+    assert all("interval '1 minute'" in query for query, _ in cursor.statements)
+    assert all(params == (30,) for _, params in cursor.statements[:2])
+    assert cursor.statements[2][1] == (30, "America/Bogota")
+
+
+def test_artist_returns_use_the_selected_thirty_day_gap() -> None:
+    cursor = RecordingCursor()
+
+    assert get_artist_lifecycle(cursor, "America/Bogota", 30) == []
+
+    assert "gap_days >= %s" in cursor.query
+    assert cursor.params == ("America/Bogota", 30, 30, "America/Bogota", 100)
+
+
+def test_artist_marathons_are_runs_of_consecutive_scrobbles() -> None:
+    cursor = RecordingCursor()
+
+    assert get_artist_marathons(cursor, None) == []
+
+    assert "row_number() over (order by p.played_at, p.id)" in cursor.query
+    assert "having count(*) > 1" in cursor.query
+
+
+def test_inactive_artist_alert_uses_the_configured_local_day_threshold() -> None:
+    cursor = RecordingCursor()
+
+    assert get_inactive_artists(cursor, "America/Bogota", 90, 50) == []
+
+    assert "last_day <= timezone(%s, now())::date - %s" in cursor.query
+    assert cursor.params == ("America/Bogota", "America/Bogota", "America/Bogota", 90, 50)
+
+
+def test_album_ranking_includes_distinct_song_count() -> None:
+    cursor = RecordingCursor()
+
+    assert get_top(cursor, None, "album") == []
+
+    assert "count(distinct (t.title_key, t.artist_keys)) as tracks" in cursor.query
+
+
+def test_summary_reports_discovery_and_top_ten_concentration() -> None:
+    cursor = ResultCursor(
+        [
+            {
+                "total_plays": 100,
+                "unique_tracks": 40,
+                "unique_artists": 20,
+                "unique_albums": 10,
+                "active_days": 10,
+                "first_play": None,
+                "last_play": None,
+            },
+            {"discovery_plays": 10},
+            {"top10_artist_plays": 80},
+            {"single_track_artists": 8},
+            {"median_plays_per_active_day": 10},
+            {"day": date(2026, 12, 10), "plays": 20},
+            [{"name": "Artist", "plays": 20}],
+            [{"title": "Song", "artists": ["Artist"], "plays": 10}],
+            [{"album": "Album", "plays": 5}],
+        ]
+    )
+
+    summary = get_summary(cursor, None, "America/Bogota")
+
+    assert summary["discovery_share_percent"] == 10
+    assert summary["repeat_artist_plays"] == 90
+    assert summary["top10_artist_share_percent"] == 80
+    assert summary["single_track_artists"] == 8
+
+
+def test_streak_summary_counts_inactive_days_between_scrobbles() -> None:
+    cursor = ResultCursor(
+        [
+            {
+                "longest_days": 1,
+                "started_at": date(2026, 12, 1),
+                "ended_at": date(2026, 12, 1),
+            },
+            {"days": [date(2026, 12, 1), date(2026, 12, 4)]},
+            [],
+        ]
+    )
+
+    result = get_streaks(cursor, None, "America/Bogota")
+
+    assert result["overall"]["active_days"] == 2
+    assert result["overall"]["inactive_days"] == 2
+    assert result["overall"]["longest_inactive_days"] == 2
+
+
+def test_quality_report_counts_aliases_only_when_database_has_canonical_name() -> None:
+    cursor = ResultCursor(
+        [
+            {
+                "unique_tracks": 2,
+                "tracks_needing_review": 1,
+                "plays_needing_review": 3,
+            },
+            [
+                {
+                    "raw_artist": "Digital Astro",
+                    "normalized_artists": ["Astro"],
+                },
+                {
+                    "raw_artist": "Machine Gun Kelly",
+                    "normalized_artists": ["Machine Gun Kelly"],
+                },
+            ],
+        ]
+    )
+
+    result = get_data_quality(cursor, load_rules())
+
+    assert result["tracks_needing_review"] == 1
+    assert result["alias_applied_tracks"] == 1
+    assert result["aliases_applied"] == [
+        {"alias": "Digital Astro", "canonical": "Astro", "tracks": 1}
+    ]
+
+
+def test_obsessions_reject_unsupported_period(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/obsessions?period=quarter",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 422
+
+
+def test_new_analytics_routes_require_the_api_key(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        responses = [
+            client.get("/api/sessions"),
+            client.get("/api/comparisons"),
+            client.get("/api/milestones"),
+            client.get("/api/data-quality"),
+        ]
+
+    assert [response.status_code for response in responses] == [401, 401, 401, 401]
 
 
 def test_dashboard_is_served_without_exposing_statistics(monkeypatch) -> None:

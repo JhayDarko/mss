@@ -19,9 +19,12 @@ class Rules:
     track_overrides: Mapping[tuple[str, str], tuple[str, tuple[str, ...]]]
     aliases: Mapping[str, str]
     title_noise: tuple[Pattern[str], ...]
+    album_noise: tuple[Pattern[str], ...]
     remix_patterns: tuple[Pattern[str], ...]
     title_artist_patterns: tuple[Pattern[str], ...]
+    artist_separator_patterns: tuple[Pattern[str], ...]
     featuring_patterns: tuple[Pattern[str], ...]
+    featuring_with_patterns: tuple[Pattern[str], ...]
     producer_patterns: tuple[Pattern[str], ...]
     artist_producer_patterns: tuple[Pattern[str], ...]
     artist_noise_patterns: tuple[Pattern[str], ...]
@@ -113,9 +116,12 @@ def load_rules(rules_dir: Path | str | None = None) -> Rules:
 
     pattern_groups: dict[str, list[Pattern[str]]] = {
         "noise": [],
+        "album_noise": [],
         "remix": [],
         "artist_title": [],
+        "artist_separator": [],
         "featuring": [],
+        "featuring_with": [],
         "producer": [],
         "artist_producer": [],
         "artist_noise": [],
@@ -152,9 +158,12 @@ def load_rules(rules_dir: Path | str | None = None) -> Rules:
         track_overrides=track_overrides,
         aliases=aliases,
         title_noise=tuple(pattern_groups["noise"]),
+        album_noise=tuple(pattern_groups["album_noise"]),
         remix_patterns=tuple(pattern_groups["remix"]),
         title_artist_patterns=tuple(pattern_groups["artist_title"]),
+        artist_separator_patterns=tuple(pattern_groups["artist_separator"]),
         featuring_patterns=tuple(pattern_groups["featuring"]),
+        featuring_with_patterns=tuple(pattern_groups["featuring_with"]),
         producer_patterns=tuple(pattern_groups["producer"]),
         artist_producer_patterns=tuple(pattern_groups["artist_producer"]),
         artist_noise_patterns=tuple(pattern_groups["artist_noise"]),
@@ -248,8 +257,32 @@ def _clean_title(value: str, rules: Rules) -> tuple[str, list[str]]:
             return " "
 
         value = pattern.sub(remove_credit, value)
+    for pattern in rules.featuring_with_patterns:
+
+        def remove_uncertain_with_credit(match: re.Match[str]) -> str:
+            groups = match.groupdict()
+            names = groups.get("names") or ""
+            candidates = _split_artist_text(names, rules)
+            if any(_looks_like_artist_credit(name, rules) for name in candidates):
+                featuring.extend(candidates)
+            return " "
+
+        value = pattern.sub(remove_uncertain_with_credit, value)
     value = _tidy_title(_strip_patterns(value, rules.title_noise))
     return _normalize_remix_marker(value, rules.remix_patterns), featuring
+
+
+def _looks_like_artist_credit(name: str, rules: Rules) -> bool:
+    key = name_key(name)
+    known_keys = {
+        *rules.aliases,
+        *rules.artist_variants,
+        *(name_key(artist) for artist in rules.known_artists),
+    }
+    if key in known_keys:
+        return True
+    first_letter = next((character for character in name if character.isalpha()), "")
+    return bool(first_letter and first_letter.isupper())
 
 
 def _split_artist_text(value: str, rules: Rules) -> list[str]:
@@ -269,7 +302,14 @@ def _split_artist_text(value: str, rules: Rules) -> list[str]:
         r",\s*|(?<=\s)·(?=\s)|(?<=\s)(?:y|and|x)(?=\s)|(?<=\s)&(?=\s)",
         re.IGNORECASE,
     )
-    parts = [part.strip() for part in separator.split(value) if part.strip()]
+    parts = [value]
+    for pattern in (separator, *rules.artist_separator_patterns):
+        parts = [
+            piece.strip()
+            for part in parts
+            for piece in pattern.split(part)
+            if piece.strip()
+        ]
     restored: list[str] = []
     marker_pattern = re.compile(r"\x00KNOWN_(\d+)\x00")
     for part in parts:
@@ -348,8 +388,45 @@ def _canonical_artist(name: str, rules: Rules) -> str:
     return rules.aliases.get(key, rules.artist_variants.get(key, _clean_text(name)))
 
 
+def _title_comparison_key(value: str) -> str:
+    value = value.translate(str.maketrans({"–": "-", "—": "-", "−": "-"}))
+    value = re.sub(r"\s*-\s*single\s*$", "", value, flags=re.IGNORECASE)
+    value = re.sub(
+        r"\s*-\s*(?:remix|rmx)\s*$",
+        " (Remix)",
+        value,
+        flags=re.IGNORECASE,
+    )
+    return name_key(value)
+
+
+def _writing_systems(value: str) -> set[str]:
+    systems: set[str] = set()
+    for character in value:
+        if not character.isalpha():
+            continue
+        character_name = unicodedata.name(character, "")
+        if any(
+            script in character_name
+            for script in ("CJK", "HIRAGANA", "KATAKANA", "HANGUL")
+        ):
+            systems.add("east_asian")
+        elif "LATIN" in character_name:
+            systems.add("latin")
+    return systems
+
+
+def _is_romanized_title_pair(left: str, right: str) -> bool:
+    left_systems = _writing_systems(left)
+    right_systems = _writing_systems(right)
+    return ("east_asian" in left_systems and "latin" in right_systems) or (
+        "latin" in left_systems and "east_asian" in right_systems
+    )
+
+
 def _review_reasons(
     raw_artist: str,
+    album: str | None,
     title: str,
     primary_artists: list[str],
     all_artists: list[tuple[str, str, int]],
@@ -368,7 +445,14 @@ def _review_reasons(
     title_prefix = re.match(r"^\s*(.+?)\s+[-–—]\s+.+$", title)
     artist_keys = {name_key(name) for name, _, _ in all_artists}
     if title_prefix and name_key(title_prefix.group(1)) not in artist_keys:
-        reasons.append("el prefijo del título no coincide con un artista")
+        title_suffix = title[title_prefix.end(1) :].lstrip(" -–—")
+        has_album_context = bool(
+            album and _title_comparison_key(album) != _title_comparison_key(title)
+        )
+        if not has_album_context and not _is_romanized_title_pair(
+            title_prefix.group(1), title_suffix
+        ):
+            reasons.append("el prefijo del título no coincide con un artista")
 
     has_separator = re.search(r"(?i)(?:\s+(?:y|and)\s+|\s+&\s+)", artist_field)
     known_keys = {name_key(name) for name in rules.known_artists}
@@ -412,7 +496,8 @@ def normalize_track(
         else:
             title = _remove_matching_artist_prefix(title, source_artist, rules)
     album, _ = _clean_title(_clean_text(raw_album), rules)
-    if not album or name_key(album) == name_key(title):
+    album = _tidy_title(_strip_patterns(album, rules.album_noise))
+    if not album or _title_comparison_key(album) == _title_comparison_key(title):
         album = ""
 
     credits: list[tuple[str, str, int]] = []
@@ -431,6 +516,7 @@ def normalize_track(
 
     reasons = _review_reasons(
         source_artist,
+        album or None,
         title,
         primary_artists,
         credits,

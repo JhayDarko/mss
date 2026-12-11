@@ -134,7 +134,7 @@ normalize_track(raw_artist, raw_album, raw_title, rules) -> NormalizedTrack
 ```
 
 ### 5.1 Título y álbum
-1. Quitar ruido con las expresiones de `title_noise.txt`: *Official Video / Official Music Video / Official Audio / Lyric Video / Lyrics / Visualizer / Video Oficial / Audio Oficial / Letra*, en paréntesis o corchetes, además de `HD` y `4K` sueltos al final.
+1. Quitar ruido con las expresiones de `title_noise.txt`: *Official Video / Official Music Video / Official Audio / Lyric Video / Lyrics / Visualizer / Video Oficial / Audio Oficial / Letra / Official Karaoke Lyric Video*, en paréntesis o corchetes; también `HD` y `4K` sueltos al final, `|| LETRA`, y sufijos de lyric video configurados.
 2. **No** quitar: `Remix`, `Live`, `Sped Up`, `Slowed`, `Acoustic`, `Remaster`, `Deluxe`, etc. Normalizar `Remix`/`RMX` al sufijo `(Remix)`; si el título ya contiene paréntesis, usar `[Remix]`. La versión remix debe seguir siendo distinta del original.
 3. **Featurings en el título:** `(con X)`, `(Con X y Y)`, `(feat. X)`, `(ft. X)`, `(featuring X)`, `(with X)` (también entre corchetes o tras un guion). Sacar los nombres, separarlos con los mismos separadores de artistas y quitarlos del título.
 4. **Productores (no son artistas):** `(con prod. X)`, `(prod. X)`, `(prod by X)`, `(produced by X)`. Quitarlos del título y descartarlos, incluso si un dato los etiqueta erróneamente como `(feat. Prod by X)`.
@@ -147,7 +147,7 @@ Antes del algoritmo, una coincidencia exacta de `raw_artist` + `raw_title` en `t
 1. Si `raw_artist` coincide (sin distinguir mayúsculas) con una entrada de `artist_overrides.csv` → usar exactamente esa lista y terminar el paso.
 2. Quitar créditos de productor dentro del campo artista (`Prod by X`, `prod. X`).
 3. **Proteger nombres conocidos:** sustituir por marcadores temporales los nombres de `known_artists.txt` (más largos primero, sin distinguir mayúsculas). Ejemplos: `Natos y Waor`, `K y B`, `Takagi & Ketra`, `Simon & Garfunkel`, `Tyler, The Creator`, `Earth, Wind & Fire`, `AC/DC`.
-4. **Separar** por: `, ` · ` y ` · ` Y ` · ` & ` · ` x ` · ` and `. **No** separar por `/`.
+4. **Separar** por: `, ` · ` y ` · ` Y ` · ` e ` · ` & ` · ` x ` · ` and `. **No** separar por `/`.
 5. Recortar espacios, descartar vacíos, restaurar los nombres protegidos.
 6. Añadir los featurings del título (rol `featuring`) si no están ya (comparar por `name_key`).
 7. **Nombre canónico:** si el alias está en `artist_aliases.csv`, usar ese; si no, la variante de mayúsculas más frecuente en todo el CSV para ese `name_key`.
@@ -168,7 +168,7 @@ Marcar (sin bloquear la carga) cuando: el título tiene forma `X - Y` y `X` no c
 ### 5.5 Qué traen mis datos reales (el CSV exportado)
 Columnas: `uts, utc_time, artist, artist_mbid, album, album_mbid, track, track_mbid`. Usar **`uts`** como `played_at`; ignorar `utc_time`. Texto entre comillas; vacíos → `NULL`.
 
-Patrones observados que las reglas deben cubrir: artistas unidos con `, ` y ` y ` (también ` Y `), dúos reales con `y` en el nombre (`Natos y Waor`, `K y B`), featurings como `(con X)`, productores (`con prod.`, `Prod by`, incluso mal rotulados como featuring), álbum igual al título o vacío, ruido de YouTube en título y álbum (`SLEEP (Official Audio)`), variantes de mayúsculas del mismo artista (`MVRK`/`mvrk`, `Goa`/`GOA`), nombres estilizados (`QUE /\/\AL`, `M&M's`, emoji, kana) y repeticiones legítimas de la misma canción con distinto `uts`.
+Patrones observados que las reglas deben cubrir: artistas unidos con `, `, `y`/`Y` y `e`, dúos reales con `y` en el nombre (`Natos y Waor`, `K y B`), featurings como `(con X)` y `(with X)` (conservador), productores aunque estén mal rotulados como featuring, álbum igual al título o vacío, ruido de YouTube en título y álbum, variantes de mayúsculas del mismo artista, nombres estilizados (`QUE /\/\AL`, `M&M's`, emoji, kana) y repeticiones legítimas de la misma canción con distinto `uts`.
 
 ### 5.6 Casos de prueba obligatorios (`tests/test_normalize.py`)
 
@@ -192,7 +192,7 @@ Patrones observados que las reglas deben cubrir: artistas unidos con `, ` y ` y 
 
 Cada bug nuevo que encuentre se convierte primero en un caso de prueba.
 
-Casos adicionales del refinamiento del normalizador: alias explícitos para rebrands aprobados; sufijos `- Tema`/`- Topic`; eliminación cautelosa de prefijos YouTube solo con coincidencia exacta de artistas; huellas de canción insensibles al orden; e informes para variantes/conflictos de `track_mbid` y posibles nombres alternativos.
+Casos adicionales del refinamiento del normalizador: alias explícitos para rebrands aprobados; sufijos `- Tema`/`- Topic`; eliminación cautelosa de prefijos YouTube solo con coincidencia exacta de artistas; huellas de canción insensibles al orden; reglas seguras aprobadas del documento de propuestas (sin aplicar casos marcados para confirmar); e informes para variantes/conflictos de `track_mbid` y posibles nombres alternativos.
 
 ---
 
@@ -211,12 +211,23 @@ Todas aceptan un rango: `from`/`to` (fechas inclusivas en `APP_TIMEZONE`) o un p
 9. **Obsesiones:** canciones con más reproducciones en un solo día (top).
 10. **Colaboraciones:** artistas con más featurings y los pares de artistas que más aparecen juntos.
 11. **Recientes:** últimas N reproducciones con título, álbum y artistas normalizados.
-12. *(Opcional)* **Tiempo escuchado estimado:** el export no incluye duraciones reales y el umbral que separa sesiones no está definido; no calcularlo hasta acordar ese criterio. No presentar minutos estimados como tiempo real.
-13. **Informes históricos:** resumen por semana ISO (lunes a domingo), mes y año, con reproducciones, días activos, variedad y artistas/canciones/álbumes principales. Se calculan desde el historial existente y no se guardan snapshots.
+12. **Tiempo escuchado real:** no calcularlo; el CSV no incluye duraciones. La duración de una sesión solo expresa el intervalo entre el primer y último scrobble de esa sesión, no minutos reales de música.
+13. **Informes históricos:** resumen por semana ISO (lunes a domingo), mes, trimestre y año, con reproducciones, días activos, variedad y artistas/canciones/álbumes principales. Se calculan desde el historial existente y no se guardan snapshots.
 14. **Consistencia por periodo:** artistas ordenados por cuántas semanas ISO completas o meses completos lideraron en reproducciones; se excluye el periodo en curso y los empates se resuelven de forma determinista por nombre.
+15. **Calendario de actividad:** actividad diaria, días sin escuchas y rachas dentro del intervalo cubierto por el rango seleccionado; no se cuentan días anteriores a la primera ni posteriores a la última escucha como inactividad.
+16. **Sesiones:** agrupar scrobbles separados por menos de 30 minutos; mostrar cantidad, promedio, sesión más larga por intervalo entre scrobbles y hora de inicio habitual. El intervalo no se presenta como tiempo real escuchado.
+17. **Descubrimiento, repetición y concentración:** porcentaje de reproducciones que coincide con la primera escucha registrada de al menos un artista, repeticiones posteriores, proporción de escuchas con artistas del top 10 y artistas con una sola canción distinta.
+18. **Vida de artistas:** primera/última escucha y regresos tras una pausa de 30 días; lista de alertas para artistas sin escuchar durante 90 días.
+19. **Eras y obsesiones:** líder por semana ISO, mes y trimestre; rankings de semanas/meses liderados; canción más repetida en un día o semana ISO, y maratones de reproducciones consecutivas de un artista.
+20. **Red de colaboraciones:** featurings, pares más frecuentes, artistas con más colaboradores distintos y artistas escuchados solo como invitados.
+21. **Comparativas y hitos:** mes/año actual frente al mismo tramo anterior, reproducción 10.000 y tiempo hasta la reproducción 100 de cada artista.
+22. **Álbumes y calidad:** canciones distintas por álbum, canciones/reproducciones pendientes de revisión y alias aplicados a nombres canónicos.
+23. **Proyección:** fecha lineal estimada para llegar a 100.000 reproducciones, basada en el promedio histórico; se etiqueta como proyección, no como predicción.
+
+Estas métricas usan únicamente los scrobbles normalizados ya disponibles. No se consultan APIs externas ni se inventan duraciones, géneros, países u otros datos ausentes.
 
 ### API (solo lectura, `app.py`)
-`GET /api/health` (abierto; responde 200 si la base responde y 503 con mensaje genérico si no) · `/api/summary` · `/api/top?entity=artist|track|album&role=&metric=&limit=&offset=` · `/api/timeline?by=day|week|month|year` · `/api/activity` · `/api/records` · `/api/recap` · `/api/report-history?period=week|month|year` · `/api/period-leaders?period=week|month` · `/api/new-artists` · `/api/streaks` · `/api/obsessions` · `/api/collabs` · `/api/recent?limit=`.
+`GET /api/health` (abierto; responde 200 si la base responde y 503 con mensaje genérico si no) · `/api/summary` · `/api/top?entity=artist|track|album&role=&metric=&limit=&offset=` · `/api/timeline?by=day|week|month|year` · `/api/activity` · `/api/records` · `/api/recap` · `/api/report-history?period=week|month|quarter|year` · `/api/period-leaders?period=week|month` · `/api/new-artists` · `/api/streaks` · `/api/obsessions?period=day|week` · `/api/collabs` · `/api/recent?limit=` · `/api/sessions` · `/api/artist-lifecycle` · `/api/inactive-artists` · `/api/marathons` · `/api/comparisons` · `/api/milestones` · `/api/data-quality`.
 Todas (salvo health) con cabecera `X-API-Key: <APP_API_KEY>`. Respuestas JSON, errores uniformes, parámetros validados.
 
 ### Conexión a la base desde Vercel
@@ -228,7 +239,7 @@ Todas (salvo health) con cabecera `X-API-Key: <APP_API_KEY>`. Respuestas JSON, e
 
 Una sola página, HTML + JS sin build, con Chart.js desde un CDN (cdnjs o jsdelivr, versión fija). Seguir el manual de identidad visual: bosque `#0B1F17`, pino `#14382A`, esmeralda `#17B26A`, menta `#8FE3B2`, marfil `#F4F1E8` y oro `#D9B66B` solo para récords/favoritos; Fraunces en titulares/cifras, Inter en interfaz, logo de ecualizador circular, radios de 20 px en tarjetas y botones tipo píldora. Ofrecer modos oscuro y claro.
 
-Al abrir pide la clave y la guarda en `localStorage`. Organizar el contenido en pestañas; selector de rango (presets + fechas personalizadas) y controles de ranking se actualizan automáticamente. Permitir navegar rankings completos por páginas, alternar su tamaño y consultar el recap del año en curso, informes históricos semanal/mensual/anual y el informe general. Incluir gráficos de evolución y hábitos, mapa horario, récords, descubrimientos, rachas, obsesiones, colaboraciones y recientes. Evitar truncar nombres y títulos; debe verse bien en laptop y celular, con animaciones discretas y respeto por `prefers-reduced-motion`. Toda cifra debe llevar nombre/unidad y periodo; no inventar duración real, géneros ni datos que el esquema no contiene.
+Al abrir pide la clave y la guarda en `localStorage`. Organizar el contenido en pestañas; selector de rango (presets + fechas personalizadas) y controles de ranking se actualizan automáticamente. Permitir navegar rankings completos por páginas, alternar entre tamaños 10/20/50/100 y consultar el recap del año en curso, informes históricos semanal/mensual/trimestral/anual y el informe general. Incluir calendario de actividad, gráficos de evolución y hábitos, mapa horario, récords, descubrimientos, rachas, obsesiones, colaboraciones, sesiones, comparativas, hitos, calidad y recientes. El recap se puede compartir como texto desde el navegador. Evitar truncar nombres y títulos; debe verse bien en laptop y celular, con animaciones discretas y respeto por `prefers-reduced-motion`. Toda cifra debe llevar nombre/unidad y periodo; no inventar duración real, géneros ni datos que el esquema no contiene.
 
 ---
 
@@ -292,3 +303,5 @@ Estructura de la sección 2, `.gitignore` (incluir `data/`, `.env`, `out/`, `rep
 - Correcciones manuales mediante archivos de reglas, sin interfaz.
 - Un tema con varios artistas cuenta completo para cada artista.
 - Alias aprobados por el usuario se mantienen en `artist_aliases.csv`; dúos como `K y B` y `Takagi & Ketra` se protegen en `known_artists.txt`.
+- Del documento de propuestas solo se aplican reglas marcadas como seguras; las que requieren confirmación no se automatizan.
+- Las métricas se calculan solo con el historial disponible, sin APIs de enriquecimiento. Una pausa de 30 días cuenta como regreso; una sesión se corta al llegar a una pausa de 30 minutos.
