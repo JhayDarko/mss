@@ -192,7 +192,44 @@ def health() -> dict[str, str]:
 def pano_validate_token(
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> dict[str, Any]:
-    require_pano_token(authorization)
+    try:
+        require_pano_token(authorization)
+    except HTTPException as http_error:
+        validate_status = http_error.status_code
+        validate_detail = str(http_error.detail)
+
+        def record_validate_failure(cursor: Any) -> None:
+            cursor.execute(
+                """
+                insert into public.pano_ingest_log (
+                    listen_type, payload, auth_valid, status_code, error
+                )
+                values (%s, %s::jsonb, %s, %s, %s)
+                """,
+                (
+                    "validate-token",
+                    "{}",
+                    False,
+                    validate_status,
+                    validate_detail,
+                ),
+            )
+
+        _write_database(record_validate_failure)
+        raise
+
+    def record_validate_success(cursor: Any) -> None:
+        cursor.execute(
+            """
+            insert into public.pano_ingest_log (
+                listen_type, payload, auth_valid, status_code
+            )
+            values (%s, %s::jsonb, %s, %s)
+            """,
+            ("validate-token", "{}", True, 200),
+        )
+
+    _write_database(record_validate_success)
     return {
         "valid": True,
         "token": "",

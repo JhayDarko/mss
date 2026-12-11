@@ -85,7 +85,12 @@ def test_validate_token_requires_pano_token(monkeypatch) -> None:
 def test_validate_token_accepts_matching_token(monkeypatch) -> None:
     monkeypatch.setenv("PANO_SCROBBLER_TOKEN", "expected-pano-token")
 
+    class AuditCursor:
+        def execute(self, query: str, params: tuple[object, ...] = ()) -> None:
+            assert "pano_ingest_log" in query
+
     with TestClient(app) as client:
+        monkeypatch.setattr("app._write_database", lambda operation: operation(AuditCursor()))
         response = client.get(
             "/1/validate-token",
             headers={"Authorization": "Token expected-pano-token"},
