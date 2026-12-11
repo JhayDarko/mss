@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -423,6 +425,22 @@ def test_dashboard_is_served_without_exposing_statistics(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert "Tu música, en datos." in response.text
+
+
+def test_dashboard_element_ids_are_unique(monkeypatch) -> None:
+    monkeypatch.delenv("APP_API_KEY", raising=False)
+
+    with TestClient(app) as client:
+        response = client.get("/")
+
+    ids = re.findall(r'\bid="([^"]+)"', response.text)
+    duplicates = sorted(
+        element_id
+        for element_id, count in Counter(ids).items()
+        if count > 1
+    )
+
+    assert duplicates == []
 
 
 def test_health_is_public_and_database_errors_are_generic(monkeypatch) -> None:

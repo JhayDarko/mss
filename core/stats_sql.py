@@ -1381,7 +1381,7 @@ select name, first_play, hundredth_play,
            as time_to_100_seconds
 from artist_hundredth_plays
 where hundredth_play is not null
-order by time_to_100, name_key
+order by time_to_100_seconds, name_key
 limit 20
 """
     )
