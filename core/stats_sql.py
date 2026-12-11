@@ -13,6 +13,7 @@ RangePreset = Literal["today", "7d", "30d", "month", "year", "all"]
 Entity = Literal["artist", "track", "album"]
 ArtistRole = Literal["all", "primary", "featuring"]
 TimelineUnit = Literal["day", "week", "month", "year"]
+Metric = Literal["plays", "active_days", "tracks", "albums"]
 
 
 @dataclass(frozen=True)
@@ -123,7 +124,9 @@ select count(distinct p.id) as total_plays,
        count(distinct (t.title_key, t.artist_keys)) as unique_tracks,
        count(distinct ta.artist_id) as unique_artists,
        count(distinct nullif(btrim(t.album), '')) as unique_albums,
-       count(distinct timezone(%s, p.played_at)::date) as active_days
+       count(distinct timezone(%s, p.played_at)::date) as active_days,
+       min(p.played_at) as first_play,
+       max(p.played_at) as last_play
 from filtered_plays as p
 join track_groups as t on t.track_id = p.track_id
 left join public.track_artists as ta on ta.track_id = p.track_id
@@ -133,9 +136,50 @@ left join public.track_artists as ta on ta.track_id = p.track_id
     summary = cursor.fetchone()
     total_plays = summary["total_plays"]
     active_days = summary["active_days"]
+    first_play = summary["first_play"]
+    last_play = summary["last_play"]
+    if first_play is None or last_play is None:
+        calendar_span_days = 0
+    else:
+        timezone = ZoneInfo(timezone_name)
+        calendar_span_days = (
+            last_play.astimezone(timezone).date()
+            - first_play.astimezone(timezone).date()
+        ).days + 1
+    summary["calendar_span_days"] = calendar_span_days
     summary["average_plays_per_active_day"] = (
         round(total_plays / active_days, 2) if active_days else 0
     )
+    summary["average_plays_per_calendar_day"] = (
+        round(total_plays / calendar_span_days, 2) if calendar_span_days else 0
+    )
+    summary["repeat_plays"] = max(total_plays - summary["unique_tracks"], 0)
+    summary["repeat_share_percent"] = (
+        round(summary["repeat_plays"] * 100 / total_plays, 1)
+        if total_plays
+        else 0
+    )
+    summary["plays_per_unique_track"] = (
+        round(total_plays / summary["unique_tracks"], 2)
+        if summary["unique_tracks"]
+        else 0
+    )
+
+    cursor.execute(
+        base
+        + """
+select percentile_cont(0.5) within group (order by daily_plays)
+           as median_plays_per_active_day
+from (
+    select timezone(%s, p.played_at)::date as day, count(*) as daily_plays
+    from filtered_plays as p
+    group by day
+) as daily_totals
+""",
+        (*params, timezone_name),
+    )
+    median = cursor.fetchone()["median_plays_per_active_day"]
+    summary["median_plays_per_active_day"] = round(float(median), 2) if median else 0
 
     cursor.execute(
         base
@@ -149,9 +193,46 @@ limit 1
         (*params, timezone_name),
     )
     summary["peak_day"] = cursor.fetchone()
-    summary["top_artist"] = (get_top(cursor, date_range, "artist", limit=1) or [None])[0]
-    summary["top_track"] = (get_top(cursor, date_range, "track", limit=1) or [None])[0]
-    summary["top_album"] = (get_top(cursor, date_range, "album", limit=1) or [None])[0]
+    summary["top_artist"] = (
+        get_top(
+            cursor,
+            date_range,
+            "artist",
+            timezone_name=timezone_name,
+            limit=1,
+        )
+        or [None]
+    )[0]
+    summary["top_track"] = (
+        get_top(
+            cursor,
+            date_range,
+            "track",
+            timezone_name=timezone_name,
+            limit=1,
+        )
+        or [None]
+    )[0]
+    summary["top_album"] = (
+        get_top(
+            cursor,
+            date_range,
+            "album",
+            timezone_name=timezone_name,
+            limit=1,
+        )
+        or [None]
+    )[0]
+    summary["top_artist_share_percent"] = (
+        round(summary["top_artist"]["plays"] * 100 / total_plays, 1)
+        if total_plays and summary["top_artist"]
+        else 0
+    )
+    summary["top_track_share_percent"] = (
+        round(summary["top_track"]["plays"] * 100 / total_plays, 1)
+        if total_plays and summary["top_track"]
+        else 0
+    )
     return summary
 
 
@@ -161,56 +242,85 @@ def get_top(
     entity: Entity,
     *,
     role: ArtistRole = "all",
+    metric: Metric = "plays",
+    timezone_name: str = "America/Bogota",
     limit: int = 10,
 ) -> list[dict[str, Any]]:
     base, params = _base_ctes(date_range)
     if entity == "artist":
+        if metric not in {"plays", "active_days", "tracks", "albums"}:
+            raise ValueError("Métrica no compatible con el ranking de artistas.")
         role_condition = "and ta.role = %s" if role != "all" else ""
         role_select = "ta.role" if role != "all" else "null::text"
         role_group = ", ta.role" if role != "all" else ""
-        role_order = ", ta.role" if role != "all" else ""
+        role_order = ", role" if role != "all" else ""
         role_params: tuple[str, ...] = (role,) if role != "all" else ()
         cursor.execute(
             base
             + f"""
-select a.name, {role_select} as role, count(distinct p.id) as plays
-from filtered_plays as p
-join public.track_artists as ta on ta.track_id = p.track_id
-join public.artists as a on a.id = ta.artist_id
-where true {role_condition}
-group by a.id, a.name, a.name_key {role_group}
-order by plays desc, a.name_key {role_order}
+, artist_metrics as (
+    select a.name, a.name_key, {role_select} as role,
+           count(distinct p.id) as plays,
+           count(distinct timezone(%s, p.played_at)::date) as active_days,
+           count(distinct (t.title_key, t.artist_keys)) as tracks,
+           count(distinct nullif(lower(btrim(t.album)), '')) as albums
+    from filtered_plays as p
+    join track_groups as t on t.track_id = p.track_id
+    join public.track_artists as ta on ta.track_id = p.track_id
+    join public.artists as a on a.id = ta.artist_id
+    where true {role_condition}
+    group by a.id, a.name, a.name_key {role_group}
+)
+select name, role, plays, active_days, tracks, albums, {metric} as rank_value
+from artist_metrics
+order by rank_value desc, name_key {role_order}
 limit %s
 """,
-            (*params, *role_params, limit),
+            (*params, timezone_name, *role_params, limit),
         )
     elif entity == "track":
+        if metric not in {"plays", "active_days"}:
+            raise ValueError("Métrica no compatible con el ranking de canciones.")
         cursor.execute(
             base
-            + """
-select min(t.title) as title, t.artist_names as artists,
-       count(*) as plays
-from filtered_plays as p
-join track_groups as t on t.track_id = p.track_id
-group by t.title_key, t.artist_keys, t.artist_names
-order by plays desc, lower(min(t.title)), t.artist_keys
+            + f"""
+, track_metrics as (
+    select min(t.title) as title, t.artist_names as artists,
+           t.title_key, t.artist_keys,
+           count(*) as plays,
+           count(distinct timezone(%s, p.played_at)::date) as active_days
+    from filtered_plays as p
+    join track_groups as t on t.track_id = p.track_id
+    group by t.title_key, t.artist_keys, t.artist_names
+)
+select title, artists, plays, active_days, {metric} as rank_value
+from track_metrics
+order by rank_value desc, lower(title), artist_keys
 limit %s
 """,
-            (*params, limit),
+            (*params, timezone_name, limit),
         )
     else:
+        if metric not in {"plays", "active_days"}:
+            raise ValueError("Métrica no compatible con el ranking de álbumes.")
         cursor.execute(
             base
-            + """
-select min(t.album) as album, count(*) as plays
-from filtered_plays as p
-join track_groups as t on t.track_id = p.track_id
-where t.album is not null and btrim(t.album) <> ''
-group by lower(btrim(t.album))
-order by plays desc, lower(min(t.album))
+            + f"""
+, album_metrics as (
+    select min(t.album) as album, lower(btrim(t.album)) as album_key,
+           count(*) as plays,
+           count(distinct timezone(%s, p.played_at)::date) as active_days
+    from filtered_plays as p
+    join track_groups as t on t.track_id = p.track_id
+    where t.album is not null and btrim(t.album) <> ''
+    group by lower(btrim(t.album))
+)
+select album, plays, active_days, {metric} as rank_value
+from album_metrics
+order by rank_value desc, album_key
 limit %s
 """,
-            (*params, limit),
+            (*params, timezone_name, limit),
         )
     return list(cursor.fetchall())
 
@@ -227,8 +337,11 @@ def get_timeline(
         + """
 select date_trunc(%s, timezone(%s, p.played_at))::date as period,
        count(distinct p.id) as plays,
-       count(distinct ta.artist_id) as artists
+       count(distinct ta.artist_id) as artists,
+       count(distinct (t.title_key, t.artist_keys)) as tracks,
+       count(distinct nullif(lower(btrim(t.album)), '')) as albums
 from filtered_plays as p
+join track_groups as t on t.track_id = p.track_id
 left join public.track_artists as ta on ta.track_id = p.track_id
 group by period
 order by period
@@ -242,7 +355,7 @@ def get_activity(
     cursor: Cursor[Any],
     date_range: DateRange | None,
     timezone_name: str,
-) -> dict[str, list[dict[str, Any]]]:
+) -> dict[str, Any]:
     base, params = _base_ctes(date_range)
     cursor.execute(
         base
@@ -267,7 +380,190 @@ order by weekday
 """,
         (*params, timezone_name),
     )
-    return {"by_hour": by_hour, "by_weekday": list(cursor.fetchall())}
+    by_weekday = list(cursor.fetchall())
+    cursor.execute(
+        base
+        + """
+select extract(isodow from timezone(%s, p.played_at))::int as weekday,
+       extract(hour from timezone(%s, p.played_at))::int as hour,
+       count(*) as plays
+from filtered_plays as p
+group by weekday, hour
+order by weekday, hour
+""",
+        (*params, timezone_name, timezone_name),
+    )
+    heatmap = list(cursor.fetchall())
+    cursor.execute(
+        base
+        + """
+, daily_totals as (
+    select timezone(%s, p.played_at)::date as day,
+           extract(isodow from timezone(%s, p.played_at))::int as weekday,
+           count(*) as plays
+    from filtered_plays as p
+    group by day, weekday
+)
+select case when weekday >= 6 then 'fin_de_semana' else 'entre_semana' end
+           as day_type,
+       sum(plays)::bigint as plays,
+       count(*) as active_days,
+       round(avg(plays)::numeric, 2)::double precision
+           as average_plays_per_active_day
+from daily_totals
+group by day_type
+order by day_type
+""",
+        (*params, timezone_name, timezone_name),
+    )
+    weekday_comparison = list(cursor.fetchall())
+    return {
+        "by_hour": by_hour,
+        "by_weekday": by_weekday,
+        "heatmap": heatmap,
+        "weekday_comparison": weekday_comparison,
+    }
+
+
+def get_records(
+    cursor: Cursor[Any],
+    date_range: DateRange | None,
+    timezone_name: str,
+) -> dict[str, Any]:
+    base, params = _base_ctes(date_range)
+    queries = {
+        "day": """
+select timezone(%s, p.played_at)::date as period,
+       count(distinct p.id) as plays
+from filtered_plays as p
+group by period
+order by plays desc, period desc
+limit 1
+""",
+        "month": """
+select date_trunc('month', timezone(%s, p.played_at))::date as period,
+       count(distinct p.id) as plays
+from filtered_plays as p
+group by period
+order by plays desc, period desc
+limit 1
+""",
+        "year": """
+select date_trunc('year', timezone(%s, p.played_at))::date as period,
+       count(distinct p.id) as plays
+from filtered_plays as p
+group by period
+order by plays desc, period desc
+limit 1
+""",
+        "hour": """
+select extract(hour from timezone(%s, p.played_at))::int as period,
+       count(*) as plays
+from filtered_plays as p
+group by period
+order by plays desc, period
+limit 1
+""",
+        "weekday": """
+select extract(isodow from timezone(%s, p.played_at))::int as period,
+       count(*) as plays
+from filtered_plays as p
+group by period
+order by plays desc, period
+limit 1
+""",
+        "most_artists_day": """
+select timezone(%s, p.played_at)::date as period,
+       count(distinct ta.artist_id) as artists
+from filtered_plays as p
+join public.track_artists as ta on ta.track_id = p.track_id
+group by period
+order by artists desc, period desc
+limit 1
+""",
+    }
+    records: dict[str, Any] = {}
+    for key, query in queries.items():
+        cursor.execute(base + query, (*params, timezone_name))
+        records[key] = cursor.fetchone()
+    return records
+
+
+def get_yearly_recap(
+    cursor: Cursor[Any],
+    date_range: DateRange | None,
+    timezone_name: str,
+) -> list[dict[str, Any]]:
+    base, params = _base_ctes(date_range)
+    cursor.execute(
+        base
+        + """
+, year_plays as (
+    select p.id, p.played_at, p.track_id,
+           extract(year from timezone(%s, p.played_at))::int as year,
+           timezone(%s, p.played_at)::date as local_day
+    from filtered_plays as p
+),
+yearly_stats as (
+    select yp.year,
+           count(distinct yp.id) as plays,
+           count(distinct yp.local_day) as active_days,
+           count(distinct (t.title_key, t.artist_keys)) as tracks,
+           count(distinct ta.artist_id) as artists,
+           count(distinct nullif(lower(btrim(t.album)), '')) as albums
+    from year_plays as yp
+    join track_groups as t on t.track_id = yp.track_id
+    left join public.track_artists as ta on ta.track_id = yp.track_id
+    group by yp.year
+),
+artist_ranks as (
+    select yp.year, a.name,
+           count(distinct yp.id) as plays,
+           row_number() over (
+               partition by yp.year
+               order by count(distinct yp.id) desc, a.name_key
+           ) as rank
+    from year_plays as yp
+    join public.track_artists as ta on ta.track_id = yp.track_id
+    join public.artists as a on a.id = ta.artist_id
+    group by yp.year, a.id, a.name, a.name_key
+),
+track_ranks as (
+    select yp.year, min(t.title) as title, t.artist_names as artists,
+           count(*) as plays,
+           row_number() over (
+               partition by yp.year
+               order by count(*) desc, lower(min(t.title)), t.artist_keys
+           ) as rank
+    from year_plays as yp
+    join track_groups as t on t.track_id = yp.track_id
+    group by yp.year, t.title_key, t.artist_keys, t.artist_names
+),
+album_ranks as (
+    select yp.year, min(t.album) as album, count(*) as plays,
+           row_number() over (
+               partition by yp.year
+               order by count(*) desc, lower(min(t.album))
+           ) as rank
+    from year_plays as yp
+    join track_groups as t on t.track_id = yp.track_id
+    where t.album is not null and btrim(t.album) <> ''
+    group by yp.year, lower(btrim(t.album))
+)
+select ys.year, ys.plays, ys.active_days, ys.tracks, ys.artists, ys.albums,
+       ar.name as top_artist, ar.plays as top_artist_plays,
+       tr.title as top_track, tr.artists as top_track_artists,
+       tr.plays as top_track_plays,
+       al.album as top_album, al.plays as top_album_plays
+from yearly_stats as ys
+left join artist_ranks as ar on ar.year = ys.year and ar.rank = 1
+left join track_ranks as tr on tr.year = ys.year and tr.rank = 1
+left join album_ranks as al on al.year = ys.year and al.rank = 1
+order by ys.year desc
+""",
+        (*params, timezone_name, timezone_name),
+    )
+    return list(cursor.fetchall())
 
 
 def get_new_artists(

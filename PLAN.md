@@ -200,19 +200,21 @@ Casos adicionales del refinamiento del normalizador: alias explícitos para rebr
 
 Todas aceptan un rango: `from`/`to` (fechas inclusivas en `APP_TIMEZONE`) o un preset `range=today|7d|30d|month|year|all`. Por defecto `all`.
 
-1. **Resumen:** total de reproducciones, canciones únicas, artistas únicos, álbumes únicos, días con actividad, promedio por día, día con más reproducciones, y top 1 de artista/canción/álbum.
-2. **Tops:** artistas, canciones, álbumes (con conteo y `limit`). Para artistas, filtro `role=all|primary|featuring`.
-3. **Línea de tiempo:** reproducciones (y artistas distintos) por día, semana, mes o año.
-4. **Actividad:** reproducciones por hora del día y por día de la semana.
+1. **Resumen:** reproducciones, canciones/artistas/álbumes únicos, fechas de primera y última escucha, días activos, duración del historial en días, promedios por día activo y por día del historial, mediana diaria, repeticiones posteriores a la primera escucha y top 1 de artista/canción/álbum.
+2. **Rankings:** artistas por reproducciones, días escuchados, canciones y álbumes; canciones y álbumes por reproducciones o días escuchados. Para artistas, filtro `role=all|primary|featuring`.
+3. **Línea de tiempo:** reproducciones, artistas, canciones y álbumes por día, semana, mes o año.
+4. **Actividad:** reproducciones por hora y día de semana, mapa hora × día, y comparación de promedios diarios activos entre semana y fin de semana.
 5. **Artistas nuevos por mes** (primer mes en que aparece cada artista).
-6. **Rachas:** mayor racha de días consecutivos con reproducciones; y por artista (top 10 rachas).
-7. **Obsesiones:** canciones con más reproducciones en un solo día (top).
-8. **Colaboraciones:** artistas con más featurings y los pares de artistas que más aparecen juntos.
-9. **Recientes:** últimas N reproducciones con título y artistas ya normalizados.
-10. *(Opcional dentro del MVP)* **Tiempo escuchado estimado:** suma de la diferencia entre reproducciones consecutivas, con tope de 7 minutos por reproducción y 3,5 min para la última de cada sesión. Es una **estimación** (no hay duraciones reales) y debe indicarse así en la interfaz.
+6. **Rachas:** mayor racha de días consecutivos con reproducciones y top 10 de rachas por artista.
+7. **Récords:** día, mes, año, hora y día de semana con más actividad; día con más artistas distintos.
+8. **Recap anual:** reproducciones, días activos y diversidad de artistas/canciones/álbumes, más artista, canción y álbum top de cada año.
+9. **Obsesiones:** canciones con más reproducciones en un solo día (top).
+10. **Colaboraciones:** artistas con más featurings y los pares de artistas que más aparecen juntos.
+11. **Recientes:** últimas N reproducciones con título, álbum y artistas normalizados.
+12. *(Opcional)* **Tiempo escuchado estimado:** el export no incluye duraciones reales y el umbral que separa sesiones no está definido; no calcularlo hasta acordar ese criterio. No presentar minutos estimados como tiempo real.
 
 ### API (solo lectura, `app.py`)
-`GET /api/health` (abierto; responde 200 si la base responde y 503 con mensaje genérico si no) · `/api/summary` · `/api/top?entity=artist|track|album&role=&limit=` · `/api/timeline?by=day|week|month|year` · `/api/activity` · `/api/new-artists` · `/api/streaks` · `/api/obsessions` · `/api/collabs` · `/api/recent?limit=`.
+`GET /api/health` (abierto; responde 200 si la base responde y 503 con mensaje genérico si no) · `/api/summary` · `/api/top?entity=artist|track|album&role=&metric=&limit=` · `/api/timeline?by=day|week|month|year` · `/api/activity` · `/api/records` · `/api/recap` · `/api/new-artists` · `/api/streaks` · `/api/obsessions` · `/api/collabs` · `/api/recent?limit=`.
 Todas (salvo health) con cabecera `X-API-Key: <APP_API_KEY>`. Respuestas JSON, errores uniformes, parámetros validados.
 
 ### Conexión a la base desde Vercel
@@ -222,7 +224,9 @@ Todas (salvo health) con cabecera `X-API-Key: <APP_API_KEY>`. Respuestas JSON, e
 
 ## 7. Dashboard (`public/index.html`)
 
-Una sola página, HTML + JS sin build, con Chart.js desde un CDN (cdnjs o jsdelivr, versión fija). Al abrir pide la clave y la guarda en `localStorage`. Selector de rango (presets + fechas personalizadas), tarjetas de resumen, tablas de tops, gráfico de línea de tiempo, gráficos de actividad por hora y día de semana, y listas de rachas/obsesiones/colaboraciones. Debe verse bien en el celular.
+Una sola página, HTML + JS sin build, con Chart.js desde un CDN (cdnjs o jsdelivr, versión fija). Seguir el manual de identidad visual: bosque `#0B1F17`, pino `#14382A`, esmeralda `#17B26A`, menta `#8FE3B2`, marfil `#F4F1E8` y oro `#D9B66B` solo para récords/favoritos; Fraunces en titulares/cifras, Inter en interfaz, logo de ecualizador circular, radios de 20 px en tarjetas y botones tipo píldora. Ofrecer modos oscuro y claro.
+
+Al abrir pide la clave y la guarda en `localStorage`. Selector de rango (presets + fechas personalizadas), resumen, rankings con distintas métricas, gráficos de evolución y hábitos, mapa horario, récords, recap anual, descubrimientos, rachas, obsesiones, colaboraciones y recientes. Debe verse bien en el celular. Toda cifra debe llevar nombre/unidad y periodo; no inventar duración real, géneros ni datos que el esquema no contiene.
 
 ---
 

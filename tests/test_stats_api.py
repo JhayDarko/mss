@@ -94,6 +94,28 @@ def test_protected_api_fails_closed_without_a_configured_key(monkeypatch) -> Non
     assert "secret" not in response.text.casefold()
 
 
+def test_top_rejects_rankings_not_supported_for_the_entity(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/top?entity=track&metric=albums",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 422
+
+
+def test_dashboard_is_served_without_exposing_statistics(monkeypatch) -> None:
+    monkeypatch.delenv("APP_API_KEY", raising=False)
+
+    with TestClient(app) as client:
+        response = client.get("/")
+
+    assert response.status_code == 200
+    assert "Tu música, en datos." in response.text
+
+
 def test_health_is_public_and_database_errors_are_generic(monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql://private.example/secret")
 

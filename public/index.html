@@ -3,148 +3,378 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>Last.fm Stats Lite</title>
+  <meta name="color-scheme" content="dark light">
+  <title>mss · Tu música, en datos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
   <style>
     :root {
       color-scheme: dark;
-      --bg: #10131a;
-      --surface: #181d27;
-      --surface-raised: #202735;
-      --border: #2b3444;
-      --text: #f3f5f8;
-      --muted: #a4afbf;
-      --accent: #ff6b73;
-      --accent-soft: #42272f;
-      --green: #67d6ac;
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --forest: #0b1f17;
+      --pine: #14382a;
+      --pine-raised: #194533;
+      --emerald: #17b26a;
+      --mint: #8fe3b2;
+      --sage: #d6eadd;
+      --ivory: #f4f1e8;
+      --moss: #4a6558;
+      --gold: #d9b66b;
+      --bg: var(--forest);
+      --surface: var(--pine);
+      --surface-raised: var(--pine-raised);
+      --text: var(--ivory);
+      --muted: var(--mint);
+      --border: rgb(214 234 221 / 16%);
+      --grid: rgb(214 234 221 / 12%);
+      --shadow: 0 16px 48px rgb(0 0 0 / 18%);
+      font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: var(--ivory);
+      --surface: #fffdf7;
+      --surface-raised: var(--sage);
+      --text: var(--forest);
+      --muted: var(--moss);
+      --border: rgb(11 31 23 / 14%);
+      --grid: rgb(11 31 23 / 11%);
+      --shadow: 0 16px 42px rgb(11 31 23 / 8%);
     }
 
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--text); }
+    html { scroll-behavior: smooth; scroll-padding-top: 92px; }
+    body { margin: 0; background: var(--bg); color: var(--text); transition: background .2s, color .2s; }
     button, input, select { font: inherit; }
-    button, select, input {
+    button, input, select {
       min-height: 42px;
       border: 1px solid var(--border);
-      border-radius: 9px;
       background: var(--surface-raised);
       color: var(--text);
-      padding: 0 12px;
+      padding: 0 14px;
     }
-    button { cursor: pointer; }
-    button:hover { border-color: var(--accent); }
-    a { color: var(--accent); }
-    .shell { max-width: 1440px; margin: auto; padding: 28px clamp(16px, 3vw, 42px) 48px; }
-    header { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 26px; }
-    h1 { margin: 0; font-size: clamp(1.55rem, 3vw, 2.25rem); letter-spacing: -.04em; }
-    h2 { margin: 0 0 18px; font-size: 1.08rem; }
-    h3 { margin: 0 0 10px; font-size: .92rem; color: var(--muted); font-weight: 600; }
-    p { color: var(--muted); }
-    .brand { display: flex; gap: 13px; align-items: center; }
-    .brand-mark { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
-    .brand-subtitle { margin: 5px 0 0; font-size: .88rem; color: var(--muted); }
-    .header-actions, .filters, .filter-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .filters { padding: 16px; margin-bottom: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
-    .filter-group label { color: var(--muted); font-size: .85rem; }
-    .filter-group { gap: 8px; }
-    .primary { color: #1b1012; background: var(--accent); border-color: var(--accent); font-weight: 700; }
-    .primary:hover { background: #ff8990; }
-    .cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
-    .card, .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
-    .card { padding: 17px; min-height: 110px; }
-    .card-label { color: var(--muted); font-size: .82rem; }
-    .card-value { margin-top: 9px; font-size: clamp(1.25rem, 2vw, 1.8rem); font-weight: 750; letter-spacing: -.03em; overflow-wrap: anywhere; }
-    .card-detail { display: block; margin-top: 5px; font-size: .8rem; color: var(--muted); }
-    .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
-    .panel { min-width: 0; padding: 19px; }
-    .span-12 { grid-column: span 12; }
-    .span-8 { grid-column: span 8; }
-    .span-7 { grid-column: span 7; }
-    .span-6 { grid-column: span 6; }
-    .span-5 { grid-column: span 5; }
-    .span-4 { grid-column: span 4; }
-    .chart-wrap { position: relative; width: 100%; height: 280px; }
-    .chart-wrap.short { height: 230px; }
-    .panel-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-    .panel-title-row h2 { margin: 0; }
+    button { border-radius: 999px; cursor: pointer; transition: background .15s, border-color .15s, transform .15s; }
+    input, select { border-radius: 8px; }
+    button:hover { border-color: var(--emerald); }
+    button:active { transform: translateY(1px); }
+    input[type="date"] { min-width: 142px; }
+    a { color: inherit; text-decoration: none; }
+    a:hover { color: var(--mint); }
+    h1, h2, h3, .display, .hero-number, .metric-value, .record-value {
+      font-family: "Fraunces", Georgia, serif;
+      font-weight: 400;
+      letter-spacing: -.025em;
+    }
+    h1 { margin: 0; font-size: clamp(2rem, 4vw, 3.5rem); line-height: 1.08; }
+    h2 { margin: 0; font-size: clamp(1.35rem, 2vw, 1.8rem); line-height: 1.15; }
+    h3 { margin: 0; font-size: 1.08rem; }
+    p { color: var(--muted); line-height: 1.55; }
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+      outline: 3px solid var(--gold);
+      outline-offset: 3px;
+    }
+
+    .shell { max-width: 1440px; margin: auto; padding: 24px clamp(16px, 3.5vw, 48px) 56px; }
+    .masthead { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 0 24px; }
+    .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .brand-symbol { display: grid; place-items: center; width: 48px; height: 48px; flex: 0 0 48px; border: 1.5px solid var(--emerald); border-radius: 50%; color: var(--emerald); }
+    .brand-symbol svg { width: 25px; height: 25px; }
+    .brand-name { font-weight: 700; font-size: 1rem; letter-spacing: .03em; }
+    .brand-caption { margin-top: 3px; color: var(--muted); font-size: .79rem; }
+    .masthead-actions { display: flex; align-items: center; gap: 8px; }
+    .icon-button { display: inline-grid; place-items: center; width: 42px; min-width: 42px; padding: 0; border-radius: 50%; }
+    .icon-button svg { width: 19px; height: 19px; }
+    .subtle-button { background: transparent; color: var(--muted); }
+    .eyebrow { color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+    .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin: 44px 0 18px; }
+    .section-heading p { max-width: 580px; margin: 7px 0 0; font-size: .92rem; }
+    .section-nav {
+      position: sticky;
+      top: 0;
+      z-index: 4;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      margin: 0 -4px 18px;
+      padding: 10px 4px;
+      background: color-mix(in srgb, var(--bg) 92%, transparent);
+      backdrop-filter: blur(14px);
+      scrollbar-width: none;
+    }
+    .section-nav::-webkit-scrollbar { display: none; }
+    .section-nav a { flex: 0 0 auto; padding: 9px 14px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: .84rem; }
+    .section-nav a:hover { border-color: var(--emerald); color: var(--text); }
+
+    .hero {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(280px, .75fr);
+      gap: 28px;
+      align-items: center;
+      overflow: hidden;
+      min-height: 270px;
+      padding: clamp(24px, 4vw, 52px);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      background:
+        radial-gradient(ellipse at 85% 20%, rgb(23 178 106 / 19%), transparent 38%),
+        linear-gradient(135deg, var(--surface), var(--bg));
+      box-shadow: var(--shadow);
+    }
+    .hero::after { position: absolute; right: 2%; bottom: -62px; width: 280px; height: 180px; border: 1px solid rgb(143 227 178 / 18%); border-radius: 50%; content: ""; transform: rotate(-24deg); }
+    .hero-copy { position: relative; z-index: 1; }
+    .hero-copy .eyebrow { margin-bottom: 14px; }
+    .hero-copy p { max-width: 560px; margin: 13px 0 0; font-size: 1rem; }
+    .hero-number { margin-top: 10px; color: var(--emerald); font-size: clamp(3rem, 7vw, 5.7rem); line-height: 1; }
+    .hero-number-label { margin-top: 8px; color: var(--muted); font-size: .86rem; }
+    .hero-favorites { position: relative; z-index: 1; display: grid; gap: 10px; }
+    .favorite { padding: 15px 17px; border: 1px solid var(--border); border-radius: 20px; background: rgb(11 31 23 / 26%); }
+    :root[data-theme="light"] .favorite { background: rgb(255 253 247 / 78%); }
+    .favorite-label { color: var(--muted); font-size: .7rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    .favorite-name { margin-top: 5px; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+    .favorite-count { margin-top: 3px; color: var(--muted); font-size: .81rem; }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: 12px;
+      margin: 18px 0 0;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: var(--surface);
+    }
+    .filter-group { display: grid; gap: 6px; }
+    .filter-group label { color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+    .filter-dates { display: flex; align-items: center; gap: 7px; }
+    .filter-spacer { flex: 1; }
+    .primary-button { border-color: var(--emerald); background: var(--emerald); color: var(--forest); font-weight: 700; }
+    .primary-button:hover { border-color: var(--mint); background: var(--mint); }
+    .secondary-button { background: transparent; }
+    .error { display: none; margin-top: 14px; padding: 14px 16px; border: 1px solid #c86a5c; border-radius: 12px; background: rgb(200 106 92 / 12%); color: var(--text); }
+    .load-status { color: var(--muted); font-size: .82rem; }
+
+    .overview-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    .metric-card, .panel, .record-card, .year-card {
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+    .metric-card { min-height: 122px; padding: 17px 18px; }
+    .metric-label { color: var(--muted); font-size: .76rem; font-weight: 600; }
+    .metric-value { margin-top: 7px; font-size: clamp(1.65rem, 3vw, 2.45rem); line-height: 1; }
+    .metric-note { margin-top: 7px; color: var(--muted); font-size: .77rem; }
+    .metric-card.highlight { border-color: rgb(23 178 106 / 40%); }
+    .metric-card.gold .metric-value, .gold-text { color: var(--gold); }
+
+    .layout { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+    .panel { min-width: 0; padding: clamp(17px, 2vw, 24px); }
+    .col-12 { grid-column: span 12; }
+    .col-8 { grid-column: span 8; }
+    .col-7 { grid-column: span 7; }
+    .col-6 { grid-column: span 6; }
+    .col-5 { grid-column: span 5; }
+    .col-4 { grid-column: span 4; }
+    .panel-header { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+    .panel-header p { margin: 6px 0 0; font-size: .84rem; }
+    .panel-control { max-width: 190px; min-height: 38px; padding: 0 11px; font-size: .83rem; }
+    .chart-frame { position: relative; width: 100%; height: 300px; }
+    .chart-frame.compact { height: 230px; }
+    .chart-frame.short { height: 190px; }
+    .chart-caption { margin: 10px 0 0; color: var(--muted); font-size: .78rem; }
     .table-wrap { width: 100%; overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-    th, td { padding: 10px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-    th { color: var(--muted); font-size: .78rem; font-weight: 650; white-space: nowrap; }
-    td:last-child, th:last-child { text-align: right; }
+    table { width: 100%; border-collapse: collapse; font-size: .87rem; }
+    th, td { padding: 11px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-size: .69rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
     tbody tr:last-child td { border-bottom: 0; }
-    .rank { color: var(--muted); width: 35px; }
-    .muted { color: var(--muted); }
-    .error { display: none; padding: 13px 15px; border: 1px solid #713a43; border-radius: 10px; background: #321f25; color: #ffc0c4; margin: 0 0 18px; }
-    .status { color: var(--muted); font-size: .85rem; }
-    .key-gate { position: fixed; inset: 0; z-index: 5; display: none; place-items: center; padding: 20px; background: rgb(7 9 13 / 86%); backdrop-filter: blur(7px); }
+    tbody tr:first-child .rank-cell { color: var(--gold); }
+    .rank-cell { width: 30px; color: var(--muted); font-family: "Fraunces", Georgia, serif; font-size: 1.08rem; }
+    .number-cell { text-align: right; white-space: nowrap; }
+    .empty { padding: 24px 8px; color: var(--muted); text-align: center; font-size: .86rem; }
+    .rank-subline { display: block; margin-top: 4px; color: var(--muted); font-size: .75rem; }
+    .records-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .record-card { min-height: 112px; padding: 15px; background: var(--surface-raised); box-shadow: none; }
+    .record-label { color: var(--muted); font-size: .69rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+    .record-value { margin-top: 9px; color: var(--gold); font-size: 1.55rem; line-height: 1.08; overflow-wrap: anywhere; }
+    .record-detail { margin-top: 5px; color: var(--muted); font-size: .78rem; }
+    .heatmap-scroll { overflow-x: auto; padding-bottom: 4px; }
+    .heatmap { display: grid; grid-template-columns: 35px repeat(24, minmax(12px, 1fr)); gap: 4px; min-width: 720px; align-items: center; }
+    .heat-label { color: var(--muted); font-size: .68rem; }
+    .heat-hour { color: var(--muted); font-size: .61rem; text-align: center; }
+    .heat-cell { height: 18px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-raised); }
+    .heat-legend { display: flex; align-items: center; justify-content: end; gap: 5px; margin-top: 10px; color: var(--muted); font-size: .7rem; }
+    .heat-legend .heat-cell { width: 16px; height: 14px; }
+    .year-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .year-card { position: relative; overflow: hidden; padding: 20px; background: linear-gradient(145deg, var(--surface-raised), var(--surface)); box-shadow: none; }
+    .year-card:first-child { border-color: var(--gold); }
+    .year-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
+    .year-number { color: var(--mint); font-family: "Fraunces", Georgia, serif; font-size: 2.5rem; }
+    .year-card:first-child .year-number { color: var(--gold); }
+    .year-total { color: var(--muted); font-size: .8rem; text-align: right; }
+    .year-total strong { display: block; color: var(--text); font-family: "Fraunces", Georgia, serif; font-size: 1.55rem; font-weight: 400; }
+    .year-favorites { display: grid; gap: 8px; }
+    .year-favorite { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: .83rem; }
+    .year-favorite span:first-child { color: var(--muted); font-size: .69rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+    .year-favorite strong { overflow-wrap: anywhere; }
+    .year-foot { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: .75rem; }
+    .compare-list { display: grid; gap: 11px; }
+    .compare-row { display: grid; grid-template-columns: 98px minmax(0, 1fr) 56px; gap: 10px; align-items: center; font-size: .8rem; }
+    .compare-track { height: 10px; overflow: hidden; border-radius: 999px; background: var(--bg); }
+    .compare-fill { height: 100%; border-radius: inherit; background: var(--emerald); }
+    .compare-value { color: var(--muted); text-align: right; }
+    .streak-highlight { margin-bottom: 12px; padding: 14px; border: 1px solid rgb(217 182 107 / 35%); border-radius: 16px; background: rgb(217 182 107 / 8%); }
+    .streak-highlight strong { display: block; margin-bottom: 4px; color: var(--gold); font-family: "Fraunces", Georgia, serif; font-size: 1.75rem; font-weight: 400; }
+    .streak-highlight span { color: var(--muted); font-size: .8rem; }
+    .footer-note { margin: 34px 0 0; padding: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: .78rem; text-align: center; }
+
+    .key-gate { position: fixed; inset: 0; z-index: 10; display: none; place-items: center; padding: 20px; background: rgb(11 31 23 / 86%); backdrop-filter: blur(8px); }
     .key-gate.open { display: grid; }
-    .key-card { width: min(100%, 430px); padding: 25px; border: 1px solid var(--border); border-radius: 17px; background: var(--surface); box-shadow: 0 22px 80px #0008; }
-    .key-card h2 { margin-bottom: 8px; }
-    .key-card p { margin: 0 0 18px; line-height: 1.5; }
+    .key-card { width: min(100%, 430px); padding: 28px; border: 1px solid var(--border); border-radius: 24px; background: var(--surface); box-shadow: var(--shadow); }
+    .key-card h2 { margin: 14px 0 8px; }
+    .key-card p { margin: 0 0 18px; font-size: .9rem; }
     .key-form { display: grid; gap: 10px; }
     .key-form input { width: 100%; }
-    .key-error { min-height: 1.2em; color: #ff9aa1; font-size: .86rem; }
-    .empty { color: var(--muted); text-align: center; padding: 22px 8px; }
-    footer { padding-top: 6px; color: var(--muted); font-size: .8rem; text-align: center; }
+    .key-error { min-height: 1.25em; color: #e78374; font-size: .83rem; }
+    .login-mark { display: grid; place-items: center; width: 44px; height: 44px; border: 1.5px solid var(--emerald); border-radius: 50%; color: var(--emerald); }
+    .login-mark svg { width: 24px; height: 24px; }
 
-    @media (max-width: 1060px) {
-      .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .span-8, .span-7, .span-5, .span-4 { grid-column: span 6; }
+    @media (max-width: 1000px) {
+      .overview-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .col-8, .col-7, .col-5, .col-4 { grid-column: span 6; }
+      .hero { grid-template-columns: minmax(0, 1.2fr) minmax(250px, .8fr); }
     }
     @media (max-width: 680px) {
-      .shell { padding-top: 18px; }
-      header { align-items: flex-start; }
-      .header-actions { justify-content: flex-end; }
-      .filters { align-items: stretch; }
-      .filter-group { width: 100%; justify-content: space-between; }
-      .filter-group select, .filter-group input { flex: 1; min-width: 105px; }
-      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-      .card { padding: 13px; min-height: 98px; }
-      .span-12, .span-8, .span-7, .span-6, .span-5, .span-4 { grid-column: span 12; }
-      .panel { padding: 15px; }
-      .chart-wrap { height: 245px; }
-      header .header-actions button { padding: 0 9px; }
+      .shell { padding: 12px 14px 36px; }
+      .masthead { padding: 8px 0 14px; }
+      .brand-symbol { width: 42px; height: 42px; flex-basis: 42px; }
+      .brand-caption { font-size: .7rem; }
+      .hero { grid-template-columns: 1fr; gap: 20px; min-height: auto; padding: 24px 20px; border-radius: 24px; }
+      .hero-number { font-size: 3.8rem; }
+      .hero-favorites { grid-template-columns: 1fr 1fr; }
+      .favorite { padding: 12px; }
+      .favorite:last-child { grid-column: span 2; }
+      .filters { display: grid; grid-template-columns: 1fr 1fr; border-radius: 18px; }
+      .filter-group { min-width: 0; }
+      .filter-dates { flex-wrap: wrap; }
+      .filter-dates input { width: 100%; min-width: 0; }
+      .filter-spacer { display: none; }
+      .filters > .primary-button { grid-column: span 2; }
+      .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .metric-card { min-height: 100px; padding: 13px; border-radius: 16px; }
+      .metric-value { font-size: 1.75rem; }
+      .layout { gap: 11px; }
+      .col-12, .col-8, .col-7, .col-6, .col-5, .col-4 { grid-column: span 12; }
+      .panel { padding: 16px; border-radius: 18px; }
+      .panel-header { align-items: start; }
+      .panel-control { max-width: 145px; }
+      .chart-frame { height: 250px; }
+      .chart-frame.compact { height: 220px; }
+      .records-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .year-grid { grid-template-columns: 1fr; }
+      .section-heading { align-items: start; flex-direction: column; margin-top: 34px; }
+      .section-nav { margin-bottom: 12px; }
+      .section-nav a { padding: 8px 12px; font-size: .78rem; }
+      .load-status { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
     }
   </style>
 </head>
 <body>
   <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
     <div class="key-card">
-      <h2 id="key-title">Acceso privado</h2>
-      <p>Introduce tu clave de API para cargar tus estadísticas. Se guarda únicamente en este navegador.</p>
+      <div class="login-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 17V12M12 17V8M18 17V4"></path>
+        </svg>
+      </div>
+      <h2 id="key-title">Tu música, en datos.</h2>
+      <p>Introduce tu clave privada para abrir tus estadísticas. Se guarda solo en este navegador.</p>
       <form class="key-form" id="key-form">
         <input id="api-key" type="password" autocomplete="current-password" placeholder="APP_API_KEY" required>
-        <button class="primary" type="submit">Entrar</button>
+        <button class="primary-button" type="submit">Ver mis estadísticas</button>
         <div class="key-error" id="key-error" aria-live="polite"></div>
       </form>
     </div>
   </div>
 
   <main class="shell">
-    <header>
+    <header class="masthead">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">lf</div>
+        <div class="brand-symbol" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 17V12M12 17V8M18 17V4"></path>
+          </svg>
+        </div>
         <div>
-          <h1>Tu música, en números</h1>
-          <p class="brand-subtitle">Estadísticas personales de Last.fm</p>
+          <div class="brand-name">mss</div>
+          <div class="brand-caption">ESTADÍSTICAS MUSICALES</div>
         </div>
       </div>
-      <div class="header-actions">
-        <span class="status" id="load-status" aria-live="polite"></span>
-        <button id="refresh-button" type="button">Actualizar</button>
-        <button id="logout-button" type="button" aria-label="Cerrar sesión">Salir</button>
+      <div class="masthead-actions">
+        <span class="load-status" id="load-status" aria-live="polite"></span>
+        <button class="icon-button subtle-button" id="theme-button" type="button" aria-label="Cambiar tema"></button>
+        <button class="icon-button subtle-button" id="refresh-button" type="button" aria-label="Actualizar datos">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"></path>
+          </svg>
+        </button>
+        <button class="icon-button subtle-button" id="logout-button" type="button" aria-label="Cerrar sesión">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 17l5-5-5-5M15 12H3"></path><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"></path>
+          </svg>
+        </button>
       </div>
     </header>
 
-    <div class="error" id="page-error" role="alert"></div>
+    <nav class="section-nav" aria-label="Secciones del resumen">
+      <a href="#overview">Resumen</a>
+      <a href="#habits">Hábitos</a>
+      <a href="#records">Récords</a>
+      <a href="#rankings">Rankings</a>
+      <a href="#year-recap">Recap anual</a>
+      <a href="#discovery">Descubrimientos</a>
+      <a href="#community">Colaboraciones</a>
+      <a href="#recent">Recientes</a>
+    </nav>
+
+    <section class="hero" id="overview">
+      <div class="hero-copy">
+        <div class="eyebrow" id="period-label">TU HISTORIA MUSICAL</div>
+        <h1>Tu música,<br>en datos.</h1>
+        <p id="hero-description">Un resumen de lo que has escuchado, los artistas que descubriste y las canciones que volvieron una y otra vez.</p>
+        <div class="hero-number" id="hero-plays">—</div>
+        <div class="hero-number-label">reproducciones en el periodo seleccionado</div>
+      </div>
+      <div class="hero-favorites">
+        <div class="favorite">
+          <div class="favorite-label">Artista #1</div>
+          <div class="favorite-name" id="hero-artist">—</div>
+          <div class="favorite-count" id="hero-artist-count"></div>
+        </div>
+        <div class="favorite">
+          <div class="favorite-label">Canción #1</div>
+          <div class="favorite-name" id="hero-track">—</div>
+          <div class="favorite-count" id="hero-track-artists"></div>
+        </div>
+        <div class="favorite">
+          <div class="favorite-label">Tu primer scrobble</div>
+          <div class="favorite-name" id="first-play">—</div>
+          <div class="favorite-count" id="last-play"></div>
+        </div>
+      </div>
+    </section>
 
     <section class="filters" aria-label="Filtros de estadísticas">
       <div class="filter-group">
         <label for="range-select">Periodo</label>
         <select id="range-select">
-          <option value="all">Todo el tiempo</option>
+          <option value="all">Siempre</option>
           <option value="today">Hoy</option>
           <option value="7d">Últimos 7 días</option>
           <option value="30d">Últimos 30 días</option>
@@ -153,98 +383,272 @@
         </select>
       </div>
       <div class="filter-group">
-        <label for="from-date">Desde</label>
-        <input id="from-date" type="date">
-        <label for="to-date">Hasta</label>
-        <input id="to-date" type="date">
+        <label>Fechas personalizadas</label>
+        <div class="filter-dates">
+          <input id="from-date" type="date" aria-label="Desde">
+          <input id="to-date" type="date" aria-label="Hasta">
+        </div>
       </div>
       <div class="filter-group">
-        <label for="timeline-unit">Gráfico</label>
+        <label for="timeline-unit">Evolución</label>
         <select id="timeline-unit">
-          <option value="day">Por día</option>
-          <option value="week">Por semana</option>
-          <option value="month">Por mes</option>
-          <option value="year">Por año</option>
+          <option value="day">Diaria</option>
+          <option value="week">Semanal</option>
+          <option value="month">Mensual</option>
+          <option value="year">Anual</option>
         </select>
       </div>
-      <div class="filter-group">
-        <label for="artist-role">Artistas</label>
-        <select id="artist-role">
-          <option value="all">Todos los créditos</option>
-          <option value="primary">Principales</option>
-          <option value="featuring">Featurings</option>
-        </select>
+      <div class="filter-spacer"></div>
+      <button class="primary-button" id="apply-filters" type="button">Ver periodo</button>
+    </section>
+    <div class="error" id="page-error" role="alert"></div>
+
+    <section class="overview-grid" aria-label="Indicadores del periodo">
+      <article class="metric-card highlight">
+        <div class="metric-label">Artistas distintos</div>
+        <div class="metric-value" id="metric-artists">—</div>
+        <div class="metric-note">principales y featurings</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Canciones únicas</div>
+        <div class="metric-value" id="metric-tracks">—</div>
+        <div class="metric-note">título y conjunto de artistas</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Álbumes</div>
+        <div class="metric-value" id="metric-albums">—</div>
+        <div class="metric-note">álbumes identificados</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Días con música</div>
+        <div class="metric-value" id="metric-active-days">—</div>
+        <div class="metric-note" id="metric-span">—</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Promedio en día activo</div>
+        <div class="metric-value" id="metric-active-average">—</div>
+        <div class="metric-note">reproducciones por día activo</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Promedio por día del periodo</div>
+        <div class="metric-value" id="metric-calendar-average">—</div>
+        <div class="metric-note">entre primera y última escucha</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Mediana diaria</div>
+        <div class="metric-value" id="metric-median">—</div>
+        <div class="metric-note">reproducciones en día activo</div>
+      </article>
+      <article class="metric-card">
+        <div class="metric-label">Repeticiones</div>
+        <div class="metric-value" id="metric-repeat-share">—</div>
+        <div class="metric-note" id="metric-repeat-detail">sobre canciones únicas</div>
+      </article>
+      <article class="metric-card gold">
+        <div class="metric-label">Promedio por canción</div>
+        <div class="metric-value" id="metric-plays-per-track">—</div>
+        <div class="metric-note">reproducciones por canción única</div>
+      </article>
+    </section>
+
+    <section id="habits">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">01 · RITMO Y COSTUMBRES</div>
+          <h2>¿Cuándo suena tu música?</h2>
+          <p>Compara días, horas y periodos para encontrar tus hábitos de escucha.</p>
+        </div>
       </div>
-      <button class="primary" id="apply-filters" type="button">Aplicar</button>
+      <div class="layout">
+        <article class="panel col-8">
+          <div class="panel-header">
+            <div><h3>Evolución de tus escuchas</h3><p>Reproducciones, artistas y canciones por periodo.</p></div>
+          </div>
+          <div class="chart-frame"><canvas id="timeline-chart" aria-label="Evolución de reproducciones, artistas y canciones"></canvas></div>
+        </article>
+        <article class="panel col-4">
+          <div class="panel-header">
+            <div><h3>Tu hora favorita</h3><p>Distribución de reproducciones durante el día.</p></div>
+          </div>
+          <div class="chart-frame"><canvas id="hour-chart" aria-label="Reproducciones por hora"></canvas></div>
+        </article>
+        <article class="panel col-5">
+          <div class="panel-header">
+            <div><h3>Tu semana musical</h3><p>Reproducciones por día, de lunes a domingo.</p></div>
+          </div>
+          <div class="chart-frame compact"><canvas id="weekday-chart" aria-label="Reproducciones por día de la semana"></canvas></div>
+        </article>
+        <article class="panel col-7">
+          <div class="panel-header">
+            <div><h3>Mapa de escucha</h3><p>Hora local y día de la semana. Cada celda representa una hora.</p></div>
+          </div>
+          <div class="heatmap-scroll"><div class="heatmap" id="listening-heatmap"></div></div>
+          <div class="heat-legend"><span>Menos</span><i class="heat-cell" data-level="0"></i><i class="heat-cell" data-level="1"></i><i class="heat-cell" data-level="2"></i><i class="heat-cell" data-level="3"></i><span>Más</span></div>
+        </article>
+        <article class="panel col-4">
+          <div class="panel-header">
+            <div><h3>Entre semana o finde</h3><p>Promedio de reproducciones por día activo.</p></div>
+          </div>
+          <div class="compare-list" id="weekday-comparison"></div>
+        </article>
+        <article class="panel col-8">
+          <div class="panel-header">
+            <div><h3>Volumen anual</h3><p>El pulso de cada año en tu biblioteca.</p></div>
+          </div>
+          <div class="chart-frame compact"><canvas id="year-chart" aria-label="Reproducciones por año"></canvas></div>
+        </article>
+      </div>
     </section>
 
-    <section class="cards" id="summary-cards" aria-label="Resumen"></section>
-
-    <section class="grid">
-      <article class="panel span-8">
-        <div class="panel-title-row"><h2>Actividad a lo largo del tiempo</h2></div>
-        <div class="chart-wrap"><canvas id="timeline-chart" aria-label="Reproducciones y artistas por periodo"></canvas></div>
-      </article>
-      <article class="panel span-4">
-        <h2>Actividad por hora</h2>
-        <div class="chart-wrap"><canvas id="hour-chart" aria-label="Reproducciones por hora"></canvas></div>
-      </article>
+    <section id="records">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">02 · MOMENTOS DESTACADOS</div>
+          <h2>Tus récords de escucha</h2>
+          <p>Los días y periodos con más actividad dentro del filtro seleccionado.</p>
+        </div>
+      </div>
+      <div class="records-grid" id="records-grid"></div>
     </section>
 
-    <section class="grid">
-      <article class="panel span-4">
-        <h2>Días de la semana</h2>
-        <div class="chart-wrap short"><canvas id="weekday-chart" aria-label="Reproducciones por día de la semana"></canvas></div>
-      </article>
-      <article class="panel span-4">
-        <h2>Artistas nuevos por mes</h2>
-        <div class="table-wrap" id="new-artists-table"></div>
-      </article>
-      <article class="panel span-4">
-        <h2>Rachas</h2>
-        <div id="streak-summary"></div>
-        <div class="table-wrap" id="artist-streaks-table"></div>
-      </article>
+    <section id="rankings">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">03 · TUS FAVORITOS</div>
+          <h2>Rankings a tu manera</h2>
+          <p>No solo quién suma más reproducciones: también quién estuvo más días y qué artistas ampliaron más tu catálogo.</p>
+        </div>
+      </div>
+      <div class="layout">
+        <article class="panel col-4">
+          <div class="panel-header">
+            <div><h3>Artistas</h3><p id="artist-rank-caption">Más reproducciones</p></div>
+            <select class="panel-control" id="artist-metric" aria-label="Ordenar artistas">
+              <option value="plays">Por reproducciones</option>
+              <option value="active_days">Por días escuchados</option>
+              <option value="tracks">Por canciones</option>
+              <option value="albums">Por álbumes</option>
+            </select>
+          </div>
+          <div class="filter-group" style="margin: -4px 0 12px">
+            <label for="artist-role">Créditos</label>
+            <select class="panel-control" id="artist-role">
+              <option value="all">Todos</option>
+              <option value="primary">Artistas principales</option>
+              <option value="featuring">Featurings</option>
+            </select>
+          </div>
+          <div class="table-wrap" id="top-artists-table"></div>
+        </article>
+        <article class="panel col-4">
+          <div class="panel-header">
+            <div><h3>Canciones</h3><p id="track-rank-caption">Más reproducciones</p></div>
+            <select class="panel-control" id="track-metric" aria-label="Ordenar canciones">
+              <option value="plays">Por reproducciones</option>
+              <option value="active_days">Por días escuchadas</option>
+            </select>
+          </div>
+          <div class="table-wrap" id="top-tracks-table"></div>
+        </article>
+        <article class="panel col-4">
+          <div class="panel-header">
+            <div><h3>Álbumes</h3><p id="album-rank-caption">Más reproducciones</p></div>
+            <select class="panel-control" id="album-metric" aria-label="Ordenar álbumes">
+              <option value="plays">Por reproducciones</option>
+              <option value="active_days">Por días escuchados</option>
+            </select>
+          </div>
+          <div class="table-wrap" id="top-albums-table"></div>
+        </article>
+        <article class="panel col-6">
+          <div class="panel-header">
+            <div><h3>Obsesiones de un día</h3><p>Canciones con más repeticiones en un mismo día.</p></div>
+          </div>
+          <div class="table-wrap" id="obsessions-table"></div>
+        </article>
+        <article class="panel col-6">
+          <div class="panel-header">
+            <div><h3>Rachas que no se rompen</h3><p>Días consecutivos con actividad y tus rachas por artista.</p></div>
+          </div>
+          <div id="streak-summary"></div>
+          <div class="table-wrap" id="artist-streaks-table"></div>
+        </article>
+      </div>
     </section>
 
-    <section class="grid">
-      <article class="panel span-4">
-        <h2>Artistas más escuchados</h2>
-        <div class="table-wrap" id="top-artists-table"></div>
-      </article>
-      <article class="panel span-4">
-        <h2>Canciones más escuchadas</h2>
-        <div class="table-wrap" id="top-tracks-table"></div>
-      </article>
-      <article class="panel span-4">
-        <h2>Álbumes más escuchados</h2>
-        <div class="table-wrap" id="top-albums-table"></div>
-      </article>
+    <section id="year-recap">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">04 · TU RECAP</div>
+          <h2>Cada año tuvo su propia banda sonora</h2>
+          <p>Un resumen por año: volumen, variedad y los artistas, canciones y álbumes que lo definieron.</p>
+        </div>
+      </div>
+      <div class="year-grid" id="year-recap-grid"></div>
     </section>
 
-    <section class="grid">
-      <article class="panel span-6">
-        <h2>Obsesiones de un día</h2>
-        <div class="table-wrap" id="obsessions-table"></div>
-      </article>
-      <article class="panel span-6">
-        <h2>Artistas con más featurings</h2>
-        <div class="table-wrap" id="featured-table"></div>
-      </article>
+    <section id="discovery">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">05 · CURIOSIDAD MUSICAL</div>
+          <h2>Artistas que fueron llegando</h2>
+          <p>Primeras escuchas registradas por mes y el tamaño de tu universo musical.</p>
+        </div>
+      </div>
+      <div class="layout">
+        <article class="panel col-8">
+          <div class="panel-header">
+            <div><h3>Nuevos descubrimientos</h3><p>Artistas cuya primera reproducción cae dentro del periodo.</p></div>
+          </div>
+          <div class="chart-frame compact"><canvas id="discoveries-chart" aria-label="Artistas nuevos por mes"></canvas></div>
+        </article>
+        <article class="panel col-4">
+          <div class="panel-header">
+            <div><h3>Meses de descubrimiento</h3><p>Detalle de primeras escuchas.</p></div>
+          </div>
+          <div class="table-wrap" id="new-artists-table"></div>
+        </article>
+      </div>
     </section>
 
-    <section class="grid">
-      <article class="panel span-6">
-        <h2>Colaboraciones más frecuentes</h2>
-        <div class="table-wrap" id="pairs-table"></div>
-      </article>
-      <article class="panel span-6">
-        <h2>Reproducciones recientes</h2>
+    <section id="community">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">06 · EN COMPAÑÍA</div>
+          <h2>La música también se comparte</h2>
+          <p>Featurings y parejas de artistas que aparecen más veces en tus escuchas.</p>
+        </div>
+      </div>
+      <div class="layout">
+        <article class="panel col-6">
+          <div class="panel-header">
+            <div><h3>Artistas invitados</h3><p>Featurings con más reproducciones.</p></div>
+          </div>
+          <div class="table-wrap" id="featured-table"></div>
+        </article>
+        <article class="panel col-6">
+          <div class="panel-header">
+            <div><h3>Dúos y colaboraciones</h3><p>Parejas de artistas que más aparecen juntas.</p></div>
+          </div>
+          <div class="table-wrap" id="pairs-table"></div>
+        </article>
+      </div>
+    </section>
+
+    <section id="recent">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">07 · AHORA SUENA</div>
+          <h2>Lo último que escuchaste</h2>
+          <p>Las reproducciones más recientes de tu historial normalizado.</p>
+        </div>
+      </div>
+      <article class="panel">
         <div class="table-wrap" id="recent-table"></div>
       </article>
     </section>
 
-    <footer>Las reproducciones de una colaboración cuentan completas para cada artista acreditado.</footer>
+    <p class="footer-note">Los conteos de artistas incluyen créditos principales y featurings. Los rankings por canción agrupan título normalizado y artistas, sin depender del orden del crédito. No se estiman duraciones: el export no incluye la duración real de cada pista.</p>
   </main>
 
   <script>
@@ -252,17 +656,40 @@
 
     const numberFormat = new Intl.NumberFormat("es-ES");
     const dateFormat = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium" });
-    const dateTimeFormat = new Intl.DateTimeFormat("es-ES", {
-      dateStyle: "medium",
-      timeStyle: "short"
-    });
+    const dateTimeFormat = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" });
     const gate = document.getElementById("key-gate");
     const keyInput = document.getElementById("api-key");
     const keyError = document.getElementById("key-error");
     const pageError = document.getElementById("page-error");
     const loadStatus = document.getElementById("load-status");
     const charts = new Map();
-    let apiKey = localStorage.getItem("lastfm-api-key") || "";
+    const weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+    const shortWeekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+    let apiKey = localStorage.getItem("mss-api-key") || "";
+
+    function themeName() {
+      return document.documentElement.dataset.theme || "dark";
+    }
+
+    function setTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      localStorage.setItem("mss-theme", theme);
+      const isDark = theme === "dark";
+      document.getElementById("theme-button").innerHTML = isDark
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"></path></svg>';
+    }
+
+    function chartColors() {
+      const style = getComputedStyle(document.documentElement);
+      return {
+        emerald: style.getPropertyValue("--emerald").trim(),
+        mint: style.getPropertyValue("--mint").trim(),
+        gold: style.getPropertyValue("--gold").trim(),
+        muted: style.getPropertyValue("--muted").trim(),
+        grid: style.getPropertyValue("--grid").trim()
+      };
+    }
 
     function showGate(message = "") {
       gate.classList.add("open");
@@ -275,9 +702,9 @@
       keyError.textContent = "";
     }
 
-    function clearKey() {
+    function invalidateKey() {
       apiKey = "";
-      localStorage.removeItem("lastfm-api-key");
+      localStorage.removeItem("mss-api-key");
       showGate("La clave no es válida o ya no está configurada.");
     }
 
@@ -286,7 +713,7 @@
         headers: { "X-API-Key": apiKey }
       });
       if (response.status === 401) {
-        clearKey();
+        invalidateKey();
         throw new Error("La clave no es válida.");
       }
       if (!response.ok) {
@@ -302,9 +729,7 @@
       const to = document.getElementById("to-date").value;
       const params = new URLSearchParams();
       if (from || to) {
-        if (!from || !to) {
-          throw new Error("Selecciona las dos fechas para aplicar un rango personalizado.");
-        }
+        if (!from || !to) throw new Error("Selecciona las dos fechas del periodo personalizado.");
         params.set("from", from);
         params.set("to", to);
       } else {
@@ -314,18 +739,22 @@
     }
 
     function withParams(path, params, extra = {}) {
-      const result = new URLSearchParams(params);
-      for (const [key, value] of Object.entries(extra)) result.set(key, value);
-      return request(path, result);
+      const query = new URLSearchParams(params);
+      for (const [key, value] of Object.entries(extra)) query.set(key, value);
+      return request(path, query);
     }
 
-    function showPageError(message) {
+    function showError(message) {
       pageError.textContent = message;
       pageError.style.display = message ? "block" : "none";
     }
 
     function formatNumber(value) {
       return numberFormat.format(Number(value || 0));
+    }
+
+    function formatDecimal(value) {
+      return new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 }).format(Number(value || 0));
     }
 
     function formatDate(value) {
@@ -340,17 +769,30 @@
       return Number.isNaN(parsed.getTime()) ? String(value) : dateTimeFormat.format(parsed);
     }
 
-    function displayArtists(artists) {
-      if (Array.isArray(artists)) return artists.join(", ") || "—";
-      if (typeof artists === "string") {
-        try {
-          const parsed = JSON.parse(artists);
-          return Array.isArray(parsed) ? parsed.join(", ") || "—" : artists;
-        } catch {
-          return artists || "—";
-        }
-      }
-      return "—";
+    function formatArtists(artists) {
+      return Array.isArray(artists) ? artists.join(", ") || "—" : "—";
+    }
+
+    function metricValue(value, metric) {
+      if (metric === "active_days") return `${formatNumber(value)} d`;
+      if (metric === "tracks" || metric === "albums") return formatNumber(value);
+      return formatNumber(value);
+    }
+
+    function metricLabel(metric) {
+      return ({
+        plays: "reproducciones",
+        active_days: "días escuchados",
+        tracks: "canciones distintas",
+        albums: "álbumes distintos"
+      })[metric] || "reproducciones";
+    }
+
+    function addCell(row, value, className = "") {
+      const cell = document.createElement("td");
+      if (className) cell.className = className;
+      cell.textContent = value == null ? "—" : String(value);
+      row.append(cell);
     }
 
     function renderTable(containerId, rows, columns) {
@@ -365,239 +807,366 @@
       }
       const table = document.createElement("table");
       const head = document.createElement("thead");
-      const headerRow = document.createElement("tr");
+      const header = document.createElement("tr");
       for (const column of columns) {
-        const cell = document.createElement("th");
-        cell.textContent = column.label;
-        headerRow.append(cell);
+        const th = document.createElement("th");
+        th.textContent = column.label;
+        if (column.numeric) th.className = "number-cell";
+        header.append(th);
       }
-      head.append(headerRow);
+      head.append(header);
       table.append(head);
       const body = document.createElement("tbody");
-      rows.forEach((row, index) => {
-        const tableRow = document.createElement("tr");
+      rows.forEach((item, index) => {
+        const row = document.createElement("tr");
         for (const column of columns) {
-          const cell = document.createElement("td");
           if (column.rank) {
-            cell.className = "rank";
-            cell.textContent = String(index + 1);
+            addCell(row, String(index + 1), "rank-cell");
           } else {
-            const value = row[column.key];
-            cell.textContent = column.format ? column.format(value, row) : String(value ?? "—");
+            let value = item[column.key];
+            if (column.format) value = column.format(value, item);
+            addCell(row, value, column.numeric ? "number-cell" : "");
           }
-          tableRow.append(cell);
         }
-        body.append(tableRow);
+        body.append(row);
       });
       table.append(body);
       container.append(table);
     }
 
-    function renderCards(summary) {
-      const items = [
-        ["Reproducciones", summary.total_plays],
-        ["Canciones únicas", summary.unique_tracks],
-        ["Artistas", summary.unique_artists],
-        ["Álbumes", summary.unique_albums],
-        ["Días activos", summary.active_days],
-        ["Promedio / día activo", summary.average_plays_per_active_day]
-      ];
-      const container = document.getElementById("summary-cards");
-      container.replaceChildren();
-      for (const [label, value] of items) {
-        const card = document.createElement("article");
-        card.className = "card";
-        const title = document.createElement("div");
-        title.className = "card-label";
-        title.textContent = label;
-        const number = document.createElement("div");
-        number.className = "card-value";
-        number.textContent = formatNumber(value);
-        card.append(title, number);
-        container.append(card);
-      }
-      const peak = summary.peak_day;
-      if (peak) {
-        const card = document.createElement("article");
-        card.className = "card";
-        card.innerHTML = "";
-        const title = document.createElement("div");
-        title.className = "card-label";
-        title.textContent = "Día más activo";
-        const value = document.createElement("div");
-        value.className = "card-value";
-        value.textContent = formatNumber(peak.plays);
-        const detail = document.createElement("span");
-        detail.className = "card-detail";
-        detail.textContent = formatDate(peak.day);
-        card.append(title, value, detail);
-        container.append(card);
-      }
+    function renderSummary(summary) {
+      document.getElementById("hero-plays").textContent = formatNumber(summary.total_plays);
+      document.getElementById("hero-artist").textContent = summary.top_artist?.name || "Aún por descubrir";
+      document.getElementById("hero-artist-count").textContent = summary.top_artist
+        ? `${formatNumber(summary.top_artist.plays)} reproducciones · ${formatDecimal(summary.top_artist_share_percent)}% del total`
+        : "";
+      document.getElementById("hero-track").textContent = summary.top_track?.title || "Sin reproducciones";
+      document.getElementById("hero-track-artists").textContent = summary.top_track
+        ? `${formatArtists(summary.top_track.artists)} · ${formatNumber(summary.top_track.plays)} reproducciones · ${formatDecimal(summary.top_track_share_percent)}% del total`
+        : "";
+      document.getElementById("first-play").textContent = summary.first_play
+        ? formatDateTime(summary.first_play)
+        : "Sin datos";
+      document.getElementById("last-play").textContent = summary.last_play
+        ? `Última escucha: ${formatDateTime(summary.last_play)}`
+        : "";
+      document.getElementById("metric-artists").textContent = formatNumber(summary.unique_artists);
+      document.getElementById("metric-tracks").textContent = formatNumber(summary.unique_tracks);
+      document.getElementById("metric-albums").textContent = formatNumber(summary.unique_albums);
+      document.getElementById("metric-active-days").textContent = formatNumber(summary.active_days);
+      document.getElementById("metric-span").textContent = `${formatNumber(summary.calendar_span_days)} días entre primera y última escucha`;
+      document.getElementById("metric-active-average").textContent = formatDecimal(summary.average_plays_per_active_day);
+      document.getElementById("metric-calendar-average").textContent = formatDecimal(summary.average_plays_per_calendar_day);
+      document.getElementById("metric-median").textContent = formatDecimal(summary.median_plays_per_active_day);
+      document.getElementById("metric-repeat-share").textContent = `${formatDecimal(summary.repeat_share_percent)}%`;
+      document.getElementById("metric-repeat-detail").textContent = `${formatNumber(summary.repeat_plays)} reproducciones posteriores a la primera de cada canción`;
+      document.getElementById("metric-plays-per-track").textContent = formatDecimal(summary.plays_per_unique_track);
+      document.getElementById("period-label").textContent = summary.first_play
+        ? `${formatDate(summary.first_play.slice(0, 10))} — ${formatDate(summary.last_play.slice(0, 10))}`
+        : "TU HISTORIA MUSICAL";
+    }
+
+    function chartOptions() {
+      const colors = chartColors();
+      return {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { intersect: false, mode: "index" },
+        plugins: {
+          legend: { labels: { color: colors.muted, usePointStyle: true, boxWidth: 7, boxHeight: 7 } },
+          tooltip: { backgroundColor: themeName() === "dark" ? "#14382A" : "#0B1F17", titleColor: "#F4F1E8", bodyColor: "#F4F1E8", padding: 12, cornerRadius: 12 }
+        },
+        scales: {
+          x: { ticks: { color: colors.muted, maxRotation: 0, autoSkip: true }, grid: { color: colors.grid } },
+          y: { beginAtZero: true, ticks: { color: colors.muted }, grid: { color: colors.grid } }
+        }
+      };
     }
 
     function drawChart(id, config) {
       const canvas = document.getElementById(id);
-      const oldChart = charts.get(id);
-      if (oldChart) oldChart.destroy();
+      const existing = charts.get(id);
+      if (existing) existing.destroy();
       if (typeof Chart === "undefined") {
-        const message = document.createElement("div");
-        message.className = "empty";
-        message.textContent = "No se pudo cargar el servicio de gráficos.";
-        canvas.replaceWith(message);
+        canvas.setAttribute("aria-label", "No se pudo cargar el gráfico externo.");
         return;
       }
       charts.set(id, new Chart(canvas, config));
     }
 
-    function chartOptions() {
-      return {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { labels: { color: "#a4afbf", usePointStyle: true } }
-        },
-        scales: {
-          x: { ticks: { color: "#a4afbf" }, grid: { color: "#2b3444" } },
-          y: { beginAtZero: true, ticks: { color: "#a4afbf" }, grid: { color: "#2b3444" } }
-        }
-      };
-    }
-
     function renderTimeline(rows) {
+      const colors = chartColors();
       const labels = rows.map(row => formatDate(row.period));
       drawChart("timeline-chart", {
         type: "line",
         data: {
           labels,
           datasets: [
-            {
-              label: "Reproducciones",
-              data: rows.map(row => row.plays),
-              borderColor: "#ff6b73",
-              backgroundColor: "rgb(255 107 115 / 15%)",
-              fill: true,
-              tension: .28
-            },
-            {
-              label: "Artistas distintos",
-              data: rows.map(row => row.artists),
-              borderColor: "#67d6ac",
-              backgroundColor: "transparent",
-              yAxisID: "artists",
-              tension: .28
-            }
+            { label: "Reproducciones", data: rows.map(row => row.plays), borderColor: colors.emerald, backgroundColor: "rgb(23 178 106 / 12%)", fill: true, tension: .28, pointRadius: 1.5 },
+            { label: "Canciones", data: rows.map(row => row.tracks), borderColor: colors.mint, backgroundColor: "transparent", tension: .28, pointRadius: 1.5 },
+            { label: "Artistas", data: rows.map(row => row.artists), borderColor: colors.gold, backgroundColor: "transparent", tension: .28, pointRadius: 1.5 }
           ]
         },
-        options: {
-          ...chartOptions(),
-          scales: {
-            ...chartOptions().scales,
-            artists: {
-              position: "right",
-              beginAtZero: true,
-              grid: { drawOnChartArea: false },
-              ticks: { color: "#a4afbf" }
-            }
-          }
-        }
+        options: chartOptions()
       });
     }
 
-    function renderActivity(id, rows, key, labels, horizontal = false) {
-      const values = new Map(rows.map(row => [Number(row[key]), Number(row.plays)]));
-      const data = labels.map((_, index) => values.get(index + (key === "weekday" ? 1 : 0)) || 0);
+    function renderBarChart(id, labels, values, label, horizontal = false) {
+      const colors = chartColors();
       drawChart(id, {
         type: "bar",
         data: {
           labels,
-          datasets: [{
-            label: "Reproducciones",
-            data,
-            backgroundColor: "#ff6b73",
-            borderRadius: 5
-          }]
+          datasets: [{ label, data: values, backgroundColor: colors.emerald, borderRadius: 8, maxBarThickness: 26 }]
         },
         options: {
           ...chartOptions(),
           indexAxis: horizontal ? "y" : "x",
-          plugins: { legend: { display: false } }
+          plugins: { ...chartOptions().plugins, legend: { display: false } }
         }
       });
+    }
+
+    function renderActivity(data) {
+      const hourCounts = new Map(data.by_hour.map(item => [Number(item.hour), Number(item.plays)]));
+      const hourLabels = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, "0")}:00`);
+      renderBarChart("hour-chart", hourLabels, hourLabels.map((_, hour) => hourCounts.get(hour) || 0), "Reproducciones");
+      const weekdayCounts = new Map(data.by_weekday.map(item => [Number(item.weekday), Number(item.plays)]));
+      renderBarChart("weekday-chart", shortWeekdays, shortWeekdays.map((_, index) => weekdayCounts.get(index + 1) || 0), "Reproducciones", true);
+      renderHeatmap(data.heatmap);
+      renderWeekdayComparison(data.weekday_comparison);
+    }
+
+    function renderHeatmap(rows) {
+      const container = document.getElementById("listening-heatmap");
+      container.replaceChildren();
+      const counts = new Map(rows.map(row => [`${row.weekday}-${row.hour}`, Number(row.plays)]));
+      const max = Math.max(0, ...counts.values());
+      const corner = document.createElement("span");
+      corner.className = "heat-hour";
+      corner.textContent = "Día";
+      container.append(corner);
+      for (let hour = 0; hour < 24; hour++) {
+        const label = document.createElement("span");
+        label.className = "heat-hour";
+        label.textContent = hour % 3 === 0 ? String(hour).padStart(2, "0") : "";
+        container.append(label);
+      }
+      for (let weekday = 1; weekday <= 7; weekday++) {
+        const label = document.createElement("span");
+        label.className = "heat-label";
+        label.textContent = shortWeekdays[weekday - 1];
+        container.append(label);
+        for (let hour = 0; hour < 24; hour++) {
+          const plays = counts.get(`${weekday}-${hour}`) || 0;
+          const cell = document.createElement("span");
+          const level = max === 0 || plays === 0 ? 0 : Math.min(4, Math.ceil(plays / max * 4));
+          cell.className = "heat-cell";
+          cell.dataset.level = String(level);
+          cell.title = `${weekdays[weekday - 1]}, ${String(hour).padStart(2, "0")}:00 · ${formatNumber(plays)} reproducciones`;
+          cell.setAttribute("aria-label", cell.title);
+          container.append(cell);
+        }
+      }
+    }
+
+    function renderWeekdayComparison(rows) {
+      const container = document.getElementById("weekday-comparison");
+      container.replaceChildren();
+      if (!rows.length) {
+        container.innerHTML = '<div class="empty">Sin datos en este periodo.</div>';
+        return;
+      }
+      const max = Math.max(...rows.map(item => Number(item.average_plays_per_active_day)));
+      for (const item of rows) {
+        const row = document.createElement("div");
+        row.className = "compare-row";
+        const label = document.createElement("span");
+        label.textContent = item.day_type === "fin_de_semana" ? "Fin de semana" : "Entre semana";
+        const track = document.createElement("span");
+        track.className = "compare-track";
+        const fill = document.createElement("span");
+        fill.className = "compare-fill";
+        fill.style.display = "block";
+        fill.style.width = `${max ? Number(item.average_plays_per_active_day) / max * 100 : 0}%`;
+        track.append(fill);
+        const value = document.createElement("span");
+        value.className = "compare-value";
+        value.textContent = `${formatDecimal(item.average_plays_per_active_day)} / día`;
+        row.append(label, track, value);
+        container.append(row);
+      }
+    }
+
+    function renderRecords(records) {
+      const definitions = [
+        ["Día más activo", records.day, record => `${formatDate(record.period)} · ${formatNumber(record.plays)} reproducciones`],
+        ["Mes más activo", records.month, record => `${formatDate(record.period)} · ${formatNumber(record.plays)} reproducciones`],
+        ["Año más activo", records.year, record => `${record.period.slice(0, 4)} · ${formatNumber(record.plays)} reproducciones`],
+        ["Hora favorita", records.hour, record => `${String(record.period).padStart(2, "0")}:00 · ${formatNumber(record.plays)} reproducciones`],
+        ["Día favorito", records.weekday, record => `${weekdays[record.period - 1]} · ${formatNumber(record.plays)} reproducciones`],
+        ["Día más diverso", records.most_artists_day, record => `${formatDate(record.period)} · ${formatNumber(record.artists)} artistas`]
+      ];
+      const container = document.getElementById("records-grid");
+      container.replaceChildren();
+      for (const [label, record, detail] of definitions) {
+        const card = document.createElement("article");
+        card.className = "record-card";
+        const heading = document.createElement("div");
+        heading.className = "record-label";
+        heading.textContent = label;
+        const value = document.createElement("div");
+        value.className = "record-value";
+        value.textContent = record ? detail(record).split(" · ")[0] : "—";
+        const note = document.createElement("div");
+        note.className = "record-detail";
+        note.textContent = record ? detail(record).split(" · ").slice(1).join(" · ") : "Sin datos en este periodo";
+        card.append(heading, value, note);
+        container.append(card);
+      }
+    }
+
+    function renderYearRecap(rows) {
+      const container = document.getElementById("year-recap-grid");
+      container.replaceChildren();
+      if (!rows.length) {
+        container.innerHTML = '<div class="empty">Sin años en este periodo.</div>';
+        return;
+      }
+      for (const item of rows) {
+        const card = document.createElement("article");
+        card.className = "year-card";
+        const heading = document.createElement("div");
+        heading.className = "year-heading";
+        const year = document.createElement("div");
+        year.className = "year-number";
+        year.textContent = String(item.year);
+        const total = document.createElement("div");
+        total.className = "year-total";
+        total.innerHTML = `<strong>${formatNumber(item.plays)}</strong> reproducciones`;
+        heading.append(year, total);
+        const favorites = document.createElement("div");
+        favorites.className = "year-favorites";
+        const values = [
+          ["Artista #1", item.top_artist || "—"],
+          ["Canción #1", item.top_track || "—"],
+          ["Artistas", formatArtists(item.top_track_artists)],
+          ["Álbum #1", item.top_album || "—"]
+        ];
+        for (const [label, value] of values) {
+          const line = document.createElement("div");
+          line.className = "year-favorite";
+          const term = document.createElement("span");
+          term.textContent = label;
+          const detail = document.createElement("strong");
+          detail.textContent = value;
+          line.append(term, detail);
+          favorites.append(line);
+        }
+        const foot = document.createElement("div");
+        foot.className = "year-foot";
+        foot.textContent = `${formatNumber(item.active_days)} días activos · ${formatNumber(item.artists)} artistas · ${formatNumber(item.tracks)} canciones · ${formatNumber(item.albums)} álbumes`;
+        card.append(heading, favorites, foot);
+        container.append(card);
+      }
+    }
+
+    function renderTopTables(data) {
+      const artistMetric = document.getElementById("artist-metric").value;
+      const trackMetric = document.getElementById("track-metric").value;
+      const albumMetric = document.getElementById("album-metric").value;
+      document.getElementById("artist-rank-caption").textContent = `Orden: ${metricLabel(artistMetric)}`;
+      document.getElementById("track-rank-caption").textContent = `Orden: ${metricLabel(trackMetric)}`;
+      document.getElementById("album-rank-caption").textContent = `Orden: ${metricLabel(albumMetric)}`;
+      renderTable("top-artists-table", data.artists, [
+        { label: "#", rank: true },
+        { label: "Artista", key: "name" },
+        { label: metricLabel(artistMetric), key: "rank_value", numeric: true, format: value => metricValue(value, artistMetric) },
+        { label: "Escuchas", key: "plays", numeric: true, format: formatNumber }
+      ]);
+      renderTable("top-tracks-table", data.tracks, [
+        { label: "#", rank: true },
+        { label: "Canción · artistas", key: "title", format: (value, row) => `${value} — ${formatArtists(row.artists)}` },
+        { label: metricLabel(trackMetric), key: "rank_value", numeric: true, format: value => metricValue(value, trackMetric) },
+        { label: "Escuchas", key: "plays", numeric: true, format: formatNumber }
+      ]);
+      renderTable("top-albums-table", data.albums, [
+        { label: "#", rank: true },
+        { label: "Álbum", key: "album" },
+        { label: metricLabel(albumMetric), key: "rank_value", numeric: true, format: value => metricValue(value, albumMetric) },
+        { label: "Escuchas", key: "plays", numeric: true, format: formatNumber }
+      ]);
+    }
+
+    function renderDiscoveries(rows) {
+      const labels = rows.map(row => formatDate(row.month));
+      renderBarChart("discoveries-chart", labels, rows.map(row => row.artists), "Artistas nuevos");
+      renderTable("new-artists-table", [...rows].reverse(), [
+        { label: "Mes", key: "month", format: formatDate },
+        { label: "Nuevos artistas", key: "artists", numeric: true, format: formatNumber }
+      ]);
+    }
+
+    function renderYearChart(rows) {
+      const chronological = [...rows].reverse();
+      renderBarChart(
+        "year-chart",
+        chronological.map(row => String(row.year)),
+        chronological.map(row => row.plays),
+        "Reproducciones"
+      );
     }
 
     function renderStreaks(data) {
       const longest = data.overall || {};
       const summary = document.getElementById("streak-summary");
       summary.replaceChildren();
-      const message = document.createElement("p");
-      message.className = "muted";
-      message.textContent = longest.longest_days
-        ? `${formatNumber(longest.longest_days)} días seguidos · ${formatDate(longest.started_at)} — ${formatDate(longest.ended_at)}`
+      const highlight = document.createElement("div");
+      highlight.className = "streak-highlight";
+      const value = document.createElement("strong");
+      value.textContent = `${formatNumber(longest.longest_days || 0)} días seguidos`;
+      const note = document.createElement("span");
+      note.textContent = longest.started_at
+        ? `${formatDate(longest.started_at)} — ${formatDate(longest.ended_at)}`
         : "No hay rachas en este periodo.";
-      summary.append(message);
+      highlight.append(value, note);
+      summary.append(highlight);
       renderTable("artist-streaks-table", data.by_artist, [
         { label: "Artista", key: "name" },
-        { label: "Días", key: "longest_days", format: formatNumber }
+        { label: "Racha máxima", key: "longest_days", numeric: true, format: value => `${formatNumber(value)} días` }
       ]);
     }
 
-    function renderData(data) {
-      renderCards(data.summary);
+    function render(data) {
+      renderSummary(data.summary);
       renderTimeline(data.timeline);
-      renderActivity(
-        "hour-chart",
-        data.activity.by_hour,
-        "hour",
-        Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, "0")}:00`)
-      );
-      renderActivity(
-        "weekday-chart",
-        data.activity.by_weekday,
-        "weekday",
-        ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"],
-        true
-      );
-      renderTable("new-artists-table", data.newArtists, [
-        { label: "Mes", key: "month", format: formatDate },
-        { label: "Artistas", key: "artists", format: formatNumber }
-      ]);
+      renderActivity(data.activity);
+      renderRecords(data.records);
+      renderYearChart(data.recap);
+      renderYearRecap(data.recap);
+      renderTopTables(data);
+      renderDiscoveries(data.newArtists);
       renderStreaks(data.streaks);
-      renderTable("top-artists-table", data.artists, [
-        { label: "#", rank: true },
-        { label: "Artista", key: "name" },
-        { label: "Repros.", key: "plays", format: formatNumber }
-      ]);
-      renderTable("top-tracks-table", data.tracks, [
-        { label: "#", rank: true },
-        { label: "Canción", key: "title" },
-        { label: "Artistas", key: "artists", format: displayArtists },
-        { label: "Repros.", key: "plays", format: formatNumber }
-      ]);
-      renderTable("top-albums-table", data.albums, [
-        { label: "#", rank: true },
-        { label: "Álbum", key: "album" },
-        { label: "Repros.", key: "plays", format: formatNumber }
-      ]);
       renderTable("obsessions-table", data.obsessions, [
         { label: "Día", key: "day", format: formatDate },
-        { label: "Canción", key: "title" },
-        { label: "Artistas", key: "artists", format: displayArtists },
-        { label: "Repros.", key: "plays", format: formatNumber }
+        { label: "Canción · artistas", key: "title", format: (value, row) => `${value} — ${formatArtists(row.artists)}` },
+        { label: "Repeticiones", key: "plays", numeric: true, format: formatNumber }
       ]);
       renderTable("featured-table", data.collabs.top_featurings, [
         { label: "#", rank: true },
         { label: "Artista invitado", key: "name" },
-        { label: "Repros.", key: "plays", format: formatNumber }
+        { label: "Escuchas", key: "plays", numeric: true, format: formatNumber }
       ]);
       renderTable("pairs-table", data.collabs.top_pairs, [
-        { label: "Artista 1", key: "artist_1" },
-        { label: "Artista 2", key: "artist_2" },
-        { label: "Repros. juntos", key: "plays", format: formatNumber }
+        { label: "Artista", key: "artist_1" },
+        { label: "Artista", key: "artist_2" },
+        { label: "Juntos", key: "plays", numeric: true, format: formatNumber }
       ]);
       renderTable("recent-table", data.recent, [
         { label: "Fecha", key: "played_at", format: formatDateTime },
         { label: "Canción", key: "title" },
-        { label: "Artistas", key: "artists", format: displayArtists }
+        { label: "Artistas", key: "artists", format: formatArtists },
+        { label: "Álbum", key: "album" }
       ]);
     }
 
@@ -607,7 +1176,7 @@
         return;
       }
       hideGate();
-      showPageError("");
+      showError("");
       loadStatus.textContent = "Cargando…";
       try {
         const params = rangeParams();
@@ -616,14 +1185,17 @@
         const artistParams = new URLSearchParams(params);
         artistParams.set("entity", "artist");
         artistParams.set("role", document.getElementById("artist-role").value);
+        artistParams.set("metric", document.getElementById("artist-metric").value);
         const trackParams = new URLSearchParams(params);
         trackParams.set("entity", "track");
+        trackParams.set("metric", document.getElementById("track-metric").value);
         const albumParams = new URLSearchParams(params);
         albumParams.set("entity", "album");
+        albumParams.set("metric", document.getElementById("album-metric").value);
         const limitParams = new URLSearchParams(params);
         limitParams.set("limit", "10");
         const [
-          summary, timeline, activity, newArtists, streaks,
+          summary, timeline, activity, newArtists, streaks, records, recap,
           artists, tracks, albums, obsessions, collabs, recent
         ] = await Promise.all([
           request("summary", params),
@@ -631,6 +1203,8 @@
           request("activity", params),
           request("new-artists", params),
           request("streaks", params),
+          request("records", params),
+          request("recap", params),
           request("top", artistParams),
           request("top", trackParams),
           request("top", albumParams),
@@ -638,13 +1212,13 @@
           request("collabs", limitParams),
           withParams("recent", params, { limit: "20" })
         ]);
-        renderData({
-          summary, timeline, activity, newArtists, streaks,
+        render({
+          summary, timeline, activity, newArtists, streaks, records, recap,
           artists, tracks, albums, obsessions, collabs, recent
         });
         loadStatus.textContent = "Actualizado";
       } catch (error) {
-        if (error instanceof Error) showPageError(error.message);
+        showError(error instanceof Error ? error.message : "No se pudieron cargar los datos.");
         loadStatus.textContent = "No actualizado";
       }
     }
@@ -653,23 +1227,29 @@
       event.preventDefault();
       apiKey = keyInput.value.trim();
       if (!apiKey) return;
-      localStorage.setItem("lastfm-api-key", apiKey);
+      localStorage.setItem("mss-api-key", apiKey);
       loadDashboard();
     });
     document.getElementById("apply-filters").addEventListener("click", loadDashboard);
     document.getElementById("refresh-button").addEventListener("click", loadDashboard);
     document.getElementById("logout-button").addEventListener("click", () => {
       apiKey = "";
-      localStorage.removeItem("lastfm-api-key");
+      localStorage.removeItem("mss-api-key");
       showGate();
+    });
+    document.getElementById("theme-button").addEventListener("click", () => {
+      setTheme(themeName() === "dark" ? "light" : "dark");
+      if (apiKey) loadDashboard();
     });
     document.getElementById("range-select").addEventListener("change", () => {
       document.getElementById("from-date").value = "";
       document.getElementById("to-date").value = "";
     });
-    document.getElementById("timeline-unit").addEventListener("change", loadDashboard);
-    document.getElementById("artist-role").addEventListener("change", loadDashboard);
+    for (const id of ["timeline-unit", "artist-metric", "artist-role", "track-metric", "album-metric"]) {
+      document.getElementById(id).addEventListener("change", loadDashboard);
+    }
 
+    setTheme(localStorage.getItem("mss-theme") || "dark");
     if (apiKey) loadDashboard();
     else showGate();
   </script>

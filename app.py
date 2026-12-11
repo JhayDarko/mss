@@ -20,6 +20,7 @@ from core.stats_sql import (
     ArtistRole,
     DateRange,
     Entity,
+    Metric,
     RangePreset,
     TimelineUnit,
     get_activity,
@@ -27,10 +28,12 @@ from core.stats_sql import (
     get_new_artists,
     get_obsessions,
     get_recent,
+    get_records,
     get_streaks,
     get_summary,
     get_timeline,
     get_top,
+    get_yearly_recap,
     resolve_date_range,
 )
 
@@ -133,10 +136,34 @@ def top(
     entity: Entity,
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
     role: ArtistRole = "all",
+    metric: Metric = "plays",
     limit: Annotated[int, Query(ge=1, le=100)] = 10,
 ) -> list[dict[str, Any]]:
+    allowed_metrics = {
+        "artist": {"plays", "active_days", "tracks", "albums"},
+        "track": {"plays", "active_days"},
+        "album": {"plays", "active_days"},
+    }
+    if metric not in allowed_metrics[entity]:
+        raise HTTPException(
+            status_code=422,
+            detail=f"La métrica {metric} no está disponible para {entity}.",
+        )
+    if entity != "artist" and role != "all":
+        raise HTTPException(
+            status_code=422,
+            detail="El filtro de rol solo se aplica al ranking de artistas.",
+        )
     return _query_database(
-        lambda cursor: get_top(cursor, date_range, entity, role=role, limit=limit)
+        lambda cursor: get_top(
+            cursor,
+            date_range,
+            entity,
+            role=role,
+            metric=metric,
+            timezone_name=_timezone_name(),
+            limit=limit,
+        )
     )
 
 
@@ -158,7 +185,7 @@ def timeline(
 @app.get("/api/activity", dependencies=[Depends(require_api_key)])
 def activity(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
-) -> dict[str, list[dict[str, Any]]]:
+) -> dict[str, Any]:
     return _query_database(
         lambda cursor: get_activity(cursor, date_range, _timezone_name())
     )
@@ -179,6 +206,24 @@ def streaks(
 ) -> dict[str, Any]:
     return _query_database(
         lambda cursor: get_streaks(cursor, date_range, _timezone_name())
+    )
+
+
+@app.get("/api/records", dependencies=[Depends(require_api_key)])
+def records(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+) -> dict[str, Any]:
+    return _query_database(
+        lambda cursor: get_records(cursor, date_range, _timezone_name())
+    )
+
+
+@app.get("/api/recap", dependencies=[Depends(require_api_key)])
+def recap(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+) -> list[dict[str, Any]]:
+    return _query_database(
+        lambda cursor: get_yearly_recap(cursor, date_range, _timezone_name())
     )
 
 
