@@ -135,10 +135,14 @@ def test_submit_listens_requires_pano_token(monkeypatch) -> None:
 def test_submit_playing_now_never_opens_database(monkeypatch) -> None:
     monkeypatch.setenv("PANO_SCROBBLER_TOKEN", "expected-pano-token")
 
-    def unexpected_write(operation):
-        raise AssertionError("playing_now no debe escribir reproducciones")
+    class AuditCursor:
+        def execute(self, query: str, params: tuple[object, ...] = ()) -> None:
+            assert "pano_ingest_log" in query
 
-    monkeypatch.setattr("app._write_database", unexpected_write)
+    def audit_write(operation):
+        operation(AuditCursor())
+
+    monkeypatch.setattr("app._write_database", audit_write)
 
     with TestClient(app) as client:
         response = client.post(

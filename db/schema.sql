@@ -37,3 +37,22 @@ alter table tracks enable row level security;
 alter table plays enable row level security;
 alter table artists enable row level security;
 alter table track_artists enable row level security;
+
+create table pano_ingest_log (
+    id bigserial primary key,
+    received_at timestamptz not null default now(),
+    listen_type text,
+    artist_name text,
+    track_name text,
+    release_name text,
+    listened_at timestamptz,
+    payload jsonb not null,
+    auth_valid boolean not null default false,
+    status_code integer not null,
+    accepted integer not null default 0,
+    duplicate_plays integer not null default 0,
+    error text
+);
+create index pano_ingest_log_received_at_idx
+    on pano_ingest_log (received_at desc);
+alter table pano_ingest_log enable row level security;

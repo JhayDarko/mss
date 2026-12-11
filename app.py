@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -204,18 +205,121 @@ def pano_submit_listens(
     payload: dict[str, Any],
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> dict[str, Any]:
-    require_pano_token(authorization)
+    listen_type = payload.get("listen_type")
+    entries = payload.get("payload")
+    first_entry = entries[0] if isinstance(entries, list) and entries else {}
+    metadata = (
+        first_entry.get("track_metadata")
+        if isinstance(first_entry, dict)
+        else None
+    )
+    metadata = metadata if isinstance(metadata, dict) else {}
+    artist_name = metadata.get("artist_name")
+    track_name = metadata.get("track_name")
+    release_name = metadata.get("release_name")
+    listened_at_value = (
+        first_entry.get("listened_at")
+        if isinstance(first_entry, dict)
+        else None
+    )
+
+    def log_request(
+        cursor: Any,
+        *,
+        auth_valid: bool,
+        status_code: int,
+        accepted: int = 0,
+        duplicate_plays: int = 0,
+        error: str | None = None,
+    ) -> None:
+        listened_at = None
+        if isinstance(listened_at_value, int) and not isinstance(
+            listened_at_value, bool
+        ):
+            try:
+                listened_at = datetime.fromtimestamp(listened_at_value, tz=UTC)
+            except (OverflowError, OSError, ValueError):
+                listened_at = None
+        cursor.execute(
+            """
+            insert into public.pano_ingest_log (
+                listen_type, artist_name, track_name, release_name,
+                listened_at, payload, auth_valid, status_code,
+                accepted, duplicate_plays, error
+            )
+            values (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s)
+            """,
+            (
+                listen_type if isinstance(listen_type, str) else None,
+                artist_name if isinstance(artist_name, str) else None,
+                track_name if isinstance(track_name, str) else None,
+                release_name if isinstance(release_name, str) else None,
+                listened_at,
+                json.dumps(payload, ensure_ascii=False),
+                auth_valid,
+                status_code,
+                accepted,
+                duplicate_plays,
+                error,
+            ),
+        )
+
+    try:
+        require_pano_token(authorization)
+    except HTTPException as http_error:
+        unauthorized_status = http_error.status_code
+        unauthorized_detail = str(http_error.detail)
+
+        def record_unauthorized(cursor: Any) -> None:
+            log_request(
+                cursor,
+                auth_valid=False,
+                status_code=unauthorized_status,
+                error=unauthorized_detail,
+            )
+
+        _write_database(record_unauthorized)
+        raise
+
     try:
         listens = parse_listen_payload(payload)
-    except (TypeError, ValueError) as error:
-        raise HTTPException(status_code=422, detail=str(error)) from None
+    except (TypeError, ValueError) as payload_error:
+        payload_error_message = str(payload_error)
 
-    listen_type = payload.get("listen_type")
+        def record_bad_payload(cursor: Any) -> None:
+            log_request(
+                cursor,
+                auth_valid=True,
+                status_code=422,
+                error=payload_error_message,
+            )
+
+        _write_database(record_bad_payload)
+        raise HTTPException(
+            status_code=422,
+            detail=payload_error_message,
+        ) from None
+
     if listen_type == "playing_now":
+        def record_playing_now(cursor: Any) -> None:
+            log_request(
+                cursor,
+                auth_valid=True,
+                status_code=200,
+            )
+
+        _write_database(record_playing_now)
         return {"status": "ok"}
 
     def ingest(cursor: Any) -> dict[str, Any]:
         summary = ingest_live_listens(cursor, listens)
+        log_request(
+            cursor,
+            auth_valid=True,
+            status_code=200,
+            accepted=summary.accepted,
+            duplicate_plays=summary.duplicate_plays,
+        )
         return {
             "status": "ok",
             "accepted": summary.accepted,
@@ -223,6 +327,25 @@ def pano_submit_listens(
         }
 
     return _write_database(ingest)
+
+
+@app.get("/api/pano-log", dependencies=[Depends(require_api_key)])
+def pano_log(limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[dict[str, Any]]:
+    def query(cursor: Any) -> list[dict[str, Any]]:
+        cursor.execute(
+            """
+            select received_at, listen_type, artist_name, track_name,
+                   release_name, listened_at, payload, auth_valid,
+                   status_code, accepted, duplicate_plays, error
+            from public.pano_ingest_log
+            order by received_at desc
+            limit %s
+            """,
+            (limit,),
+        )
+        return list(cursor.fetchall())
+
+    return _query_database(query)
 
 
 @app.get("/api/summary", dependencies=[Depends(require_api_key)])
