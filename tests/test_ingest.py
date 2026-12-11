@@ -71,6 +71,7 @@ def test_parse_playing_now_payload_does_not_require_timestamp() -> None:
 
 def test_validate_token_requires_pano_token(monkeypatch) -> None:
     monkeypatch.delenv("PANO_SCROBBLER_TOKEN", raising=False)
+    monkeypatch.delenv("APP_API_KEY", raising=False)
 
     with TestClient(app) as client:
         response = client.get(
@@ -92,6 +93,19 @@ def test_validate_token_accepts_matching_token(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert response.json()["valid"] is True
+
+
+def test_validate_token_accepts_app_api_key_fallback(monkeypatch) -> None:
+    monkeypatch.delenv("PANO_SCROBBLER_TOKEN", raising=False)
+    monkeypatch.setenv("APP_API_KEY", "fallback-dashboard-key")
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/1/validate-token",
+            headers={"Authorization": "token fallback-dashboard-key"},
+        )
+
+    assert response.status_code == 200
 
 
 def test_submit_listens_requires_pano_token(monkeypatch) -> None:

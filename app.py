@@ -121,8 +121,14 @@ def require_api_key(
 def require_pano_token(
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> None:
-    configured_token = os.environ.get("PANO_SCROBBLER_TOKEN")
-    if not configured_token:
+    configured_tokens = (
+        os.environ.get("PANO_SCROBBLER_TOKEN"),
+        os.environ.get("APP_API_KEY"),
+    )
+    valid_tokens = tuple(
+        token for token in configured_tokens if token
+    )
+    if not valid_tokens:
         raise HTTPException(status_code=503, detail="Servicio no disponible.")
 
     token: str | None = None
@@ -130,7 +136,10 @@ def require_pano_token(
         scheme, separator, value = authorization.partition(" ")
         if separator and scheme.casefold() in {"token", "bearer"}:
             token = value.strip()
-    if token is None or not secrets.compare_digest(token, configured_token):
+    if token is None or not any(
+        secrets.compare_digest(token, configured_token)
+        for configured_token in valid_tokens
+    ):
         raise HTTPException(status_code=401, detail="Credenciales no válidas.")
 
 
