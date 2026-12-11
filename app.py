@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse
 from psycopg.rows import dict_row
 
 from core.config import load_env_file
+from core.ingest import ingest_live_listens, parse_listen_payload
 from core.normalize import load_rules
 from core.stats_sql import (
     ArtistRole,
@@ -84,6 +85,29 @@ def _query_database(operation: Callable[[Any], Result]) -> Result:
         ) from None
 
 
+def _write_database(operation: Callable[[Any], Result]) -> Result:
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise HTTPException(status_code=503, detail="Servicio no disponible.")
+
+    try:
+        with (
+            psycopg.connect(
+                database_url,
+                sslmode="require",
+                connect_timeout=10,
+                prepare_threshold=None,
+            ) as connection,
+            connection.cursor() as cursor,
+        ):
+            return operation(cursor)
+    except psycopg.Error:
+        raise HTTPException(
+            status_code=503,
+            detail="Servicio no disponible.",
+        ) from None
+
+
 def require_api_key(
     api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
 ) -> None:
@@ -91,6 +115,22 @@ def require_api_key(
     if not configured_key:
         raise HTTPException(status_code=503, detail="Servicio no disponible.")
     if api_key is None or not secrets.compare_digest(api_key, configured_key):
+        raise HTTPException(status_code=401, detail="Credenciales no válidas.")
+
+
+def require_pano_token(
+    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+) -> None:
+    configured_token = os.environ.get("PANO_SCROBBLER_TOKEN")
+    if not configured_token:
+        raise HTTPException(status_code=503, detail="Servicio no disponible.")
+
+    token: str | None = None
+    if authorization:
+        scheme, separator, value = authorization.partition(" ")
+        if separator and scheme.casefold() in {"token", "bearer"}:
+            token = value.strip()
+    if token is None or not secrets.compare_digest(token, configured_token):
         raise HTTPException(status_code=401, detail="Credenciales no válidas.")
 
 
@@ -136,6 +176,44 @@ def health() -> dict[str, str]:
         return {"status": "ok"}
 
     return _query_database(check)
+
+
+@app.get("/1/validate-token")
+def pano_validate_token(
+    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+) -> dict[str, Any]:
+    require_pano_token(authorization)
+    return {
+        "valid": True,
+        "token": "",
+        "user_name": "Pano Scrobbler",
+    }
+
+
+@app.post("/1/submit-listens")
+def pano_submit_listens(
+    payload: dict[str, Any],
+    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+) -> dict[str, Any]:
+    require_pano_token(authorization)
+    try:
+        listens = parse_listen_payload(payload)
+    except (TypeError, ValueError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+
+    listen_type = payload.get("listen_type")
+    if listen_type == "playing_now":
+        return {"status": "ok"}
+
+    def ingest(cursor: Any) -> dict[str, Any]:
+        summary = ingest_live_listens(cursor, listens)
+        return {
+            "status": "ok",
+            "accepted": summary.accepted,
+            "duplicate": summary.duplicate_plays,
+        }
+
+    return _write_database(ingest)
 
 
 @app.get("/api/summary", dependencies=[Depends(require_api_key)])

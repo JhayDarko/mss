@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import app
+from core.ingest import parse_listen_payload
+
+
+def test_parse_import_payload_normalizes_listen_fields() -> None:
+    listens = parse_listen_payload(
+        {
+            "listen_type": "import",
+            "payload": [
+                {
+                    "listened_at": 1700000000,
+                    "track_metadata": {
+                        "artist_name": "Rondodasosa y Nko",
+                        "track_name": "MOVIE (con Central Cee)",
+                        "release_name": "Trenches Baby",
+                    },
+                }
+            ],
+        }
+    )
+
+    assert len(listens) == 1
+    assert listens[0].raw_artist == "Rondodasosa y Nko"
+    assert listens[0].raw_title == "MOVIE (con Central Cee)"
+    assert listens[0].raw_album == "Trenches Baby"
+    assert listens[0].listened_at == 1700000000
+
+
+@pytest.mark.parametrize("listen_type", ["single", "import"])
+def test_parse_payload_requires_listened_at_for_completed_listens(
+    listen_type: str,
+) -> None:
+    with pytest.raises((TypeError, ValueError), match="listened_at"):
+        parse_listen_payload(
+            {
+                "listen_type": listen_type,
+                "payload": [
+                    {
+                        "track_metadata": {
+                            "artist_name": "Artist",
+                            "track_name": "Song",
+                        }
+                    }
+                ],
+            }
+        )
+
+
+def test_parse_playing_now_payload_does_not_require_timestamp() -> None:
+    listens = parse_listen_payload(
+        {
+            "listen_type": "playing_now",
+            "payload": [
+                {
+                    "track_metadata": {
+                        "artist_name": "Artist",
+                        "track_name": "Song",
+                    }
+                }
+            ],
+        }
+    )
+
+    assert listens == []
+
+
+def test_validate_token_requires_pano_token(monkeypatch) -> None:
+    monkeypatch.delenv("PANO_SCROBBLER_TOKEN", raising=False)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/1/validate-token",
+            headers={"Authorization": "Token anything"},
+        )
+
+    assert response.status_code == 503
+
+
+def test_validate_token_accepts_matching_token(monkeypatch) -> None:
+    monkeypatch.setenv("PANO_SCROBBLER_TOKEN", "expected-pano-token")
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/1/validate-token",
+            headers={"Authorization": "Token expected-pano-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
+
+
+def test_submit_listens_requires_pano_token(monkeypatch) -> None:
+    monkeypatch.setenv("PANO_SCROBBLER_TOKEN", "expected-pano-token")
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/1/submit-listens",
+            json={
+                "listen_type": "single",
+                "payload": [
+                    {
+                        "listened_at": 1700000000,
+                        "track_metadata": {
+                            "artist_name": "Artist",
+                            "track_name": "Song",
+                        },
+                    }
+                ],
+            },
+            headers={"Authorization": "Token wrong-token"},
+        )
+
+    assert response.status_code == 401
+
+
+def test_submit_playing_now_never_opens_database(monkeypatch) -> None:
+    monkeypatch.setenv("PANO_SCROBBLER_TOKEN", "expected-pano-token")
+
+    def unexpected_write(operation):
+        raise AssertionError("playing_now no debe escribir reproducciones")
+
+    monkeypatch.setattr("app._write_database", unexpected_write)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/1/submit-listens",
+            json={
+                "listen_type": "playing_now",
+                "payload": [
+                    {
+                        "track_metadata": {
+                            "artist_name": "Artist",
+                            "track_name": "Song",
+                        }
+                    }
+                ],
+            },
+            headers={"Authorization": "Token expected-pano-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}

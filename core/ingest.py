@@ -1,0 +1,213 @@
+"""Live ListenBrainz-compatible ingestion helpers."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from typing import Any
+
+import psycopg
+
+from core.normalize import (
+    Rules,
+    load_rules,
+    name_key,
+    normalize_track,
+)
+
+
+@dataclass(frozen=True)
+class LiveListen:
+    raw_artist: str
+    raw_album: str | None
+    raw_title: str
+    listened_at: int
+
+
+@dataclass(frozen=True)
+class IngestSummary:
+    received: int
+    accepted: int
+    duplicate_plays: int
+
+
+def parse_listen_payload(payload: dict[str, Any]) -> list[LiveListen]:
+    listen_type = payload.get("listen_type")
+    if listen_type not in {"single", "import", "playing_now"}:
+        raise ValueError("listen_type debe ser single, import o playing_now.")
+
+    entries = payload.get("payload")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("payload debe contener al menos una escucha.")
+    if listen_type == "single" and len(entries) != 1:
+        raise ValueError("single debe contener exactamente una escucha.")
+    if listen_type == "playing_now":
+        if len(entries) != 1:
+            raise ValueError("playing_now debe contener exactamente una escucha.")
+        return []
+
+    listens: list[LiveListen] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise TypeError("Cada escucha debe ser un objeto JSON.")
+        listened_at = entry.get("listened_at")
+        if isinstance(listened_at, bool) or not isinstance(listened_at, int):
+            raise TypeError("listened_at debe ser un entero Unix.")
+        if listened_at < 1:
+            raise ValueError("listened_at no es válido.")
+
+        metadata = entry.get("track_metadata")
+        if not isinstance(metadata, dict):
+            raise TypeError("track_metadata es obligatorio.")
+        artist_name = metadata.get("artist_name")
+        track_name = metadata.get("track_name")
+        release_name = metadata.get("release_name")
+        if not isinstance(artist_name, str) or not artist_name.strip():
+            raise ValueError("artist_name es obligatorio.")
+        if not isinstance(track_name, str) or not track_name.strip():
+            raise ValueError("track_name es obligatorio.")
+
+        listens.append(
+            LiveListen(
+                raw_artist=artist_name.strip(),
+                raw_album=release_name.strip()
+                if isinstance(release_name, str) and release_name.strip()
+                else None,
+                raw_title=track_name.strip(),
+                listened_at=listened_at,
+            )
+        )
+    return listens
+
+
+def _rules_with_database_variants(
+    cursor: psycopg.Cursor,
+    rules: Rules,
+) -> Rules:
+    cursor.execute(
+        "select name, name_key from public.artists order by name_key"
+    )
+    variants = {
+        str(row[1]): str(row[0])
+        for row in cursor.fetchall()
+        if row[0] and row[1]
+    }
+    return replace(rules, artist_variants=variants)
+
+
+def ingest_live_listens(
+    cursor: psycopg.Cursor,
+    listens: list[LiveListen],
+) -> IngestSummary:
+    rules = _rules_with_database_variants(cursor, load_rules())
+    accepted = 0
+    duplicate_plays = 0
+
+    for listen in listens:
+        normalized = normalize_track(
+            listen.raw_artist,
+            listen.raw_album,
+            listen.raw_title,
+            rules,
+        )
+        cursor.execute(
+            """
+            insert into public.tracks (
+                raw_artist, raw_album, raw_title, title, album, review_reason
+            )
+            values (%s, %s, %s, %s, %s, %s)
+            on conflict (raw_artist, raw_album, raw_title) do nothing
+            """,
+            (
+                listen.raw_artist,
+                listen.raw_album,
+                listen.raw_title,
+                normalized.title,
+                normalized.album,
+                normalized.review_reason,
+            ),
+        )
+        cursor.execute(
+            """
+            select id
+            from public.tracks
+            where raw_artist = %s
+              and raw_album is not distinct from %s
+              and raw_title = %s
+            """,
+            (listen.raw_artist, listen.raw_album, listen.raw_title),
+        )
+        track_row = cursor.fetchone()
+        if track_row is None:
+            continue
+        track_id = int(track_row[0])
+
+        cursor.execute(
+            """
+            update public.tracks
+            set title = %s,
+                album = %s,
+                review_reason = %s
+            where id = %s
+            """,
+            (
+                normalized.title,
+                normalized.album,
+                normalized.review_reason,
+                track_id,
+            ),
+        )
+
+        cursor.execute(
+            "delete from public.track_artists where track_id = %s",
+            (track_id,),
+        )
+        for artist_name, role, position in normalized.artists:
+            artist_key = name_key(artist_name)
+            cursor.execute(
+                """
+                insert into public.artists (name, name_key)
+                values (%s, %s)
+                on conflict (name_key) do update set name = excluded.name
+                """,
+                (artist_name, artist_key),
+            )
+            cursor.execute(
+                "select id from public.artists where name_key = %s",
+                (artist_key,),
+            )
+            artist_row = cursor.fetchone()
+            if artist_row is None:
+                continue
+            cursor.execute(
+                """
+                insert into public.track_artists (
+                    track_id, artist_id, role, position
+                )
+                values (%s, %s, %s, %s)
+                on conflict (track_id, artist_id) do update
+                set role = excluded.role,
+                    position = excluded.position
+                """,
+                (track_id, int(artist_row[0]), role, position),
+            )
+
+        played_at = datetime.fromtimestamp(listen.listened_at, tz=UTC)
+        cursor.execute(
+            """
+            insert into public.plays (played_at, track_id)
+            values (%s, %s)
+            on conflict (played_at, track_id) do nothing
+            """,
+            (played_at, track_id),
+        )
+        if cursor.rowcount:
+            accepted += 1
+        else:
+            duplicate_plays += 1
+
+    return IngestSummary(
+        received=len(listens),
+        accepted=accepted,
+        duplicate_plays=duplicate_plays,
+    )
