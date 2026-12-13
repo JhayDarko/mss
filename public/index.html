@@ -130,8 +130,8 @@
       gap: 28px;
       align-items: center;
       overflow: hidden;
-      min-height: 270px;
-      padding: clamp(24px, 4vw, 52px);
+      min-height: 190px;
+      padding: clamp(18px, 2.5vw, 28px);
       border: 1px solid var(--border);
       border-radius: 28px;
       background:
@@ -143,6 +143,8 @@
     .hero-copy { position: relative; z-index: 1; }
     .hero-copy .eyebrow { margin-bottom: 14px; }
     .hero-copy p { max-width: 560px; margin: 13px 0 0; font-size: 1rem; }
+    .hero h1 br { display: none; }
+    .hero-copy p { display: none; }
     .hero-number { margin-top: 10px; color: var(--emerald); font-size: clamp(3rem, 7vw, 5.7rem); line-height: 1; }
     .hero-number-label { margin-top: 8px; color: var(--muted); font-size: .86rem; }
     .hero-favorites { position: relative; z-index: 1; display: grid; gap: 10px; }
@@ -163,6 +165,17 @@
       border-radius: 20px;
       background: var(--surface);
     }
+    .period-chips { display: flex; grid-column: 1 / -1; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    .period-chips::-webkit-scrollbar { display: none; }
+    .period-chip { flex: 0 0 auto; min-height: 36px; padding: 0 12px; border-color: transparent; background: transparent; color: var(--muted); font-size: .78rem; }
+    .period-chip[aria-pressed="true"] { border-color: var(--emerald); background: color-mix(in srgb, var(--emerald) 14%, transparent); color: var(--text); }
+    .filter-period-native,
+    .timeline-filter,
+    .actions-filter { display: none !important; }
+    .scope-badge { display: inline-flex; align-items: center; min-height: 28px; margin: 10px 0 0; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: .72rem; }
+    body[data-scope="all"] .hero,
+    body[data-scope="all"] .overview-grid,
+    body[data-scope="all"] .filters { display: none; }
     .filter-group { display: grid; gap: 6px; }
     .filter-group label { color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
     .filter-dates { display: flex; align-items: center; gap: 7px; }
@@ -179,6 +192,7 @@
     @keyframes breathe { to { opacity: .35; transform: scale(.75); } }
 
     .overview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    .overview-grid .metric-card:nth-child(n+6) { display: none; }
     .metric-card, .panel, .record-card, .year-card {
       border: 1px solid var(--border);
       border-radius: 20px;
@@ -356,6 +370,27 @@
       .report-meta { width: 100%; margin-left: 0; }
       .load-status { width: 10px; overflow: hidden; font-size: 0; white-space: nowrap; }
       .load-status::before { width: 10px; height: 10px; }
+      .section-nav {
+        position: fixed;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 8;
+        margin: 0;
+        padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+        border-width: 1px 0 0;
+        border-radius: 18px 18px 0 0;
+        justify-content: space-around;
+        overflow: visible;
+      }
+      .tab-button {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 0 3px;
+        font-size: .68rem;
+        text-align: center;
+      }
+      .shell { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
@@ -437,7 +472,15 @@
     </section>
 
     <section class="filters" aria-label="Filtros de estadísticas">
-      <div class="filter-group">
+      <div class="period-chips" aria-label="Periodo rápido">
+        <button class="period-chip" type="button" data-range="today" aria-pressed="false">Hoy</button>
+        <button class="period-chip" type="button" data-range="7d" aria-pressed="false">7 días</button>
+        <button class="period-chip" type="button" data-range="30d" aria-pressed="false">30 días</button>
+        <button class="period-chip" type="button" data-range="month" aria-pressed="false">Este mes</button>
+        <button class="period-chip" type="button" data-range="year" aria-pressed="false">Este año</button>
+        <button class="period-chip" type="button" data-range="all" aria-pressed="true">Siempre</button>
+      </div>
+      <div class="filter-group filter-period-native">
         <label for="range-select">Periodo</label>
         <select id="range-select">
           <option value="all">Siempre</option>
@@ -457,7 +500,7 @@
           <input id="to-date" type="date" aria-label="Hasta">
         </div>
       </div>
-      <div class="filter-group">
+      <div class="filter-group timeline-filter">
         <label for="timeline-unit">Evolución</label>
         <select id="timeline-unit">
           <option value="day">Diaria</option>
@@ -466,12 +509,13 @@
           <option value="year">Anual</option>
         </select>
       </div>
-      <div class="filter-group">
+      <div class="filter-group actions-filter">
         <label for="clear-date-filter">Acciones</label>
         <button class="secondary-button" id="clear-date-filter" type="button">Limpiar fechas</button>
       </div>
       <p class="filter-feedback" id="filter-feedback" aria-live="polite">Los filtros se actualizan automáticamente.</p>
     </section>
+    <span class="scope-badge" id="scope-badge">Sigue el filtro seleccionado</span>
     <div class="error" id="page-error" role="alert"></div>
 
     <section class="overview-grid" aria-label="Indicadores del periodo">
@@ -538,14 +582,14 @@
     </section>
 
     <nav class="section-nav" role="tablist" aria-label="Secciones de estadísticas">
-      <button class="tab-button" id="tab-rhythm" role="tab" type="button" aria-controls="panel-rhythm" aria-selected="true">Ritmo y récords</button>
+      <button class="tab-button" id="tab-rhythm" role="tab" type="button" aria-controls="panel-rhythm" aria-selected="true">Hábitos</button>
       <button class="tab-button" id="tab-rankings" role="tab" type="button" aria-controls="panel-rankings" aria-selected="false" tabindex="-1">Rankings</button>
-      <button class="tab-button" id="tab-reports" role="tab" type="button" aria-controls="panel-reports" aria-selected="false" tabindex="-1">Informes y recap</button>
-      <button class="tab-button" id="tab-explore" role="tab" type="button" aria-controls="panel-explore" aria-selected="false" tabindex="-1">Descubrimientos y más</button>
-      <button class="tab-button" id="tab-insights" role="tab" type="button" aria-controls="panel-insights" aria-selected="false" tabindex="-1">Más métricas</button>
+      <button class="tab-button" id="tab-reports" role="tab" type="button" aria-controls="panel-reports" aria-selected="false" tabindex="-1">Historial</button>
+      <button class="tab-button" id="tab-explore" role="tab" type="button" aria-controls="panel-explore" aria-selected="false" tabindex="-1">Descubrir</button>
+      <button class="tab-button" id="tab-insights" role="tab" type="button" aria-controls="panel-insights" aria-selected="false" tabindex="-1">Avanzado</button>
     </nav>
 
-    <div class="tab-panel active" id="panel-rhythm" role="tabpanel" aria-labelledby="tab-rhythm">
+    <div class="tab-panel active" id="panel-rhythm" data-scope="filtered" role="tabpanel" aria-labelledby="tab-rhythm">
     <section id="habits">
       <div class="section-heading">
         <div>
@@ -625,7 +669,7 @@
     </section>
     </div>
 
-    <div class="tab-panel" id="panel-rankings" role="tabpanel" aria-labelledby="tab-rankings" hidden>
+    <div class="tab-panel" id="panel-rankings" data-scope="filtered" role="tabpanel" aria-labelledby="tab-rankings" hidden>
     <section id="rankings">
       <div class="section-heading">
         <div>
@@ -718,7 +762,7 @@
     </section>
     </div>
 
-    <div class="tab-panel" id="panel-reports" role="tabpanel" aria-labelledby="tab-reports" hidden>
+    <div class="tab-panel" id="panel-reports" data-scope="all" role="tabpanel" aria-labelledby="tab-reports" hidden>
     <section id="year-recap">
       <div class="section-heading">
         <div>
@@ -794,7 +838,7 @@
     </section>
     </div>
 
-    <div class="tab-panel" id="panel-explore" role="tabpanel" aria-labelledby="tab-explore" hidden>
+    <div class="tab-panel" id="panel-explore" data-scope="filtered" role="tabpanel" aria-labelledby="tab-explore" hidden>
     <section id="discovery">
       <div class="section-heading">
         <div>
@@ -875,7 +919,7 @@
     </section>
     </div>
 
-    <div class="tab-panel" id="panel-insights" role="tabpanel" aria-labelledby="tab-insights" hidden>
+    <div class="tab-panel" id="panel-insights" data-scope="mixed" role="tabpanel" aria-labelledby="tab-insights" hidden>
       <section>
         <div class="section-heading">
           <div>
@@ -2287,12 +2331,25 @@
         document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
       }
       const panel = document.getElementById(button.getAttribute("aria-controls"));
+      const scope = panel.dataset.scope || "filtered";
+      document.body.dataset.scope = scope;
+      const scopeBadge = document.getElementById("scope-badge");
+      scopeBadge.textContent =
+        scope === "all"
+          ? "Todo el historial"
+          : scope === "mixed"
+            ? "Contenido filtrado y de todo el historial"
+            : "Sigue el filtro seleccionado";
       panel.classList.remove("active");
       requestAnimationFrame(() => {
         panel.classList.add("active");
         for (const chart of charts.values()) chart.resize();
       });
       localStorage.setItem("mss-active-tab", button.id);
+      const tabKey = button.id.replace("tab-", "");
+      if (location.hash !== `#${tabKey}`) {
+        history.replaceState(null, "", `#${tabKey}`);
+      }
       if (focus) button.focus();
       if (apiKey && load) loadDashboard();
     }
@@ -2341,8 +2398,23 @@
       filterFeedback.textContent = "Los filtros se actualizan automáticamente.";
       Object.assign(rankOffsets, { artist: 0, track: 0, album: 0 });
       resetTablePages();
+      document.querySelectorAll(".period-chip").forEach(chip => {
+        chip.setAttribute(
+          "aria-pressed",
+          String(chip.dataset.range === document.getElementById("range-select").value),
+        );
+      });
       loadDashboard();
     });
+    for (const chip of document.querySelectorAll(".period-chip")) {
+      chip.addEventListener("click", () => {
+        document.querySelectorAll(".period-chip").forEach(item => {
+          item.setAttribute("aria-pressed", String(item === chip));
+        });
+        document.getElementById("range-select").value = chip.dataset.range;
+        document.getElementById("range-select").dispatchEvent(new Event("change"));
+      });
+    }
     const fromDate = document.getElementById("from-date");
     const toDate = document.getElementById("to-date");
     function updateCustomRange() {
@@ -2362,6 +2434,9 @@
       filterFeedback.textContent = "Periodo personalizado actualizado.";
       Object.assign(rankOffsets, { artist: 0, track: 0, album: 0 });
       resetTablePages();
+      document.querySelectorAll(".period-chip").forEach(chip => {
+        chip.setAttribute("aria-pressed", "false");
+      });
       loadDashboard();
     }
     fromDate.addEventListener("change", () => {
@@ -2389,6 +2464,9 @@
       filterFeedback.textContent = "Mostrando el historial completo.";
       Object.assign(rankOffsets, { artist: 0, track: 0, album: 0 });
       resetTablePages();
+      document.querySelectorAll(".period-chip").forEach(chip => {
+        chip.setAttribute("aria-pressed", String(chip.dataset.range === "all"));
+      });
       loadDashboard();
     });
     for (const id of ["timeline-unit", "artist-metric", "artist-role", "track-metric", "album-metric"]) {
@@ -2453,9 +2531,17 @@
       localStorage.getItem("mss-theme")
       || (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
     );
+    function tabFromHash() {
+      const key = location.hash.slice(1);
+      return tabButtons.find(button => button.id === `tab-${key}`) || null;
+    }
     const savedTab = document.getElementById(localStorage.getItem("mss-active-tab") || "");
-    const initialTab = tabButtons.includes(savedTab) ? savedTab : tabButtons[0];
+    const initialTab = tabFromHash() || (tabButtons.includes(savedTab) ? savedTab : tabButtons[0]);
     activateTab(initialTab, { load: false });
+    window.addEventListener("hashchange", () => {
+      const hashTab = tabFromHash();
+      if (hashTab) activateTab(hashTab);
+    });
     if (apiKey) loadDashboard();
     else showGate();
   </script>

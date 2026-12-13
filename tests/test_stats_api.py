@@ -483,6 +483,25 @@ def test_dashboard_phase1_visual_fixes(monkeypatch) -> None:
     assert 'caption.className = "sr-only"' in html
 
 
+def test_dashboard_phase2_navigation_and_scope(monkeypatch) -> None:
+    monkeypatch.delenv("APP_API_KEY", raising=False)
+
+    with TestClient(app) as client:
+        response = client.get("/")
+
+    html = response.text
+    assert 'class="period-chip"' in html
+    assert 'data-scope="all"' in html
+    assert 'data-scope="mixed"' in html
+    assert 'function tabFromHash()' in html
+    assert 'history.replaceState(null, "", `#${tabKey}`)' in html
+    assert 'document.body.dataset.scope = scope;' in html
+    assert 'scope-badge' in html
+    assert 'overview-grid .metric-card:nth-child(n+6)' in html
+    assert 'position: fixed;' in html
+    assert 'env(safe-area-inset-bottom)' in html
+
+
 def test_health_is_public_and_database_errors_are_generic(monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql://private.example/secret")
 
