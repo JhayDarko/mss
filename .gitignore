@@ -13,3 +13,4 @@ venv/
 .pytest_cache/
 .ruff_cache/
 .vercel
+.listenbrainz_sync.json

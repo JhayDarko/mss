@@ -12,14 +12,14 @@
   <style>
     :root {
       color-scheme: dark;
-      --forest: #0b1f17;
-      --pine: #14382a;
-      --pine-raised: #194533;
-      --emerald: #17b26a;
-      --mint: #8fe3b2;
-      --sage: #d6eadd;
-      --ivory: #f4f1e8;
-      --moss: #4a6558;
+      --forest: #080a09;
+      --pine: #111412;
+      --pine-raised: #171b18;
+      --emerald: #22a66f;
+      --mint: #a7bbb0;
+      --sage: #d1d9d4;
+      --ivory: #f2f0e8;
+      --moss: #7d8d84;
       --gold: #d9b66b;
       --bg: var(--forest);
       --surface: var(--pine);
@@ -944,7 +944,9 @@
     const filterFeedback = document.getElementById("filter-feedback");
     const charts = new Map();
     const responseCache = new Map();
+    const responseCacheTimes = new Map();
     const inFlightRequests = new Map();
+    const responseCacheTtl = 60000;
     const rankOffsets = { artist: 0, track: 0, album: 0 };
     const tablePageOffsets = new Map();
     const detailPageSize = 10;
@@ -994,6 +996,7 @@
       apiKey = "";
       localStorage.removeItem("mss-api-key");
       responseCache.clear();
+      responseCacheTimes.clear();
       inFlightRequests.clear();
       dashboardRevision++;
       reportRevision++;
@@ -1002,7 +1005,14 @@
 
     async function request(path, params, { refresh = false } = {}) {
       const url = `/api/${path}?${params.toString()}`;
-      if (!refresh && responseCache.has(url)) return responseCache.get(url);
+      if (!refresh && responseCache.has(url)) {
+        const cachedAt = responseCacheTimes.get(url) || 0;
+        if (Date.now() - cachedAt < responseCacheTtl) {
+          return responseCache.get(url);
+        }
+        responseCache.delete(url);
+        responseCacheTimes.delete(url);
+      }
       if (!refresh && inFlightRequests.has(url)) return inFlightRequests.get(url);
       const pending = (async () => {
         const response = await fetch(url, {
@@ -1019,6 +1029,7 @@
         }
         const data = await response.json();
         responseCache.set(url, data);
+        responseCacheTimes.set(url, Date.now());
         return data;
       })();
       inFlightRequests.set(url, pending);
@@ -2109,6 +2120,7 @@
       }
       if (refresh) {
         responseCache.clear();
+        responseCacheTimes.clear();
         inFlightRequests.clear();
       }
       const revision = ++dashboardRevision;
@@ -2210,6 +2222,7 @@
       apiKey = keyInput.value.trim();
       if (!apiKey) return;
       responseCache.clear();
+      responseCacheTimes.clear();
       localStorage.setItem("mss-api-key", apiKey);
       loadDashboard();
     });
@@ -2221,6 +2234,7 @@
       apiKey = "";
       localStorage.removeItem("mss-api-key");
       responseCache.clear();
+      responseCacheTimes.clear();
       inFlightRequests.clear();
       showGate();
     });
