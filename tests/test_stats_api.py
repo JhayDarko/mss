@@ -465,6 +465,24 @@ def test_dashboard_element_ids_are_unique(monkeypatch) -> None:
     assert duplicates == []
 
 
+def test_dashboard_phase1_visual_fixes(monkeypatch) -> None:
+    monkeypatch.delenv("APP_API_KEY", raising=False)
+
+    with TestClient(app) as client:
+        response = client.get("/")
+
+    html = response.text
+    assert '.heat-cell[data-level="4"]' in html
+    assert 'td { overflow-wrap: anywhere; vertical-align: middle; }' in html
+    assert '.entity-link { appearance: none; border: 0; min-height: 0;' in html
+    assert 'useGrouping: "always"' in html
+    assert '--muted: #56665d;' in html
+    assert 'var(--overlay)' in html
+    assert 'event.target === document.getElementById("entity-profile-dialog")' in html
+    assert 'th.scope = "col"' in html
+    assert 'caption.className = "sr-only"' in html
+
+
 def test_health_is_public_and_database_errors_are_generic(monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql://private.example/secret")
 
