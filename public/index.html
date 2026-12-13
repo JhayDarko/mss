@@ -898,6 +898,23 @@
             <div class="report-summary-grid" id="projection-summary"></div>
             <div class="table-wrap" id="inactive-artists-table"></div>
           </article>
+          <article class="panel col-6">
+            <div class="panel-header"><div><h3>Duración real</h3><p>Tiempo declarado por ListenBrainz/MusicBrainz; no se estima.</p></div></div>
+            <div class="report-summary-grid" id="enrichment-duration-summary"></div>
+          </article>
+          <article class="panel col-6">
+            <div class="panel-header"><div><h3>Décadas y lanzamiento</h3><p>Reproducciones por década de lanzamiento enriquecida.</p></div></div>
+            <div class="table-wrap" id="enrichment-decades-table"></div>
+          </article>
+          <article class="panel col-6">
+            <div class="panel-header"><div><h3>Géneros escuchados</h3><p>Tags y géneros validados por el catálogo.</p></div></div>
+            <div class="table-wrap" id="enrichment-genres-table"></div>
+          </article>
+          <article class="panel col-6">
+            <div class="panel-header"><div><h3>Origen de artistas y tipos</h3><p>Área geográfica y formato de lanzamiento enriquecido.</p></div></div>
+            <div class="table-wrap" id="enrichment-areas-table"></div>
+            <div class="table-wrap" id="enrichment-types-table" style="margin-top:12px"></div>
+          </article>
         </div>
       </section>
     </div>
@@ -1979,6 +1996,35 @@
         { label: "Última escucha", key: "last_day", format: formatDate },
         { label: "Días sin escuchar", key: "days_since_last", numeric: true, format: formatNumber }
       ]);
+
+      const enrichment = data.enrichment || {};
+      const duration = enrichment.duration || {};
+      renderStatCards("enrichment-duration-summary", [
+        ["Pistas con duración", formatNumber(duration.duration_tracks)],
+        ["Duración media", formatDuration(Number(duration.average_duration_ms || 0) / 1000)],
+        ["Duración máxima", formatDuration(Number(duration.longest_duration_ms || 0) / 1000)],
+        ["Duración mínima", formatDuration(Number(duration.shortest_duration_ms || 0) / 1000)]
+      ]);
+      renderPaginatedTable("enrichment-decades-table", enrichment.decades || [], [
+        { label: "Década", key: "decade", format: value => `${formatNumber(value)}s` },
+        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
+        { label: "Canciones", key: "tracks", numeric: true, format: formatNumber }
+      ]);
+      renderPaginatedTable("enrichment-genres-table", enrichment.genres || [], [
+        { label: "Género / tag", key: "tag" },
+        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
+        { label: "Canciones", key: "tracks", numeric: true, format: formatNumber }
+      ]);
+      renderPaginatedTable("enrichment-areas-table", enrichment.areas || [], [
+        { label: "Área", key: "area" },
+        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
+        { label: "Artistas", key: "artists", numeric: true, format: formatNumber }
+      ]);
+      renderPaginatedTable("enrichment-types-table", enrichment.release_types || [], [
+        { label: "Tipo de lanzamiento", key: "release_type" },
+        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
+        { label: "Canciones", key: "tracks", numeric: true, format: formatNumber }
+      ]);
     }
 
     function renderTabData(tabId, data, summary = null) {
@@ -2098,7 +2144,7 @@
         return { newArtists, collabs, recent, lifecycle };
       }
       if (tabId === "panel-insights") {
-        const [sessions, comparisons, milestones, marathons, quality, inactiveArtists, overallSummary] =
+        const [sessions, comparisons, milestones, marathons, quality, inactiveArtists, overallSummary, enrichment] =
           await Promise.all([
             request("sessions", params),
             request("comparisons", new URLSearchParams()),
@@ -2106,9 +2152,10 @@
             withParams("marathons", params, { limit: "20" }),
             request("data-quality", new URLSearchParams()),
             withParams("inactive-artists", new URLSearchParams(), { limit: "50" }),
-            request("summary", new URLSearchParams({ range: "all" }))
+            request("summary", new URLSearchParams({ range: "all" })),
+            request("enrichment", params)
           ]);
-        return { sessions, comparisons, milestones, marathons, quality, inactiveArtists, overallSummary };
+        return { sessions, comparisons, milestones, marathons, quality, inactiveArtists, overallSummary, enrichment };
       }
       return {};
     }

@@ -37,6 +37,7 @@ from core.stats_sql import (
     get_collaborations,
     get_comparisons,
     get_data_quality,
+    get_enrichment_stats,
     get_inactive_artists,
     get_milestones,
     get_new_artists,
@@ -566,6 +567,18 @@ def comparisons() -> dict[str, Any]:
 @app.get("/api/milestones", dependencies=[Depends(require_api_key)])
 def milestones() -> dict[str, Any]:
     return _query_database(get_milestones)
+
+
+@app.get("/api/enrichment", dependencies=[Depends(require_api_key)])
+def enrichment(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+) -> dict[str, Any]:
+    return _query_database(
+        lambda cursor: get_enrichment_stats(
+            cursor,
+            date_range,
+        )
+    )
 
 
 @app.get("/api/data-quality", dependencies=[Depends(require_api_key)])

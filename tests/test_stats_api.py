@@ -417,6 +417,15 @@ def test_new_analytics_routes_require_the_api_key(monkeypatch) -> None:
     assert [response.status_code for response in responses] == [401, 401, 401, 401]
 
 
+def test_enrichment_route_requires_the_api_key(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        response = client.get("/api/enrichment")
+
+    assert response.status_code == 401
+
+
 def test_entity_profile_routes_require_the_api_key(monkeypatch) -> None:
     monkeypatch.setenv("APP_API_KEY", "expected-secret")
 

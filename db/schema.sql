@@ -56,3 +56,44 @@ create table pano_ingest_log (
 create index pano_ingest_log_received_at_idx
     on pano_ingest_log (received_at desc);
 alter table pano_ingest_log enable row level security;
+
+create table track_enrichment (
+    track_id bigint primary key references tracks(id) on delete cascade,
+    recording_mbid text,
+    release_mbid text,
+    release_group_mbid text,
+    duration_ms bigint,
+    release_year smallint,
+    release_type text,
+    caa_id bigint,
+    source text not null default 'listenbrainz',
+    enriched_at timestamptz not null default now()
+);
+create index track_enrichment_recording_mbid_idx
+    on track_enrichment(recording_mbid);
+create index track_enrichment_release_year_idx
+    on track_enrichment(release_year);
+alter table track_enrichment enable row level security;
+
+create table artist_enrichment (
+    artist_id bigint primary key references artists(id) on delete cascade,
+    artist_mbid text,
+    area text,
+    artist_type text,
+    begin_year smallint,
+    source text not null default 'listenbrainz',
+    enriched_at timestamptz not null default now()
+);
+create index artist_enrichment_artist_mbid_idx
+    on artist_enrichment(artist_mbid);
+alter table artist_enrichment enable row level security;
+
+create table track_tags (
+    track_id bigint not null references tracks(id) on delete cascade,
+    tag text not null,
+    genre_mbid text,
+    source_count integer not null default 1,
+    primary key (track_id, tag)
+);
+create index track_tags_tag_idx on track_tags(tag);
+alter table track_tags enable row level security;

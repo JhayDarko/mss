@@ -1658,6 +1658,105 @@ limit 20
     }
 
 
+def get_enrichment_stats(
+    cursor: Cursor[Any],
+    date_range: DateRange | None,
+) -> dict[str, Any]:
+    base, params = _base_ctes(date_range)
+
+    cursor.execute(
+        base
+        + """
+select count(distinct te.track_id) as tracks_with_duration,
+       count(distinct te.track_id) filter (where te.duration_ms is not null) as duration_tracks,
+       coalesce(round(avg(te.duration_ms)), 0)::bigint as average_duration_ms,
+       coalesce(max(te.duration_ms), 0) as longest_duration_ms,
+       coalesce(min(te.duration_ms), 0) as shortest_duration_ms
+from filtered_plays as p
+join public.track_enrichment as te on te.track_id = p.track_id
+where te.duration_ms is not null
+""",
+        params,
+    )
+    duration = cursor.fetchone()
+
+    cursor.execute(
+        base
+        + """
+select (te.release_year / 10 * 10) as decade,
+       count(distinct p.id) as plays,
+       count(distinct te.track_id) as tracks
+from filtered_plays as p
+join public.track_enrichment as te on te.track_id = p.track_id
+where te.release_year is not null
+group by decade
+order by plays desc, decade
+""",
+        params,
+    )
+    decades = list(cursor.fetchall())
+
+    cursor.execute(
+        base
+        + """
+select tt.tag,
+       count(distinct p.id) as plays,
+       count(distinct tt.track_id) as tracks,
+       max(tt.source_count) as source_count
+from filtered_plays as p
+join public.track_tags as tt on tt.track_id = p.track_id
+group by tt.tag
+order by plays desc, tt.tag
+limit 30
+""",
+        params,
+    )
+    genres = list(cursor.fetchall())
+
+    cursor.execute(
+        base
+        + """
+select ae.area,
+       count(distinct p.id) as plays,
+       count(distinct ae.artist_id) as artists
+from filtered_plays as p
+join public.track_artists as ta on ta.track_id = p.track_id
+join public.artist_enrichment as ae on ae.artist_id = ta.artist_id
+where ae.area is not null
+group by ae.area
+order by plays desc, ae.area
+limit 30
+""",
+        params,
+    )
+    areas = list(cursor.fetchall())
+
+    cursor.execute(
+        base
+        + """
+select te.release_type,
+       count(distinct p.id) as plays,
+       count(distinct te.track_id) as tracks
+from filtered_plays as p
+join public.track_enrichment as te on te.track_id = p.track_id
+where te.release_type is not null
+group by te.release_type
+order by plays desc, te.release_type
+limit 30
+""",
+        params,
+    )
+    release_types = list(cursor.fetchall())
+
+    return {
+        "duration": duration,
+        "decades": decades,
+        "genres": genres,
+        "areas": areas,
+        "release_types": release_types,
+    }
+
+
 def get_data_quality(
     cursor: Cursor[Any],
     rules: Rules,
