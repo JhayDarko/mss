@@ -136,6 +136,9 @@ def _download_full_export(token: str) -> list[dict[str, Any]]:
     export_id = export.get("export_id")
     if export_id is None:
         raise RuntimeError("ListenBrainz no devolvió un export_id.")
+    state = _load_state()
+    state["export_id"] = export_id
+    _save_state(state)
 
     while True:
         status = _request("GET", f"/1/export/{export_id}", token)
@@ -169,7 +172,6 @@ def _download_full_export(token: str) -> list[dict[str, Any]]:
                 for raw_line in handle:
                     if raw_line.strip():
                         listens.append(json.loads(raw_line.decode("utf-8")))
-    archive_path.unlink(missing_ok=True)
     return listens
 
 
@@ -195,6 +197,9 @@ def _download_full_export_status(
     token: str,
     export_id: int,
 ) -> list[dict[str, Any]]:
+    state = _load_state()
+    state["export_id"] = export_id
+    _save_state(state)
     while True:
         status = _request("GET", f"/1/export/{export_id}", token)
         export_status = status.get("status")
@@ -217,7 +222,6 @@ def _download_full_export_status(
                     for raw_line in handle:
                         if raw_line.strip():
                             listens.append(json.loads(raw_line.decode("utf-8")))
-    archive_path.unlink(missing_ok=True)
     return listens
 
 
@@ -366,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     state["last_sync"] = int(time.time())
     state["username"] = username
-    state.pop("export_id", None)
+    state["export_id"] = state.get("export_id")
     _save_state(state)
 
     print(f"Modo: {mode}")
