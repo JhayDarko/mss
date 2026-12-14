@@ -21,6 +21,8 @@
     const responseCacheTimes = new Map();
     const inFlightRequests = new Map();
     const responseCacheTtl = 60000;
+    const dashboardSnapshotStorageKey = "mss-dashboard-snapshot-v1";
+    const dashboardSnapshotMaxLength = 1000000;
     const rankOffsets = { artist: 0, track: 0, album: 0 };
     const tablePageOffsets = new Map();
     const detailPageSize = 10;
@@ -114,6 +116,7 @@
     function invalidateKey() {
       apiKey = "";
       localStorage.removeItem("mss-api-key");
+      clearDashboardSnapshot();
       responseCache.clear();
       responseCacheTimes.clear();
       inFlightRequests.clear();
@@ -179,6 +182,59 @@
       const query = new URLSearchParams(params);
       for (const [key, value] of Object.entries(extra)) query.set(key, value);
       return request(path, query);
+    }
+
+    function clearDashboardSnapshot() {
+      try {
+        localStorage.removeItem(dashboardSnapshotStorageKey);
+      } catch (error) {
+        console.warn("No se pudo borrar la última vista guardada.", error);
+      }
+    }
+
+    function readDashboardSnapshot(activeTab, params, pageSize) {
+      try {
+        const serialized = localStorage.getItem(dashboardSnapshotStorageKey);
+        if (!serialized) return null;
+        const snapshot = JSON.parse(serialized);
+        if (
+          snapshot.version !== 1
+          || snapshot.activeTab !== activeTab
+          || snapshot.params !== params.toString()
+          || snapshot.pageSize !== pageSize
+          || !snapshot.summary
+          || !snapshot.tabData
+        ) {
+          return null;
+        }
+        return snapshot;
+      } catch (error) {
+        console.warn("No se pudo leer la última vista guardada.", error);
+        clearDashboardSnapshot();
+        return null;
+      }
+    }
+
+    function saveDashboardSnapshot(activeTab, params, pageSize, summary, tabData) {
+      if (activeTab === "panel-reports") return;
+      try {
+        const serialized = JSON.stringify({
+          version: 1,
+          activeTab,
+          params: params.toString(),
+          pageSize,
+          summary,
+          tabData
+        });
+        if (serialized.length > dashboardSnapshotMaxLength) {
+          clearDashboardSnapshot();
+          console.warn("La última vista es demasiado grande para guardarla localmente.");
+          return;
+        }
+        localStorage.setItem(dashboardSnapshotStorageKey, serialized);
+      } catch (error) {
+        console.warn("No se pudo guardar la última vista.", error);
+      }
     }
 
     function renderNowPlaying(data) {
@@ -1877,6 +1933,20 @@
         activeTab = document.querySelector('.section-nav [role="tab"][aria-selected="true"]')
           ?.getAttribute("aria-controls") || "panel-rhythm";
         setPanelBusy(activeTab, true);
+        const snapshot = readDashboardSnapshot(activeTab, params, pageSize);
+        if (snapshot) {
+          try {
+            renderSummary(snapshot.summary);
+            renderTabData(activeTab, snapshot.tabData, snapshot.summary);
+            document.body.classList.remove("is-loading");
+            loadStatus.textContent = "Datos guardados · actualizando…";
+            loadStatus.title = "Mostrando la última vista guardada mientras se actualizan los datos";
+            loadStatus.dataset.state = "loading";
+          } catch (error) {
+            console.warn("No se pudo restaurar la última vista guardada.", error);
+            clearDashboardSnapshot();
+          }
+        }
         const tabDataPromise = loadTabData(activeTab, params, pageSize)
           .then(data => ({ data }), error => ({ error }));
         const summary = await request("summary", params);
@@ -1886,6 +1956,7 @@
         if (revision !== dashboardRevision) return;
         if (tabResult.error) throw tabResult.error;
         renderTabData(activeTab, tabResult.data, summary);
+        saveDashboardSnapshot(activeTab, params, pageSize, summary, tabResult.data);
         loadStatus.textContent = "Actualizado";
         loadStatus.title = "Datos actualizados";
         loadStatus.dataset.state = "ready";
@@ -1987,6 +2058,7 @@
       event.preventDefault();
       apiKey = keyInput.value.trim();
       if (!apiKey) return;
+      clearDashboardSnapshot();
       responseCache.clear();
       responseCacheTimes.clear();
       localStorage.setItem("mss-api-key", apiKey);
@@ -2000,6 +2072,7 @@
     document.getElementById("logout-button").addEventListener("click", () => {
       apiKey = "";
       localStorage.removeItem("mss-api-key");
+      clearDashboardSnapshot();
       responseCache.clear();
       responseCacheTimes.clear();
       inFlightRequests.clear();

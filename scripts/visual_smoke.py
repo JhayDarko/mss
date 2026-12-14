@@ -9,6 +9,7 @@ import time
 import urllib.request
 from datetime import date
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import uvicorn
@@ -35,7 +36,10 @@ def _wait_for_server(url: str, server_thread: threading.Thread) -> None:
     raise RuntimeError("The local dashboard server did not start.")
 
 
-def _mock_api_response(route: Route) -> None:
+def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
+    if state["hold"]:
+        state["held_routes"].append(route)
+        return
     path = urlsplit(route.request.url).path.removeprefix("/api/")
     if path == "now-playing":
         route.fulfill(
@@ -50,18 +54,48 @@ def _mock_api_response(route: Route) -> None:
         )
         return
     if path == "summary":
+        summary_body = (
+            '{"total_plays":0,"unique_artists":0,"unique_tracks":0,'
+            '"unique_albums":0,"active_days":0,"calendar_span_days":0,'
+            '"average_plays_per_active_day":0,"average_plays_per_calendar_day":0,'
+            '"median_plays_per_active_day":0,"repeat_share_percent":0,'
+            '"repeat_plays":0,"plays_per_unique_track":0,"discovery_share_percent":0,'
+            '"discovery_plays":0,"repeat_artist_plays":0,"top10_artist_share_percent":0,'
+            '"top10_artist_plays":0,"single_track_artists":0}'
+        ).replace('"total_plays":0', f'"total_plays":{state["total_plays"]}', 1)
         route.fulfill(
             status=200,
             content_type="application/json",
-            body=(
-                '{"total_plays":0,"unique_artists":0,"unique_tracks":0,'
-                '"unique_albums":0,"active_days":0,"calendar_span_days":0,'
-                '"average_plays_per_active_day":0,"average_plays_per_calendar_day":0,'
-                '"median_plays_per_active_day":0,"repeat_share_percent":0,'
-                '"repeat_plays":0,"plays_per_unique_track":0,"discovery_share_percent":0,'
-                '"discovery_plays":0,"repeat_artist_plays":0,"top10_artist_share_percent":0,'
-                '"top10_artist_plays":0,"single_track_artists":0}'
-            ),
+            body=summary_body,
+        )
+        return
+    if path == "timeline":
+        route.fulfill(status=200, content_type="application/json", json=[])
+        return
+    if path == "activity":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={
+                "by_hour": [],
+                "by_weekday": [],
+                "heatmap": [],
+                "weekday_comparison": [],
+            },
+        )
+        return
+    if path == "records":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={
+                "day": None,
+                "month": None,
+                "year": None,
+                "hour": None,
+                "weekday": None,
+                "most_artists_day": None,
+            },
         )
         return
     if path == "recap":
@@ -135,7 +169,15 @@ def main() -> None:
                 page.add_init_script(
                     "localStorage.setItem('mss-api-key', 'visual-smoke-key');"
                 )
-                page.route("**/api/**", _mock_api_response)
+                mock_state: dict[str, Any] = {
+                    "hold": False,
+                    "held_routes": [],
+                    "total_plays": 1234,
+                }
+                page.route(
+                    "**/api/**",
+                    lambda route: _mock_api_response(route, mock_state),
+                )
                 page.route("https://**/*", lambda route: route.abort())
                 page_errors: list[str] = []
                 page.on("pageerror", lambda error: page_errors.append(str(error)))
@@ -151,12 +193,42 @@ def main() -> None:
                     ("desktop", 1440, 900),
                     ("mobile", 390, 844),
                 ):
+                    if label == "mobile":
+                        mock_state["total_plays"] = 1234
                     page.set_viewport_size({"width": width, "height": height})
                     page.goto(url, wait_until="domcontentloaded")
                     page.wait_for_function(
                         "document.querySelector('#now-playing-track')"
                         ".textContent === 'Test Song'"
                     )
+                    page.wait_for_function(
+                        "document.querySelector('#hero-plays').textContent === '1.234'"
+                    )
+                    if label == "desktop":
+                        page.wait_for_function(
+                            "document.querySelector('#load-status').textContent === 'Actualizado'"
+                        )
+                        if not page.evaluate(
+                            "localStorage.getItem('mss-dashboard-snapshot-v1')"
+                        ):
+                            raise AssertionError("The completed dashboard view was not saved.")
+                        mock_state["hold"] = True
+                        mock_state["total_plays"] = 4567
+                        page.reload(wait_until="domcontentloaded")
+                        page.wait_for_timeout(100)
+                        cached_text = page.locator("#hero-plays").text_content()
+                        if cached_text != "1.234":
+                            raise AssertionError(
+                                "The previous dashboard snapshot was not shown while "
+                                f"refreshing; current value: {cached_text!r}."
+                            )
+                        mock_state["hold"] = False
+                        for held_route in mock_state["held_routes"]:
+                            _mock_api_response(held_route, mock_state)
+                        mock_state["held_routes"].clear()
+                        page.wait_for_function(
+                            "document.querySelector('#hero-plays').textContent === '4.567'"
+                        )
                     for tab_id in tabs:
                         tab = page.locator(f"#{tab_id}")
                         tab.click()
@@ -200,6 +272,11 @@ def main() -> None:
                     raise AssertionError(
                         "Uncaught browser errors: " + "; ".join(page_errors)
                     )
+                page.locator("#logout-button").click()
+                if page.evaluate(
+                    "localStorage.getItem('mss-dashboard-snapshot-v1') !== null"
+                ):
+                    raise AssertionError("Logging out did not clear the local dashboard snapshot.")
             finally:
                 browser.close()
     finally:

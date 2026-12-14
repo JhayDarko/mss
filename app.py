@@ -18,7 +18,7 @@ from psycopg.rows import dict_row
 
 from core.config import load_env_file
 from core.ingest import ingest_live_listens, parse_listen_payload
-from core.normalize import load_rules
+from core.normalize import load_rules, normalize_track, song_fingerprint
 from core.stats_sql import (
     ArtistRole,
     DateRange,
@@ -58,6 +58,7 @@ from core.stats_sql import (
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 NOW_PLAYING_TTL = timedelta(minutes=10)
+NOW_PLAYING_RULES = load_rules()
 load_env_file(PROJECT_ROOT / ".env")
 
 app = FastAPI(title="Last.fm Stats Lite", docs_url=None, redoc_url=None)
@@ -402,28 +403,81 @@ def now_playing() -> dict[str, Any]:
     def query(cursor: Any) -> dict[str, Any]:
         cursor.execute(
             """
-            select received_at, listen_type, artist_name, track_name, release_name
-            from public.pano_ingest_log
-            where auth_valid = true
-              and status_code = 200
-              and listen_type in ('playing_now', 'single', 'import')
-            order by received_at desc, id desc
-            limit 1
+            with latest_playing as (
+                select received_at, listen_type, artist_name, track_name, release_name
+                from public.pano_ingest_log
+                where auth_valid = true
+                  and status_code = 200
+                  and listen_type = 'playing_now'
+                order by received_at desc, id desc
+                limit 1
+            ),
+            latest_completed as (
+                select received_at, listen_type, artist_name, track_name, release_name
+                from public.pano_ingest_log
+                where auth_valid = true
+                  and status_code = 200
+                  and listen_type in ('single', 'import')
+                order by received_at desc, id desc
+                limit 1
+            )
+            select * from latest_playing
+            union all
+            select * from latest_completed
             """
         )
-        row = cursor.fetchone()
+        events = cursor.fetchall()
+        playing_event = next(
+            (event for event in events if event["listen_type"] == "playing_now"),
+            None,
+        )
+        completed_event = next(
+            (event for event in events if event["listen_type"] in {"single", "import"}),
+            None,
+        )
         if (
-            row is None
-            or row["listen_type"] != "playing_now"
-            or datetime.now(UTC) - row["received_at"] >= NOW_PLAYING_TTL
+            playing_event is None
+            or datetime.now(UTC) - playing_event["received_at"] >= NOW_PLAYING_TTL
         ):
             return {"playing": False}
 
+        if (
+            completed_event is not None
+            and completed_event["received_at"] > playing_event["received_at"]
+        ):
+            if not all(
+                (
+                    playing_event["artist_name"],
+                    playing_event["track_name"],
+                    completed_event["artist_name"],
+                    completed_event["track_name"],
+                )
+            ):
+                return {"playing": False}
+            playing_fingerprint = song_fingerprint(
+                normalize_track(
+                    playing_event["artist_name"],
+                    playing_event["release_name"],
+                    playing_event["track_name"],
+                    NOW_PLAYING_RULES,
+                )
+            )
+            completed_fingerprint = song_fingerprint(
+                normalize_track(
+                    completed_event["artist_name"],
+                    completed_event["release_name"],
+                    completed_event["track_name"],
+                    NOW_PLAYING_RULES,
+                )
+            )
+            if playing_fingerprint != completed_fingerprint:
+                return {"playing": False}
+
         return {
             "playing": True,
-            "artist": row["artist_name"],
-            "track": row["track_name"],
-            "album": row["release_name"],
+            "artist": playing_event["artist_name"],
+            "track": playing_event["track_name"],
+            "album": playing_event["release_name"],
         }
 
     return _query_database(query)

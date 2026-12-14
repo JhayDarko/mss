@@ -54,15 +54,15 @@ class ResultCursor:
 
 
 class PanoLogCursor:
-    def __init__(self, row: dict[str, object] | None) -> None:
-        self.row = row
+    def __init__(self, rows: list[dict[str, object]]) -> None:
+        self.rows = rows
         self.query = ""
 
     def execute(self, query: str) -> None:
         self.query = query
 
-    def fetchone(self) -> dict[str, object] | None:
-        return self.row
+    def fetchall(self) -> list[dict[str, object]]:
+        return self.rows
 
 
 def test_custom_date_range_uses_inclusive_local_dates_across_dst() -> None:
@@ -202,13 +202,13 @@ def test_now_playing_api_requires_dashboard_key(monkeypatch) -> None:
 def test_now_playing_api_returns_the_latest_fresh_pano_track(monkeypatch) -> None:
     monkeypatch.setenv("APP_API_KEY", "expected-secret")
     cursor = PanoLogCursor(
-        {
+        [{
             "listen_type": "playing_now",
             "artist_name": "Artist",
             "track_name": "Song",
             "release_name": "Album",
             "received_at": datetime.now(UTC) - timedelta(seconds=30),
-        }
+        }]
     )
     monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
 
@@ -226,36 +226,110 @@ def test_now_playing_api_returns_the_latest_fresh_pano_track(monkeypatch) -> Non
         "album": "Album",
     }
     assert "auth_valid = true" in cursor.query
-    assert "listen_type in ('playing_now', 'single', 'import')" in cursor.query
-    assert "order by received_at desc, id desc" in cursor.query
+    assert "latest_playing" in cursor.query
+    assert "latest_completed" in cursor.query
+    assert "auth_valid = true" in cursor.query
 
 
 @pytest.mark.parametrize(
-    "row",
+    "rows",
     [
-        None,
-        {
+        [],
+        [{
             "listen_type": "playing_now",
             "artist_name": "Artist",
             "track_name": "Song",
             "release_name": None,
             "received_at": datetime.now(UTC) - timedelta(minutes=11),
-        },
-        {
+        }],
+        [{
             "listen_type": "single",
             "artist_name": "Artist",
             "track_name": "Song",
             "release_name": None,
             "received_at": datetime.now(UTC),
-        },
+        }],
     ],
 )
 def test_now_playing_api_hides_empty_expired_or_superseded_tracks(
     monkeypatch,
-    row: dict[str, object] | None,
+    rows: list[dict[str, object]],
 ) -> None:
     monkeypatch.setenv("APP_API_KEY", "expected-secret")
-    cursor = PanoLogCursor(row)
+    cursor = PanoLogCursor(rows)
+    monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/now-playing",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"playing": False}
+
+
+def test_now_playing_remains_active_when_pano_scrobbles_the_same_track(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+    now = datetime.now(UTC)
+    cursor = PanoLogCursor(
+        [
+            {
+                "listen_type": "playing_now",
+                "artist_name": "MVRK",
+                "track_name": "Otro Hotel",
+                "release_name": None,
+                "received_at": now - timedelta(minutes=4),
+            },
+            {
+                "listen_type": "single",
+                "artist_name": "mvrk y Quevedo",
+                "track_name": "Otro Hotel",
+                "release_name": None,
+                "received_at": now - timedelta(seconds=5),
+            },
+        ]
+    )
+    monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/now-playing",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "playing": True,
+        "artist": "MVRK",
+        "track": "Otro Hotel",
+        "album": None,
+    }
+
+
+def test_now_playing_clears_when_a_different_track_is_scrobbled(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+    now = datetime.now(UTC)
+    cursor = PanoLogCursor(
+        [
+            {
+                "listen_type": "playing_now",
+                "artist_name": "Artist",
+                "track_name": "Current song",
+                "release_name": None,
+                "received_at": now - timedelta(minutes=4),
+            },
+            {
+                "listen_type": "single",
+                "artist_name": "Artist",
+                "track_name": "Next song",
+                "release_name": None,
+                "received_at": now - timedelta(seconds=5),
+            },
+        ]
+    )
     monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
 
     with TestClient(app) as client:
@@ -689,7 +763,7 @@ def test_dashboard_assets_are_served_separately() -> None:
         script = client.get("/app.v1.js")
 
     assert 'href="/styles.v1.css"' in response.text
-    assert 'src="/app.v1.js"' in response.text
+    assert 'src="/app.v1.js?v=2"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
