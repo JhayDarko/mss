@@ -12,12 +12,12 @@ consulta ListenBrainz para recibir las reproducciones de Pano.
 Configura en Vercel:
 
 - `PANO_SCROBBLER_TOKEN`: token secreto que usarás en Pano.
-- Como respaldo compatible, Pano también puede usar `APP_API_KEY`.
+- `CRON_SECRET`: secreto independiente para autorizar el cron de retención.
 - `DATABASE_URL`: URL PostgreSQL con permiso de escritura.
 - `APP_API_KEY`: clave para el dashboard.
 - `APP_TIMEZONE`: zona horaria, por ejemplo `America/Bogota`.
 
-No publiques el token en capturas, Git ni en mensajes.
+No publiques ninguno de estos secretos en capturas, Git ni en mensajes.
 
 ## Configuración en Pano Scrobbler
 
@@ -38,6 +38,11 @@ No publiques el token en capturas, Git ni en mensajes.
 - La combinación `(played_at, track_id)` evita duplicados.
 - Los títulos y artistas pasan por `core/normalize.py` y los archivos de `core/rules/`.
 - El CSV no aporta duración real, por lo que el receptor no calcula minutos escuchados.
+- Las peticiones sin un `PANO_SCROBBLER_TOKEN` válido se rechazan sin guardarse
+  en el registro de ingesta.
+- Vercel ejecuta diariamente a las 03:00 UTC la ruta protegida
+  `/api/cron/pano-ingest-retention`; elimina entradas de `pano_ingest_log` con
+  más de 30 días. Configura `CRON_SECRET` en las variables de entorno de Vercel.
 
 ## Revisar lo que recibió el servidor
 

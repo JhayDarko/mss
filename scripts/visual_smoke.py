@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import socket
 import sys
 import threading
 import time
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -17,6 +18,23 @@ from playwright.sync_api import Route, sync_playwright
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
+
+def _contrast_ratio(foreground: str, background: str) -> float:
+    def luminance(color: str) -> float:
+        channels = [float(value) / 255 for value in re.findall(r"[\d.]+", color)[:3]]
+        if len(channels) != 3:
+            raise AssertionError(f"Unsupported computed color: {color}")
+        linear = [
+            channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+            for channel in channels
+        ]
+        return sum(weight * channel for weight, channel in zip((0.2126, 0.7152, 0.0722), linear))
+
+    lighter, darker = sorted(
+        (luminance(foreground), luminance(background)),
+        reverse=True,
+    )
+    return (lighter + 0.05) / (darker + 0.05)
 
 
 def _available_port() -> int:
@@ -40,7 +58,9 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
     if state["hold"]:
         state["held_routes"].append(route)
         return
-    path = urlsplit(route.request.url).path.removeprefix("/api/")
+    parsed_url = urlsplit(route.request.url)
+    path = parsed_url.path.removeprefix("/api/")
+    query = parse_qs(parsed_url.query)
     if path == "now-playing":
         state["now_playing_calls"] = state.get("now_playing_calls", 0) + 1
         if state.get("now_playing_error"):
@@ -62,52 +82,319 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
         )
         return
     if path == "summary":
-        summary_body = (
-            '{"total_plays":0,"unique_artists":0,"unique_tracks":0,'
-            '"unique_albums":0,"active_days":0,"calendar_span_days":0,'
-            '"average_plays_per_active_day":0,"average_plays_per_calendar_day":0,'
-            '"median_plays_per_active_day":0,"repeat_share_percent":0,'
-            '"repeat_plays":0,"plays_per_unique_track":0,"discovery_share_percent":0,'
-            '"discovery_plays":0,"repeat_artist_plays":0,"top10_artist_share_percent":0,'
-            '"top10_artist_plays":0,"single_track_artists":0}'
-        ).replace('"total_plays":0', f'"total_plays":{state["total_plays"]}', 1)
         route.fulfill(
             status=200,
             content_type="application/json",
-            body=summary_body,
+            json={
+                "total_plays": state["total_plays"],
+                "unique_artists": 184,
+                "unique_tracks": 932,
+                "unique_albums": 318,
+                "active_days": 247,
+                "calendar_span_days": 365,
+                "average_plays_per_active_day": 4.99,
+                "average_plays_per_calendar_day": 3.38,
+                "median_plays_per_active_day": 4.0,
+                "repeat_share_percent": 41.2,
+                "repeat_plays": 508,
+                "plays_per_unique_track": 1.32,
+                "discovery_share_percent": 28.4,
+                "discovery_plays": 350,
+                "repeat_artist_plays": 884,
+                "top10_artist_share_percent": 42.6,
+                "top10_artist_plays": 525,
+                "single_track_artists": 73,
+                "first_play": f"{date.today().year - 4}-03-14T18:25:00Z",
+                "last_play": f"{date.today().isoformat()}T18:25:00Z",
+                "top_artist": {
+                    "name": "Artista Internacional De Nombre Extraordinariamente Largo",
+                    "plays": 146,
+                },
+                "top_artist_share_percent": 11.8,
+                "top_track": {
+                    "title": "Una canción con un título lo bastante largo para probar el diseño",
+                    "artists": ["Artista Internacional De Nombre Extraordinariamente Largo"],
+                    "plays": 38,
+                },
+                "top_track_share_percent": 3.1,
+            },
         )
         return
     if path == "timeline":
-        route.fulfill(status=200, content_type="application/json", json=[])
+        today = date.today()
+        rows = [
+            {"period": (today - timedelta(days=offset)).isoformat(), "plays": plays,
+             "artists": 8 + plays // 8, "tracks": 7 + plays // 10, "albums": 5 + plays // 15}
+            for offset, plays in ((14, 17), (13, 25), (10, 38), (8, 92), (7, 54),
+                                  (4, 33), (2, 71), (1, 21), (0, 46))
+        ]
+        route.fulfill(status=200, content_type="application/json", json=rows)
         return
     if path == "activity":
         route.fulfill(
             status=200,
             content_type="application/json",
             json={
-                "by_hour": [],
-                "by_weekday": [],
-                "heatmap": [],
-                "weekday_comparison": [],
+                "by_hour": [
+                    {"hour": hour, "plays": plays}
+                    for hour, plays in ((8, 12), (13, 28), (18, 54), (21, 100), (23, 24))
+                ],
+                "by_weekday": [
+                    {"weekday": weekday, "plays": plays}
+                    for weekday, plays in ((1, 34), (2, 51), (3, 42), (5, 68), (6, 100), (7, 77))
+                ],
+                "heatmap": [
+                    {"weekday": weekday, "hour": hour, "plays": plays}
+                    for weekday, hour, plays in (
+                        (1, 8, 5), (2, 13, 25), (3, 18, 50), (6, 21, 75), (7, 23, 100)
+                    )
+                ],
+                "weekday_comparison": [
+                    {"day_type": "entre_semana", "plays": 820, "active_days": 192,
+                     "average_plays_per_active_day": 4.27},
+                    {"day_type": "fin_de_semana", "plays": 414, "active_days": 55,
+                     "average_plays_per_active_day": 7.53},
+                ],
             },
         )
         return
     if path == "records":
+        today = date.today()
         route.fulfill(
             status=200,
             content_type="application/json",
             json={
-                "day": None,
-                "month": None,
-                "year": None,
-                "hour": None,
-                "weekday": None,
-                "most_artists_day": None,
+                "day": {"period": (today - timedelta(days=2)).isoformat(), "plays": 92},
+                "month": {"period": today.replace(day=1).isoformat(), "plays": 318},
+                "year": {"period": today.replace(month=1, day=1).isoformat(), "plays": 2841},
+                "hour": {"period": 21, "plays": 100},
+                "weekday": {"period": 6, "plays": 414},
+                "most_artists_day": {"period": (today - timedelta(days=4)).isoformat(), "artists": 19},
             },
         )
         return
     if path == "recap":
-        route.fulfill(status=200, content_type="application/json", body="[]")
+        this_year = date.today().year
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json=[
+                {
+                    "year": year,
+                    "plays": plays,
+                    "active_days": 247 - (this_year - year) * 11,
+                    "artists": 184,
+                    "tracks": 932,
+                    "albums": 318,
+                    "top_artist": "Artista Internacional De Nombre Extraordinariamente Largo",
+                    "top_track": "Una canción con un título lo bastante largo para probar el diseño",
+                    "top_track_artists": ["Artista Internacional De Nombre Extraordinariamente Largo"],
+                    "top_track_plays": 38,
+                    "top_album": "Un álbum con un nombre largo para comprobar el ajuste",
+                    "top_album_plays": 74,
+                }
+                for year, plays in ((this_year, 2841), (this_year - 1, 4312), (this_year - 2, 3890))
+            ],
+        )
+        return
+    if path == "top":
+        entity = query.get("entity", [""])[0]
+        long_artist = "Artista Internacional De Nombre Extraordinariamente Largo"
+        if entity == "artist":
+            rows = [{"name": long_artist, "plays": 146, "rank_value": 146,
+                     "active_days": 42, "tracks": 18, "albums": 7}]
+        elif entity == "track":
+            rows = [{"title": "Una canción con un título lo bastante largo para probar el diseño",
+                     "artists": [long_artist], "plays": 38, "rank_value": 38,
+                     "active_days": 19}]
+        else:
+            rows = [{"album": "Un álbum con un nombre largo para comprobar el ajuste",
+                     "artists": [long_artist], "plays": 74, "rank_value": 74, "tracks": 12}]
+        route.fulfill(status=200, content_type="application/json", json=rows)
+        return
+    if path == "obsessions":
+        route.fulfill(status=200, content_type="application/json", json=[])
+        return
+    if path == "streaks":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={
+                "overall": {
+                    "longest_days": 18,
+                    "started_at": f"{date.today().year}-02-01",
+                    "ended_at": f"{date.today().year}-02-18",
+                    "active_days": 247,
+                    "inactive_days": 118,
+                    "longest_inactive_days": 4,
+                },
+                "by_artist": [{"name": "Artista Internacional De Nombre Extraordinariamente Largo",
+                               "longest_days": 12}],
+            },
+        )
+        return
+    if path == "period-leaders":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json=[{
+                "period_start": f"{date.today().year}-01-06",
+                "top_artist": "Artista Internacional De Nombre Extraordinariamente Largo",
+                "top_artist_plays": 42,
+                "name": "Artista Internacional De Nombre Extraordinariamente Largo",
+                "periods_as_top_artist": 8,
+                "periods_with_plays": 12,
+                "first_period": f"{date.today().year}-01-06",
+                "last_period": f"{date.today().year}-03-17",
+            }],
+        )
+        return
+        return
+    if path == "new-artists":
+        today = date.today()
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json=[
+                {"month": today.replace(day=1).isoformat(), "artists": 12},
+                {"month": (today.replace(day=1) - timedelta(days=35)).replace(day=1).isoformat(),
+                 "artists": 8},
+            ],
+        )
+        return
+    if path == "collabs":
+        long_artist = "Artista Internacional De Nombre Extraordinariamente Largo"
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={
+                "top_featurings": [{"name": "Artista Invitado", "plays": 26}],
+                "top_pairs": [{"artist_1": long_artist, "artist_2": "Colaboradora", "plays": 19}],
+                "most_connected": [{"name": long_artist, "collaborators": 7}],
+                "featuring_only": [{"name": "Artista Invitado", "featuring_plays": 26}],
+            },
+        )
+        return
+    if path == "recent":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json=[{
+                "played_at": f"{date.today().isoformat()}T18:25:00Z",
+                "title": "Una canción con un título lo bastante largo para probar el diseño",
+                "artists": ["Artista Internacional De Nombre Extraordinariamente Largo"],
+                "album": "Un álbum con un nombre largo para comprobar el ajuste",
+            }],
+        )
+        return
+    if path == "artist-lifecycle":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json=[{
+                "name": "Artista Internacional De Nombre Extraordinariamente Largo",
+                "first_day": "2023-02-14",
+                "last_day": date.today().isoformat(),
+                "comebacks": 3,
+                "days_since_last": 0,
+            }],
+        )
+        return
+    if path == "sessions":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={
+                "sessions": 156,
+                "average_plays": 7.92,
+                "longest": {
+                    "started_at": f"{date.today().isoformat()}T18:00:00Z",
+                    "ended_at": f"{date.today().isoformat()}T22:15:00Z",
+                    "plays": 24,
+                    "span_seconds": 15300,
+                },
+                "start_hours": [
+                    {"hour": 18, "sessions": 38},
+                    {"hour": 21, "sessions": 26},
+                    {"hour": 13, "sessions": 19},
+                ],
+            },
+        )
+        return
+    if path == "comparisons":
+        period = {
+            "current": {"plays": 318, "average_plays_per_day": 10.6},
+            "previous": {"plays": 274, "average_plays_per_day": 9.1},
+            "daily_average_change_percent": 16.5,
+        }
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={"month": period, "year": period},
+        )
+        return
+    if path == "milestones":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={"play_10000": None, "artists_to_100": []},
+        )
+        return
+    if path == "marathons":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json=[{
+                "artist": "Artista Internacional De Nombre Extraordinariamente Largo",
+                "scrobbles": 8,
+                "tracks": 5,
+                "started_at": f"{date.today().isoformat()}T18:00:00Z",
+                "ended_at": f"{date.today().isoformat()}T20:00:00Z",
+            }],
+        )
+        return
+    if path == "data-quality":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={
+                "unique_tracks": 932,
+                "tracks_needing_review": 4,
+                "plays_needing_review": 17,
+                "alias_applied_tracks": 21,
+                "aliases_applied": [{"alias": "Nombre abreviado", "canonical": "Nombre canónico",
+                                     "tracks": 2}],
+            },
+        )
+        return
+    if path == "inactive-artists":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json=[{
+                "name": "Artista Internacional De Nombre Extraordinariamente Largo",
+                "last_day": "2025-01-12",
+                "days_since_last": 420,
+            }],
+        )
+        return
+    if path == "enrichment":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={
+                "duration": {
+                    "duration_tracks": 840,
+                    "average_duration_ms": 218000,
+                    "longest_duration_ms": 462000,
+                    "shortest_duration_ms": 71000,
+                },
+                "decades": [{"decade": 2020, "plays": 492, "tracks": 184}],
+                "genres": [{"tag": "indie pop", "plays": 134, "tracks": 42, "source_count": 8}],
+                "areas": [{"area": "Bogotá", "plays": 257, "artists": 6}],
+                "release_types": [{"release_type": "album", "plays": 640, "tracks": 203}],
+            },
+        )
         return
     if path == "report-history":
         offset = int(parse_qs(urlsplit(route.request.url).query).get("offset", ["0"])[0])
@@ -215,6 +502,24 @@ def main() -> None:
                         "document.querySelector('#hero-plays').textContent === '1.234'"
                     )
                     page.wait_for_function("Boolean(window.Chart)")
+                    page.wait_for_function(
+                        """() => {
+                          const chart = window.Chart.getChart("timeline-chart");
+                          return chart && chart.data.datasets[0].data.some(value => value > 0);
+                        }"""
+                    )
+                    heatmap_levels = page.evaluate(
+                        """() => new Set(
+                          [...document.querySelectorAll("#listening-heatmap .heat-cell")]
+                            .map(cell => getComputedStyle(cell).backgroundColor)
+                        ).size"""
+                    )
+                    if heatmap_levels < 5:
+                        raise AssertionError(
+                            f"The heatmap does not distinguish all intensity levels: {heatmap_levels}."
+                        )
+                    if page.locator("#records-grid .record-card").count() != 4:
+                        raise AssertionError("The four non-duplicated listening records should render.")
                     if page.evaluate("window.scrollY") != 0:
                         raise AssertionError(
                             f"The dashboard scrolled while loading at {label}."
@@ -363,6 +668,117 @@ def main() -> None:
                         page.screenshot(
                             path=str(output_dir / f"{label}-{tab_id.removeprefix('tab-')}.png"),
                         )
+
+                page.set_viewport_size({"width": 1440, "height": 900})
+                page.locator("#tab-rankings").click()
+                page.locator("#top-artists-table .entity-link").wait_for(state="visible")
+                for theme in ("dark", "light"):
+                    if page.locator("html").get_attribute("data-theme") != theme:
+                        page.locator("#theme-button").click()
+                        page.wait_for_timeout(250)
+                    page.locator("#tab-rhythm").click()
+                    page.locator("#records-grid .record-value").first.wait_for(state="visible")
+                    record_contrast = page.locator("#records-grid .record-value").first.evaluate(
+                        """element => ({
+                          foreground: getComputedStyle(element).color,
+                          background: getComputedStyle(element.closest(".record-card")).backgroundColor
+                        })"""
+                    )
+                    if _contrast_ratio(
+                        record_contrast["foreground"],
+                        record_contrast["background"],
+                    ) < 4.5:
+                        raise AssertionError(f"Record text contrast is below 4.5:1 in {theme} mode.")
+                    page.locator("#tab-rankings").click()
+                    page.locator("#top-artists-table .entity-link").wait_for(state="visible")
+                    page.locator("#custom-range-toggle").click()
+                    page.keyboard.press("Escape")
+                    contrast_samples = page.evaluate(
+                        """() => {
+                          const selectors = [
+                            ".metric-label", ".metric-note", ".record-label",
+                            ".record-value", ".entity-link", ".rank-cell",
+                            ".tab-button", ".custom-range > summary"
+                          ];
+                          function effectiveBackground(element) {
+                            const layers = [];
+                            for (let node = element; node; node = node.parentElement) {
+                              const color = getComputedStyle(node).backgroundColor;
+                              const values = color.match(/[\\d.]+/g)?.map(Number);
+                              if (!values || values.length < 3) continue;
+                              const alpha = values.length > 3 ? values[3] : 1;
+                              const channels = values.slice(0, 3).map(value =>
+                                color.startsWith("color(srgb") ? value * 255 : value
+                              );
+                              if (alpha > 0) layers.push([...channels, alpha]);
+                              if (alpha === 1) break;
+                            }
+                            let color = [0, 0, 0];
+                            for (const [red, green, blue, alpha] of layers.reverse()) {
+                              color = [
+                                red * alpha + color[0] * (1 - alpha),
+                                green * alpha + color[1] * (1 - alpha),
+                                blue * alpha + color[2] * (1 - alpha)
+                              ];
+                            }
+                            return `rgb(${color.map(Math.round).join(", ")})`;
+                          }
+                          const text = selectors.flatMap(selector =>
+                            [...document.querySelectorAll(selector)]
+                              .filter(element => element.getClientRects().length)
+                              .map(element => ({
+                                selector,
+                                foreground: getComputedStyle(element).color,
+                                background: effectiveBackground(element)
+                              }))
+                          );
+                          const focus = document.querySelector("#custom-range-toggle");
+                          const focusStyle = getComputedStyle(focus);
+                          return {
+                            text,
+                            focus: {
+                              style: focusStyle.outlineStyle,
+                              foreground: focusStyle.outlineColor,
+                              background: effectiveBackground(focus)
+                            }
+                          };
+                        }"""
+                    )
+                    if not contrast_samples["text"]:
+                        raise AssertionError(f"No visible text was checked in {theme} mode.")
+                    low_contrast = [
+                        sample
+                        for sample in contrast_samples["text"]
+                        if _contrast_ratio(sample["foreground"], sample["background"]) < 4.5
+                    ]
+                    if low_contrast:
+                        theme_debug = page.evaluate(
+                            """() => ({
+                              theme: document.documentElement.dataset.theme,
+                              rootBackground: getComputedStyle(document.documentElement)
+                                .getPropertyValue("--bg").trim(),
+                              rootSurface: getComputedStyle(document.documentElement)
+                                .getPropertyValue("--surface").trim(),
+                              bodyBackground: getComputedStyle(document.body).backgroundColor,
+                              navBackground: getComputedStyle(
+                                document.querySelector(".section-nav")
+                              ).backgroundColor
+                            })"""
+                        )
+                        raise AssertionError(
+                            f"Text contrast below 4.5:1 in {theme} mode: "
+                            f"{low_contrast[:5]} ({theme_debug})"
+                        )
+                    focus_sample = contrast_samples["focus"]
+                    if (
+                        focus_sample["style"] == "none"
+                        or _contrast_ratio(
+                            focus_sample["foreground"],
+                            focus_sample["background"],
+                        ) < 3
+                    ):
+                        raise AssertionError(f"Focus ring contrast is below 3:1 in {theme} mode.")
+                    page.locator("#custom-range-toggle").evaluate("(summary) => summary.blur()")
 
                 if page_errors:
                     raise AssertionError(

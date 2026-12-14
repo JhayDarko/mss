@@ -125,14 +125,8 @@ def require_api_key(
 def require_pano_token(
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> None:
-    configured_tokens = (
-        os.environ.get("PANO_SCROBBLER_TOKEN"),
-        os.environ.get("APP_API_KEY"),
-    )
-    valid_tokens = tuple(
-        token for token in configured_tokens if token
-    )
-    if not valid_tokens:
+    configured_token = os.environ.get("PANO_SCROBBLER_TOKEN")
+    if not configured_token:
         raise HTTPException(status_code=503, detail="Servicio no disponible.")
 
     token: str | None = None
@@ -140,9 +134,22 @@ def require_pano_token(
         scheme, separator, value = authorization.partition(" ")
         if separator and scheme.casefold() in {"token", "bearer"}:
             token = value.strip()
-    if token is None or not any(
-        secrets.compare_digest(token, configured_token)
-        for configured_token in valid_tokens
+    if token is None or not secrets.compare_digest(token, configured_token):
+        raise HTTPException(status_code=401, detail="Credenciales no válidas.")
+
+
+def require_cron_secret(
+    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+) -> None:
+    configured_secret = os.environ.get("CRON_SECRET")
+    if not configured_secret:
+        raise HTTPException(status_code=503, detail="Servicio no disponible.")
+
+    scheme, separator, value = (authorization or "").partition(" ")
+    if (
+        not separator
+        or scheme.casefold() != "bearer"
+        or not secrets.compare_digest(value.strip(), configured_secret)
     ):
         raise HTTPException(status_code=401, detail="Credenciales no válidas.")
 
@@ -210,31 +217,7 @@ def health() -> dict[str, str]:
 def pano_validate_token(
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> dict[str, Any]:
-    try:
-        require_pano_token(authorization)
-    except HTTPException as http_error:
-        validate_status = http_error.status_code
-        validate_detail = str(http_error.detail)
-
-        def record_validate_failure(cursor: Any) -> None:
-            cursor.execute(
-                """
-                insert into public.pano_ingest_log (
-                    listen_type, payload, auth_valid, status_code, error
-                )
-                values (%s, %s::jsonb, %s, %s, %s)
-                """,
-                (
-                    "validate-token",
-                    "{}",
-                    False,
-                    validate_status,
-                    validate_detail,
-                ),
-            )
-
-        _write_database(record_validate_failure)
-        raise
+    require_pano_token(authorization)
 
     def record_validate_success(cursor: Any) -> None:
         cursor.execute(
@@ -319,22 +302,7 @@ def pano_submit_listens(
             ),
         )
 
-    try:
-        require_pano_token(authorization)
-    except HTTPException as http_error:
-        unauthorized_status = http_error.status_code
-        unauthorized_detail = str(http_error.detail)
-
-        def record_unauthorized(cursor: Any) -> None:
-            log_request(
-                cursor,
-                auth_valid=False,
-                status_code=unauthorized_status,
-                error=unauthorized_detail,
-            )
-
-        _write_database(record_unauthorized)
-        raise
+    require_pano_token(authorization)
 
     try:
         listens = parse_listen_payload(payload)
@@ -401,6 +369,24 @@ def pano_log(limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[dict[str,
         return list(cursor.fetchall())
 
     return _query_database(query)
+
+
+@app.get("/api/cron/pano-ingest-retention")
+def cleanup_pano_ingest_log(
+    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+) -> dict[str, int]:
+    require_cron_secret(authorization)
+
+    def delete_expired_logs(cursor: Any) -> dict[str, int]:
+        cursor.execute(
+            """
+            delete from public.pano_ingest_log
+            where received_at < now() - interval '30 days'
+            """
+        )
+        return {"deleted": max(cursor.rowcount, 0)}
+
+    return _write_database(delete_expired_logs)
 
 
 @app.get("/api/now-playing", dependencies=[Depends(require_api_key)])

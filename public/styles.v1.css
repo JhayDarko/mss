@@ -148,7 +148,7 @@
     .favorite { min-width: 0; padding: 11px 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-raised); }
     :root[data-theme="light"] .favorite { background: rgb(255 253 247 / 78%); }
     .favorite-label { color: var(--muted); font-size: .7rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-    .favorite-name { margin-top: 5px; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+    .favorite-name { overflow: hidden; margin-top: 5px; font-size: 1rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
     .favorite-count { margin-top: 3px; color: var(--muted); font-size: .81rem; }
 
     .now-playing-card {
@@ -416,6 +416,7 @@
       .hero-number { font-size: 3.8rem; }
       .hero-favorites { display: grid; grid-template-columns: 1fr 1fr; }
       .favorite { padding: 12px; }
+      .favorite-name { overflow-wrap: anywhere; white-space: normal; }
       .favorite:last-child { grid-column: span 2; }
       .now-playing-card { grid-template-columns: 42px minmax(0, 1fr); gap: 10px; padding: 13px; }
       .now-playing-mark { width: 40px; height: 40px; }

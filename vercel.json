@@ -29,6 +29,12 @@
       "destination": "/public/$1"
     }
   ],
+  "crons": [
+    {
+      "path": "/api/cron/pano-ingest-retention",
+      "schedule": "0 3 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/",

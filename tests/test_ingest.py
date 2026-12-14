@@ -7,6 +7,15 @@ from app import app
 from core.ingest import parse_listen_payload
 
 
+def _capture_database_writes(monkeypatch):
+    writes = []
+    monkeypatch.setattr(
+        "app._write_database",
+        lambda operation: writes.append(operation),
+    )
+    return writes
+
+
 def test_parse_import_payload_normalizes_listen_fields() -> None:
     listens = parse_listen_payload(
         {
@@ -72,6 +81,7 @@ def test_parse_playing_now_payload_does_not_require_timestamp() -> None:
 def test_validate_token_requires_pano_token(monkeypatch) -> None:
     monkeypatch.delenv("PANO_SCROBBLER_TOKEN", raising=False)
     monkeypatch.delenv("APP_API_KEY", raising=False)
+    writes = _capture_database_writes(monkeypatch)
 
     with TestClient(app) as client:
         response = client.get(
@@ -80,6 +90,23 @@ def test_validate_token_requires_pano_token(monkeypatch) -> None:
         )
 
     assert response.status_code == 503
+    assert not writes
+
+
+def test_validate_token_rejects_unauthorized_requests_without_logging(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("PANO_SCROBBLER_TOKEN", "expected-pano-token")
+    writes = _capture_database_writes(monkeypatch)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/1/validate-token",
+            headers={"Authorization": "Token wrong-token"},
+        )
+
+    assert response.status_code == 401
+    assert not writes
 
 
 def test_validate_token_accepts_matching_token(monkeypatch) -> None:
@@ -100,9 +127,10 @@ def test_validate_token_accepts_matching_token(monkeypatch) -> None:
     assert response.json()["valid"] is True
 
 
-def test_validate_token_accepts_app_api_key_fallback(monkeypatch) -> None:
-    monkeypatch.delenv("PANO_SCROBBLER_TOKEN", raising=False)
+def test_validate_token_rejects_dashboard_api_key(monkeypatch) -> None:
+    monkeypatch.setenv("PANO_SCROBBLER_TOKEN", "expected-pano-token")
     monkeypatch.setenv("APP_API_KEY", "fallback-dashboard-key")
+    writes = _capture_database_writes(monkeypatch)
 
     with TestClient(app) as client:
         response = client.get(
@@ -110,11 +138,13 @@ def test_validate_token_accepts_app_api_key_fallback(monkeypatch) -> None:
             headers={"Authorization": "token fallback-dashboard-key"},
         )
 
-    assert response.status_code == 200
+    assert response.status_code == 401
+    assert not writes
 
 
 def test_submit_listens_requires_pano_token(monkeypatch) -> None:
     monkeypatch.setenv("PANO_SCROBBLER_TOKEN", "expected-pano-token")
+    writes = _capture_database_writes(monkeypatch)
 
     with TestClient(app) as client:
         response = client.post(
@@ -135,6 +165,60 @@ def test_submit_listens_requires_pano_token(monkeypatch) -> None:
         )
 
     assert response.status_code == 401
+    assert not writes
+
+
+def test_pano_log_retention_requires_cron_secret(monkeypatch) -> None:
+    monkeypatch.delenv("CRON_SECRET", raising=False)
+    writes = _capture_database_writes(monkeypatch)
+
+    with TestClient(app) as client:
+        response = client.get("/api/cron/pano-ingest-retention")
+
+    assert response.status_code == 503
+    assert not writes
+
+
+def test_pano_log_retention_rejects_invalid_cron_secret(monkeypatch) -> None:
+    monkeypatch.setenv("CRON_SECRET", "expected-cron-secret")
+    writes = _capture_database_writes(monkeypatch)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/cron/pano-ingest-retention",
+            headers={"Authorization": "Bearer wrong-secret"},
+        )
+
+    assert response.status_code == 401
+    assert not writes
+
+
+def test_pano_log_retention_deletes_entries_older_than_30_days(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("CRON_SECRET", "expected-cron-secret")
+
+    class RetentionCursor:
+        rowcount = 7
+
+        def execute(self, query: str, params: tuple[object, ...] = ()) -> None:
+            assert "delete from public.pano_ingest_log" in query.lower()
+            assert "received_at < now() - interval '30 days'" in query.lower()
+            assert params == ()
+
+    monkeypatch.setattr(
+        "app._write_database",
+        lambda operation: operation(RetentionCursor()),
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/cron/pano-ingest-retention",
+            headers={"Authorization": "Bearer expected-cron-secret"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"deleted": 7}
 
 
 def test_submit_playing_now_never_opens_database(monkeypatch) -> None:
