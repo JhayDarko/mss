@@ -499,7 +499,15 @@ offset %s
         cursor.execute(
             base
             + f"""
-, album_metrics as (
+, album_artist_names as (
+    select lower(btrim(t.album)) as album_key,
+           array_agg(distinct artist_name order by artist_name) as artists
+    from track_groups as t
+    cross join lateral unnest(t.artist_names) as artists(artist_name)
+    where t.album is not null and btrim(t.album) <> ''
+    group by lower(btrim(t.album))
+),
+album_metrics as (
     select min(t.album) as album, lower(btrim(t.album)) as album_key,
            count(*) as plays,
            count(distinct timezone(%s, p.played_at)::date) as active_days,
@@ -509,9 +517,11 @@ offset %s
     where t.album is not null and btrim(t.album) <> ''
     group by lower(btrim(t.album))
 )
-select album, plays, active_days, tracks, {metric} as rank_value
-from album_metrics
-order by rank_value desc, album_key
+select am.album, an.artists, am.plays, am.active_days, am.tracks,
+       am.{metric} as rank_value
+from album_metrics as am
+left join album_artist_names as an on an.album_key = am.album_key
+order by rank_value desc, am.album_key
 limit %s
 offset %s
 """,
@@ -792,6 +802,7 @@ def get_period_reports(
     timezone_name: str,
     period: ReportPeriod,
     limit: int,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     base, params = _base_ctes(None)
     cursor.execute(
@@ -862,8 +873,9 @@ left join album_ranks as al
   on al.period_start = ps.period_start and al.rank = 1
 order by ps.period_start desc
 limit %s
+offset %s
 """,
-        (*params, timezone_name, period, timezone_name, limit),
+        (*params, timezone_name, period, timezone_name, limit, offset),
     )
     return list(cursor.fetchall())
 

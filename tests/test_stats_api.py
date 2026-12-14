@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -123,6 +125,17 @@ def test_artist_ranking_applies_page_offset_after_the_limit() -> None:
     assert cursor.params[-2:] == (21, 40)
 
 
+def test_album_ranking_includes_the_credited_artists() -> None:
+    cursor = RecordingCursor()
+
+    assert get_top(cursor, None, "album", limit=11) == []
+
+    assert "album_artist_names as" in cursor.query
+    assert "array_agg(distinct artist_name order by artist_name)" in cursor.query
+    assert "an.artists" in cursor.query
+    assert cursor.params[-2:] == (11, 0)
+
+
 def test_custom_range_requires_both_dates() -> None:
     try:
         resolve_date_range(
@@ -200,6 +213,18 @@ def test_report_history_rejects_unknown_periods(monkeypatch) -> None:
     assert response.status_code == 422
 
 
+def test_report_history_rejects_oversized_pages(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/report-history?period=month&limit=121",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 422
+
+
 def test_period_leaders_accept_only_weekly_or_monthly_periods(monkeypatch) -> None:
     monkeypatch.setenv("APP_API_KEY", "expected-secret")
 
@@ -217,7 +242,16 @@ def test_report_history_supports_quarterly_periods() -> None:
 
     assert get_period_reports(cursor, "America/Bogota", "quarter", 20) == []
     assert "date_trunc(%s" in cursor.query
-    assert cursor.params == ("America/Bogota", "quarter", "America/Bogota", 20)
+    assert "limit %s\noffset %s" in cursor.query
+    assert cursor.params == ("America/Bogota", "quarter", "America/Bogota", 20, 0)
+
+
+def test_report_history_supports_server_side_offsets() -> None:
+    cursor = RecordingCursor()
+
+    assert get_period_reports(cursor, "America/Bogota", "month", 120, 240) == []
+
+    assert cursor.params == ("America/Bogota", "month", "America/Bogota", 120, 240)
 
 
 def test_weekly_obsessions_group_by_iso_week() -> None:
@@ -471,7 +505,10 @@ def test_dashboard_phase1_visual_fixes(monkeypatch) -> None:
     with TestClient(app) as client:
         response = client.get("/")
 
-    html = response.text
+        styles = client.get("/styles.v1.css")
+        script = client.get("/app.v1.js")
+
+    html = response.text + styles.text + script.text
     assert '.heat-cell[data-level="4"]' in html
     assert 'td { overflow-wrap: anywhere; vertical-align: middle; }' in html
     assert '.entity-link { appearance: none; border: 0; min-height: 0;' in html
@@ -489,7 +526,10 @@ def test_dashboard_phase2_navigation_and_scope(monkeypatch) -> None:
     with TestClient(app) as client:
         response = client.get("/")
 
-    html = response.text
+        styles = client.get("/styles.v1.css")
+        script = client.get("/app.v1.js")
+
+    html = response.text + styles.text + script.text
     assert 'class="period-chip"' in html
     assert 'data-scope="all"' in html
     assert 'data-scope="mixed"' in html
@@ -500,6 +540,95 @@ def test_dashboard_phase2_navigation_and_scope(monkeypatch) -> None:
     assert 'overview-grid .metric-card:nth-child(n+6)' in html
     assert 'position: fixed;' in html
     assert 'env(safe-area-inset-bottom)' in html
+
+
+def test_dashboard_phase3_chart_rankings_and_report_controls(monkeypatch) -> None:
+    monkeypatch.delenv("APP_API_KEY", raising=False)
+
+    with TestClient(app) as client:
+        response = client.get("/")
+
+        styles = client.get("/styles.v1.css")
+        script = client.get("/app.v1.js")
+
+    html = response.text + styles.text + script.text
+    assert 'id="timeline-metric"' in html
+    assert "function formatPeriodLabel(value, unit)" in html
+    assert 'role="tablist" aria-label="Tipo de ranking"' in html
+    assert 'id="ranking-year"' in html
+    assert 'id="recap-year"' in html
+    assert "history-details-grid" in html
+    assert 'id="retry-load"' in html
+    assert "year-bar-value-labels" in html
+    assert "reportHistoryPageSize = 120" in html
+    assert "loadMoreReportHistory(button)" in html
+    assert "document.querySelectorAll('.section-nav [role=\"tab\"]')" in html
+    assert "document.querySelector('.section-nav [role=\"tab\"][aria-selected=\"true\"]')" in html
+    assert ".rank-table { max-height:" not in html
+
+
+def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
+    monkeypatch.delenv("APP_API_KEY", raising=False)
+
+    with TestClient(app) as client:
+        response = client.get("/")
+
+        styles = client.get("/styles.v1.css")
+        script = client.get("/app.v1.js")
+
+    html = response.text + styles.text + script.text
+    assert html.count('class="tab-icon"') == 5
+    assert ".table-wrap tbody tr { display: grid;" in html
+    assert "height: 100dvh" in html
+    assert "grid-template-rows: repeat(7, 14px)" in html
+    assert 'id="activity-calendar-data"' in html
+    assert 'id="listening-heatmap" role="img"' in html
+    assert "top: auto;" in html
+    assert "Ver datos del gráfico" in html
+    assert "animation-iteration-count: 1 !important" in html
+    assert "setPanelBusy(activeTab, true)" in html
+    assert 'gate.addEventListener("keydown"' in html
+    assert 'document.getElementById("dashboard-main").inert = true;' in html
+
+
+def test_dashboard_assets_are_served_separately() -> None:
+    with TestClient(app) as client:
+        response = client.get("/")
+        styles = client.get("/styles.v1.css")
+        script = client.get("/app.v1.js")
+
+    assert 'href="/styles.v1.css"' in response.text
+    assert 'src="/app.v1.js"' in response.text
+    assert styles.headers["content-type"].startswith("text/css")
+    assert "javascript" in script.headers["content-type"]
+    assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
+
+
+def test_vercel_uses_rewrites_and_versioned_asset_cache_headers() -> None:
+    config = json.loads(
+        (Path(__file__).resolve().parents[1] / "vercel.json").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert "routes" not in config
+    assert {rule["source"] for rule in config["rewrites"]} == {
+        "/api/(.*)",
+        "/1/(.*)",
+        "/",
+        "/(.*)",
+    }
+    asset_headers = next(
+        rule["headers"]
+        for rule in config["headers"]
+        if rule["source"] == r"/(styles|app)\.v1\.(css|js)"
+    )
+    assert asset_headers == [
+        {
+            "key": "Cache-Control",
+            "value": "public, max-age=31536000, immutable",
+        }
+    ]
 
 
 def test_health_is_public_and_database_errors_are_generic(monkeypatch) -> None:

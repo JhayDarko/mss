@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from psycopg.rows import dict_row
 
 from core.config import load_env_file
@@ -177,6 +177,16 @@ def _timezone_name() -> str:
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def dashboard() -> str:
     return (PROJECT_ROOT / "public" / "index.html").read_text(encoding="utf-8")
+
+
+@app.get("/styles.v1.css", include_in_schema=False)
+def dashboard_styles() -> FileResponse:
+    return FileResponse(PROJECT_ROOT / "public" / "styles.v1.css")
+
+
+@app.get("/app.v1.js", include_in_schema=False)
+def dashboard_script() -> FileResponse:
+    return FileResponse(PROJECT_ROOT / "public" / "app.v1.js")
 
 
 @app.get("/api/health")
@@ -625,7 +635,8 @@ def recap(
 @app.get("/api/report-history", dependencies=[Depends(require_api_key)])
 def report_history(
     period: ReportPeriod,
-    limit: Annotated[int, Query(ge=1, le=2000)] = 1000,
+    limit: Annotated[int, Query(ge=1, le=120)] = 120,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
 ) -> list[dict[str, Any]]:
     return _query_database(
         lambda cursor: get_period_reports(
@@ -633,6 +644,7 @@ def report_history(
             _timezone_name(),
             period,
             limit,
+            offset,
         )
     )
 
