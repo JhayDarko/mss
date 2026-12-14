@@ -11,6 +11,11 @@
     const pageErrorMessage = document.getElementById("page-error-message");
     const loadStatus = document.getElementById("load-status");
     const filterFeedback = document.getElementById("filter-feedback");
+    const nowPlayingCard = document.getElementById("now-playing-card");
+    const nowPlayingTrack = document.getElementById("now-playing-track");
+    const nowPlayingArtist = document.getElementById("now-playing-artist");
+    const nowPlayingAlbum = document.getElementById("now-playing-album");
+    const nowPlayingStatus = document.getElementById("now-playing-status");
     const charts = new Map();
     const responseCache = new Map();
     const responseCacheTimes = new Map();
@@ -30,6 +35,8 @@
     let reportHistoryHasMore = false;
     let lastRenderedTab = null;
     let gateReturnFocus = null;
+    let nowPlayingInterval = null;
+    let nowPlayingRevision = 0;
 
     function themeName() {
       return document.documentElement.dataset.theme || "dark";
@@ -111,6 +118,7 @@
       inFlightRequests.clear();
       dashboardRevision++;
       reportRevision++;
+      stopNowPlayingPolling();
       document.body.classList.remove("is-loading");
       showGate("La clave no es válida o ya no está configurada.");
     }
@@ -170,6 +178,50 @@
       const query = new URLSearchParams(params);
       for (const [key, value] of Object.entries(extra)) query.set(key, value);
       return request(path, query);
+    }
+
+    function renderNowPlaying(data) {
+      const playing = data.playing === true;
+      nowPlayingCard.dataset.state = playing ? "playing" : "idle";
+      nowPlayingTrack.textContent = playing
+        ? data.track || "Pista sin título"
+        : "No hay una canción reproduciéndose";
+      nowPlayingArtist.textContent = playing
+        ? data.artist || "Artista desconocido"
+        : "Pano Scrobbler enviará aquí la pista actual";
+      nowPlayingAlbum.textContent = playing ? data.album || "" : "";
+      nowPlayingAlbum.hidden = !playing || !data.album;
+      nowPlayingStatus.textContent = playing ? "En reproducción" : "Sin reproducción";
+    }
+
+    async function loadNowPlaying() {
+      if (!apiKey) return;
+      const revision = ++nowPlayingRevision;
+      try {
+        const data = await request("now-playing", new URLSearchParams(), { refresh: true });
+        if (revision !== nowPlayingRevision) return;
+        renderNowPlaying(data);
+      } catch {
+        if (revision !== nowPlayingRevision || !apiKey) return;
+        nowPlayingCard.dataset.state = "error";
+        nowPlayingTrack.textContent = "Estado no disponible";
+        nowPlayingArtist.textContent = "Se volverá a intentar automáticamente";
+        nowPlayingAlbum.hidden = true;
+        nowPlayingStatus.textContent = "No se pudo actualizar";
+      }
+    }
+
+    function startNowPlayingPolling() {
+      if (nowPlayingInterval !== null) window.clearInterval(nowPlayingInterval);
+      void loadNowPlaying();
+      nowPlayingInterval = window.setInterval(() => void loadNowPlaying(), 15000);
+    }
+
+    function stopNowPlayingPolling() {
+      if (nowPlayingInterval !== null) window.clearInterval(nowPlayingInterval);
+      nowPlayingInterval = null;
+      nowPlayingRevision++;
+      renderNowPlaying({ playing: false });
     }
 
     function showError(message) {
@@ -1935,6 +1987,7 @@
       responseCacheTimes.clear();
       localStorage.setItem("mss-api-key", apiKey);
       loadDashboard();
+      startNowPlayingPolling();
     });
     document.getElementById("refresh-button").addEventListener("click", () => {
       resetTablePages();
@@ -1946,6 +1999,7 @@
       responseCache.clear();
       responseCacheTimes.clear();
       inFlightRequests.clear();
+      stopNowPlayingPolling();
       showGate();
     });
     document.getElementById("theme-button").addEventListener("click", () => {
@@ -2145,5 +2199,9 @@
       const hashTab = tabFromHash();
       if (hashTab) activateTab(hashTab);
     });
-    if (apiKey) loadDashboard();
-    else showGate();
+    if (apiKey) {
+      loadDashboard();
+      startNowPlayingPolling();
+    } else {
+      showGate();
+    }

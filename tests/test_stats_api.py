@@ -8,6 +8,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import psycopg
+import pytest
 from fastapi.testclient import TestClient
 
 from app import app
@@ -50,6 +51,18 @@ class ResultCursor:
 
     def fetchall(self):
         return next(self.results)
+
+
+class PanoLogCursor:
+    def __init__(self, row: dict[str, object] | None) -> None:
+        self.row = row
+        self.query = ""
+
+    def execute(self, query: str) -> None:
+        self.query = query
+
+    def fetchone(self) -> dict[str, object] | None:
+        return self.row
 
 
 def test_custom_date_range_uses_inclusive_local_dates_across_dst() -> None:
@@ -175,6 +188,84 @@ def test_protected_api_fails_closed_without_a_configured_key(monkeypatch) -> Non
 
     assert response.status_code == 503
     assert "secret" not in response.text.casefold()
+
+
+def test_now_playing_api_requires_dashboard_key(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        response = client.get("/api/now-playing")
+
+    assert response.status_code == 401
+
+
+def test_now_playing_api_returns_the_latest_fresh_pano_track(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+    cursor = PanoLogCursor(
+        {
+            "listen_type": "playing_now",
+            "artist_name": "Artist",
+            "track_name": "Song",
+            "release_name": "Album",
+            "received_at": datetime.now(UTC) - timedelta(seconds=30),
+        }
+    )
+    monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/now-playing",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "playing": True,
+        "artist": "Artist",
+        "track": "Song",
+        "album": "Album",
+    }
+    assert "auth_valid = true" in cursor.query
+    assert "listen_type in ('playing_now', 'single', 'import')" in cursor.query
+    assert "order by received_at desc, id desc" in cursor.query
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        None,
+        {
+            "listen_type": "playing_now",
+            "artist_name": "Artist",
+            "track_name": "Song",
+            "release_name": None,
+            "received_at": datetime.now(UTC) - timedelta(minutes=11),
+        },
+        {
+            "listen_type": "single",
+            "artist_name": "Artist",
+            "track_name": "Song",
+            "release_name": None,
+            "received_at": datetime.now(UTC),
+        },
+    ],
+)
+def test_now_playing_api_hides_empty_expired_or_superseded_tracks(
+    monkeypatch,
+    row: dict[str, object] | None,
+) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+    cursor = PanoLogCursor(row)
+    monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/now-playing",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"playing": False}
 
 
 def test_top_rejects_rankings_not_supported_for_the_entity(monkeypatch) -> None:
@@ -602,6 +693,22 @@ def test_dashboard_assets_are_served_separately() -> None:
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
+
+
+def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
+    monkeypatch.delenv("APP_API_KEY", raising=False)
+
+    with TestClient(app) as client:
+        response = client.get("/")
+        styles = client.get("/styles.v1.css")
+        script = client.get("/app.v1.js")
+
+    html = response.text + styles.text + script.text
+    assert 'id="now-playing-card"' in html
+    assert 'id="now-playing-track"' in html
+    assert 'id="now-playing-artist"' in html
+    assert 'request("now-playing"' in html
+    assert "setInterval" in html
 
 
 def test_vercel_uses_rewrites_and_versioned_asset_cache_headers() -> None:

@@ -6,7 +6,7 @@ import json
 import os
 import secrets
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -57,6 +57,7 @@ from core.stats_sql import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent
+NOW_PLAYING_TTL = timedelta(minutes=10)
 load_env_file(PROJECT_ROOT / ".env")
 
 app = FastAPI(title="Last.fm Stats Lite", docs_url=None, redoc_url=None)
@@ -392,6 +393,38 @@ def pano_log(limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[dict[str,
             (limit,),
         )
         return list(cursor.fetchall())
+
+    return _query_database(query)
+
+
+@app.get("/api/now-playing", dependencies=[Depends(require_api_key)])
+def now_playing() -> dict[str, Any]:
+    def query(cursor: Any) -> dict[str, Any]:
+        cursor.execute(
+            """
+            select received_at, listen_type, artist_name, track_name, release_name
+            from public.pano_ingest_log
+            where auth_valid = true
+              and status_code = 200
+              and listen_type in ('playing_now', 'single', 'import')
+            order by received_at desc, id desc
+            limit 1
+            """
+        )
+        row = cursor.fetchone()
+        if (
+            row is None
+            or row["listen_type"] != "playing_now"
+            or datetime.now(UTC) - row["received_at"] >= NOW_PLAYING_TTL
+        ):
+            return {"playing": False}
+
+        return {
+            "playing": True,
+            "artist": row["artist_name"],
+            "track": row["track_name"],
+            "album": row["release_name"],
+        }
 
     return _query_database(query)
 

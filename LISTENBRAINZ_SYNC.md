@@ -1,6 +1,10 @@
-# Sincronización con ListenBrainz
+# Sincronización histórica de ListenBrainz (manual)
 
-La sincronización usa el API oficial de ListenBrainz:
+> **No usar para sincronizar reproducciones nuevas.** Las nuevas escuchas llegan
+> desde Pano Scrobbler por `/1/submit-listens`. Este script se conserva para
+> consultas históricas explícitas; no hay una tarea programada que lo ejecute.
+
+La sincronización manual usa el API oficial de ListenBrainz:
 
 1. Una primera ejecución usa el export completo de toda la historia.
 2. Las siguientes ejecuciones consultan solo escuchas posteriores al último

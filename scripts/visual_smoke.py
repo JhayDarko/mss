@@ -37,6 +37,18 @@ def _wait_for_server(url: str, server_thread: threading.Thread) -> None:
 
 def _mock_api_response(route: Route) -> None:
     path = urlsplit(route.request.url).path.removeprefix("/api/")
+    if path == "now-playing":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={
+                "playing": True,
+                "artist": "Test Artist",
+                "track": "Test Song",
+                "album": "Test Album",
+            },
+        )
+        return
     if path == "summary":
         route.fulfill(
             status=200,
@@ -141,6 +153,10 @@ def main() -> None:
                 ):
                     page.set_viewport_size({"width": width, "height": height})
                     page.goto(url, wait_until="domcontentloaded")
+                    page.wait_for_function(
+                        "document.querySelector('#now-playing-track')"
+                        ".textContent === 'Test Song'"
+                    )
                     for tab_id in tabs:
                         tab = page.locator(f"#{tab_id}")
                         tab.click()

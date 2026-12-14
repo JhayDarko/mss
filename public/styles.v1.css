@@ -144,6 +144,32 @@
     .favorite-name { margin-top: 5px; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
     .favorite-count { margin-top: 3px; color: var(--muted); font-size: .81rem; }
 
+    .now-playing-card {
+      display: grid;
+      grid-template-columns: 48px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 14px;
+      margin-top: 14px;
+      padding: 15px 18px;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: linear-gradient(110deg, var(--surface-raised), var(--surface));
+    }
+    .now-playing-mark { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 14px; color: var(--muted); }
+    .now-playing-mark svg { width: 22px; height: 22px; }
+    .now-playing-card[data-state="playing"] .now-playing-mark { border-color: color-mix(in srgb, var(--emerald) 55%, var(--border)); color: var(--emerald); }
+    .now-playing-copy { min-width: 0; }
+    .now-playing-copy .eyebrow { margin-bottom: 4px; }
+    .now-playing-track { overflow: hidden; font-size: 1rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .now-playing-artist, .now-playing-album { overflow: hidden; color: var(--muted); font-size: .82rem; text-overflow: ellipsis; white-space: nowrap; }
+    .now-playing-album:not([hidden]) { margin-top: 2px; }
+    .now-playing-status { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: .76rem; white-space: nowrap; }
+    .now-playing-status::before { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); content: ""; }
+    .now-playing-card[data-state="playing"] .now-playing-status { color: var(--emerald); }
+    .now-playing-card[data-state="playing"] .now-playing-status::before { background: var(--emerald); box-shadow: 0 0 12px color-mix(in srgb, var(--emerald) 65%, transparent); }
+    .now-playing-card[data-state="error"] .now-playing-status { color: #e78374; }
+    .now-playing-card[data-state="error"] .now-playing-status::before { background: #e78374; }
+
     .filters {
       display: grid;
       grid-template-columns: minmax(170px, .7fr) minmax(270px, 1.2fr) minmax(170px, .7fr) auto;
@@ -364,6 +390,9 @@
       .hero-favorites { grid-template-columns: 1fr 1fr; }
       .favorite { padding: 12px; }
       .favorite:last-child { grid-column: span 2; }
+      .now-playing-card { grid-template-columns: 42px minmax(0, 1fr); gap: 10px; padding: 13px; }
+      .now-playing-mark { width: 40px; height: 40px; }
+      .now-playing-status { grid-column: 2; }
       .filters { grid-template-columns: 1fr 1fr; border-radius: 18px; }
       .filter-group { min-width: 0; }
       .filters .filter-group:nth-child(2) { grid-column: span 2; }
