@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/styles.v1.css?v=2">
+  <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="/styles.v1.css?v=5.1">
 </head>
 <body>
   <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
@@ -141,7 +141,7 @@
       <button class="subtle-button" id="retry-load" type="button">Reintentar</button>
     </div>
 
-    <section class="overview-grid" aria-label="Indicadores del periodo">
+    <section class="overview-grid" aria-label="Indicadores principales del periodo">
       <article class="metric-card highlight">
         <div class="metric-label">Artistas distintos</div>
         <div class="metric-value" id="metric-artists">—</div>
@@ -167,6 +167,10 @@
         <div class="metric-value" id="metric-active-average">—</div>
         <div class="metric-note">reproducciones por día activo</div>
       </article>
+    </section>
+    <details class="more-metrics">
+      <summary>Más métricas <span>(7)</span></summary>
+      <div class="overview-grid overview-grid--secondary" aria-label="Otras métricas del periodo">
       <article class="metric-card">
         <div class="metric-label">Promedio por día del periodo</div>
         <div class="metric-value" id="metric-calendar-average">—</div>
@@ -202,7 +206,8 @@
         <div class="metric-value" id="metric-single-track-artists">—</div>
         <div class="metric-note">un único tema distinto en este periodo</div>
       </article>
-    </section>
+      </div>
+    </details>
 
     <nav class="section-nav" role="tablist" aria-label="Secciones de estadísticas">
       <button class="tab-button" id="tab-rhythm" role="tab" type="button" aria-controls="panel-rhythm" aria-selected="true"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"></path></svg><span>Hábitos</span></button>
@@ -656,6 +661,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script defer src="/app.v1.js?v=2"></script>
+  <script defer src="/app.v1.js?v=5.1"></script>
 </body>
 </html>

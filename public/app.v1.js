@@ -21,6 +21,7 @@
     const responseCacheTimes = new Map();
     const inFlightRequests = new Map();
     const responseCacheTtl = 60000;
+    const NOW_PLAYING_INTERVAL_MS = 10_000;
     const dashboardSnapshotStorageKey = "mss-dashboard-snapshot-v1";
     const dashboardSnapshotMaxLength = 1000000;
     const rankOffsets = { artist: 0, track: 0, album: 0 };
@@ -37,7 +38,8 @@
     let reportHistoryHasMore = false;
     let lastRenderedTab = null;
     let gateReturnFocus = null;
-    let nowPlayingInterval = null;
+    let nowPlayingTimer = null;
+    let nowPlayingFailures = 0;
     let nowPlayingRevision = 0;
     let nowPlayingRequestPending = false;
 
@@ -69,7 +71,9 @@
 
     function showGate(message = "") {
       if (!gate.classList.contains("open")) {
-        gateReturnFocus = document.activeElement instanceof HTMLElement && !gate.contains(document.activeElement)
+        gateReturnFocus = document.activeElement instanceof HTMLElement
+          && document.activeElement !== document.body
+          && !gate.contains(document.activeElement)
           ? document.activeElement
           : null;
       }
@@ -87,11 +91,11 @@
       gate.classList.remove("open");
       document.getElementById("dashboard-main").inert = false;
       keyError.textContent = "";
-      const target = gateReturnFocus
-        || document.querySelector('.section-nav [role="tab"][aria-selected="true"]')
-        || document.getElementById("tab-rhythm");
+      const target = gateReturnFocus;
       gateReturnFocus = null;
-      requestAnimationFrame(() => target.focus());
+      if (target) {
+        requestAnimationFrame(() => target.focus({ preventScroll: true }));
+      }
     }
 
     function setPanelBusy(panelId, busy) {
@@ -258,9 +262,11 @@
       try {
         const data = await request("now-playing", new URLSearchParams(), { refresh: true });
         if (revision !== nowPlayingRevision) return;
+        nowPlayingFailures = 0;
         renderNowPlaying(data);
       } catch {
         if (revision !== nowPlayingRevision || !apiKey) return;
+        nowPlayingFailures += 1;
         nowPlayingCard.dataset.state = "error";
         nowPlayingTrack.textContent = "Estado no disponible";
         nowPlayingArtist.textContent = "Se volverá a intentar automáticamente";
@@ -271,18 +277,42 @@
       }
     }
 
+    function scheduleNowPlaying() {
+      if (nowPlayingTimer !== null) window.clearTimeout(nowPlayingTimer);
+      nowPlayingTimer = null;
+      if (!apiKey || document.hidden) return;
+      const delay = NOW_PLAYING_INTERVAL_MS * Math.min(2 ** nowPlayingFailures, 6);
+      nowPlayingTimer = window.setTimeout(async () => {
+        nowPlayingTimer = null;
+        await loadNowPlaying();
+        scheduleNowPlaying();
+      }, delay);
+    }
+
     function startNowPlayingPolling() {
-      if (nowPlayingInterval !== null) window.clearInterval(nowPlayingInterval);
-      void loadNowPlaying();
-      nowPlayingInterval = window.setInterval(() => void loadNowPlaying(), 1000);
+      if (nowPlayingTimer !== null) window.clearTimeout(nowPlayingTimer);
+      nowPlayingTimer = null;
+      if (apiKey && !document.hidden) {
+        void loadNowPlaying().finally(scheduleNowPlaying);
+      }
     }
 
     function stopNowPlayingPolling() {
-      if (nowPlayingInterval !== null) window.clearInterval(nowPlayingInterval);
-      nowPlayingInterval = null;
+      if (nowPlayingTimer !== null) window.clearTimeout(nowPlayingTimer);
+      nowPlayingTimer = null;
+      nowPlayingFailures = 0;
       nowPlayingRevision++;
       renderNowPlaying({ playing: false });
     }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        if (nowPlayingTimer !== null) window.clearTimeout(nowPlayingTimer);
+        nowPlayingTimer = null;
+      } else if (apiKey) {
+        void loadNowPlaying().finally(scheduleNowPlaying);
+      }
+    });
 
     function showError(message) {
       pageErrorMessage.textContent = message;
@@ -2050,7 +2080,7 @@
       if (location.hash !== `#${tabKey}`) {
         history.replaceState(null, "", `#${tabKey}`);
       }
-      if (focus) button.focus();
+      if (focus) button.focus({ preventScroll: true });
       if (apiKey && load) loadDashboard();
     }
 
@@ -2244,7 +2274,7 @@
         item.tabIndex = selected ? 0 : -1;
         document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
       }
-      if (focus) button.focus();
+      if (focus) button.focus({ preventScroll: true });
     }
     for (const button of rankingTabButtons) {
       button.addEventListener("click", () => activateRankingTab(button));

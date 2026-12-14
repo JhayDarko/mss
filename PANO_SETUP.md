@@ -30,9 +30,11 @@ No publiques el token en capturas, Git ni en mensajes.
 
 - Los envíos `single` e `import` se guardan como reproducciones.
 - Las notificaciones `playing_now` se aceptan sin guardar una reproducción.
-- La tarjeta «Ahora suena» consulta esas notificaciones cada segundo y
-  deja de mostrar la canción tras 10 minutos sin una actualización; una
-  reproducción `single` o `import` posterior también limpia el estado.
+- La tarjeta «Ahora suena» consulta esas notificaciones cada 10 segundos,
+  pausa las consultas mientras la pestaña está oculta y aumenta el intervalo
+  hasta un minuto si hay errores. Deja de mostrar la canción tras 10 minutos
+  sin una actualización; una reproducción `single` o `import` posterior
+  también limpia el estado.
 - La combinación `(played_at, track_id)` evita duplicados.
 - Los títulos y artistas pasan por `core/normalize.py` y los archivos de `core/rules/`.
 - El CSV no aporta duración real, por lo que el receptor no calcula minutos escuchados.

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
 from collections import Counter
@@ -219,6 +221,7 @@ def test_now_playing_api_returns_the_latest_fresh_pano_track(monkeypatch) -> Non
         )
 
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, max-age=5"
     assert response.json() == {
         "playing": True,
         "artist": "Artist",
@@ -702,7 +705,9 @@ def test_dashboard_phase2_navigation_and_scope(monkeypatch) -> None:
     assert 'history.replaceState(null, "", `#${tabKey}`)' in html
     assert 'document.body.dataset.scope = scope;' in html
     assert 'scope-badge' in html
-    assert 'overview-grid .metric-card:nth-child(n+6)' in html
+    assert 'class="more-metrics"' in html
+    assert "overview-grid--secondary" in html
+    assert "overview-grid .metric-card:nth-child(n+6)" not in html
     assert 'position: fixed;' in html
     assert 'env(safe-area-inset-bottom)' in html
 
@@ -762,8 +767,8 @@ def test_dashboard_assets_are_served_separately() -> None:
         styles = client.get("/styles.v1.css")
         script = client.get("/app.v1.js")
 
-    assert 'href="/styles.v1.css"' in response.text
-    assert 'src="/app.v1.js?v=2"' in response.text
+    assert 'href="/styles.v1.css?v=5.1"' in response.text
+    assert 'src="/app.v1.js?v=5.1"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -782,7 +787,35 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
     assert 'id="now-playing-track"' in html
     assert 'id="now-playing-artist"' in html
     assert 'request("now-playing"' in html
-    assert "setInterval(() => void loadNowPlaying(), 1000)" in html
+    assert "NOW_PLAYING_INTERVAL_MS = 10_000" in html
+    assert "setInterval(() => void loadNowPlaying(), 1000)" not in html
+
+
+def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
+    with TestClient(app) as client:
+        response = client.get("/")
+        styles = client.get("/styles.v1.css?v=5.1")
+        script = client.get("/app.v1.js?v=5.1")
+        chart = client.get("/vendor/chart.umd.min.js")
+
+    assert 'href="/styles.v1.css?v=5.1"' in response.text
+    assert 'src="/app.v1.js?v=5.1"' in response.text
+    assert 'src="/vendor/chart.umd.min.js"' in response.text
+    assert styles.status_code == 200
+    assert script.status_code == 200
+    assert chart.status_code == 200
+    assert len(chart.content) > 100_000
+    expected_integrity = (
+        "sha384-"
+        + base64.b64encode(hashlib.sha384(chart.content).digest()).decode("ascii")
+    )
+    assert f'integrity="{expected_integrity}"' in response.text
+    assert (
+        Path(__file__).resolve().parents[1]
+        / "public"
+        / "vendor"
+        / "CHARTJS-LICENSE.md"
+    ).is_file()
 
 
 def test_vercel_uses_rewrites_and_versioned_asset_cache_headers() -> None:

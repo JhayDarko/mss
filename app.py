@@ -12,7 +12,7 @@ from typing import Annotated, Any, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from psycopg.rows import dict_row
 
@@ -189,6 +189,11 @@ def dashboard_styles() -> FileResponse:
 @app.get("/app.v1.js", include_in_schema=False)
 def dashboard_script() -> FileResponse:
     return FileResponse(PROJECT_ROOT / "public" / "app.v1.js")
+
+
+@app.get("/vendor/chart.umd.min.js", include_in_schema=False)
+def chart_script() -> FileResponse:
+    return FileResponse(PROJECT_ROOT / "public" / "vendor" / "chart.umd.min.js")
 
 
 @app.get("/api/health")
@@ -399,7 +404,9 @@ def pano_log(limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[dict[str,
 
 
 @app.get("/api/now-playing", dependencies=[Depends(require_api_key)])
-def now_playing() -> dict[str, Any]:
+def now_playing(response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "private, max-age=5"
+
     def query(cursor: Any) -> dict[str, Any]:
         cursor.execute(
             """

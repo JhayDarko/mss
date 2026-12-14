@@ -42,6 +42,14 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
         return
     path = urlsplit(route.request.url).path.removeprefix("/api/")
     if path == "now-playing":
+        state["now_playing_calls"] = state.get("now_playing_calls", 0) + 1
+        if state.get("now_playing_error"):
+            route.fulfill(
+                status=503,
+                content_type="application/json",
+                json={"detail": "Servicio simulado no disponible."},
+            )
+            return
         route.fulfill(
             status=200,
             content_type="application/json",
@@ -173,6 +181,7 @@ def main() -> None:
                     "hold": False,
                     "held_routes": [],
                     "total_plays": 1234,
+                    "now_playing_calls": 0,
                 }
                 page.route(
                     "**/api/**",
@@ -204,6 +213,25 @@ def main() -> None:
                     page.wait_for_function(
                         "document.querySelector('#hero-plays').textContent === '1.234'"
                     )
+                    page.wait_for_function("Boolean(window.Chart)")
+                    if page.evaluate("window.scrollY") != 0:
+                        raise AssertionError(
+                            f"The dashboard scrolled while loading at {label}."
+                        )
+                    if page.locator(
+                        ".overview-grid:not(.overview-grid--secondary) > .metric-card"
+                    ).count() != 5:
+                        raise AssertionError("The dashboard should show five primary metrics.")
+                    more_metrics = page.locator(".more-metrics")
+                    more_metrics.locator("summary").click()
+                    if more_metrics.locator(".metric-card").count() != 7:
+                        raise AssertionError("The expandable section should contain seven metrics.")
+                    if not all(
+                        more_metrics.locator(".metric-card").nth(index).is_visible()
+                        for index in range(7)
+                    ):
+                        raise AssertionError("A secondary metric is hidden when expanded.")
+                    more_metrics.locator("summary").click()
                     if label == "desktop":
                         page.wait_for_function(
                             "document.querySelector('#load-status').textContent === 'Actualizado'"
@@ -291,6 +319,100 @@ def main() -> None:
                     raise AssertionError(
                         "Uncaught browser errors: " + "; ".join(page_errors)
                     )
+
+                poll_page = browser.new_page()
+                poll_page.add_init_script(
+                    "localStorage.setItem('mss-api-key', 'visual-smoke-key');"
+                )
+                poll_state: dict[str, Any] = {
+                    "hold": False,
+                    "held_routes": [],
+                    "total_plays": 1234,
+                    "now_playing_calls": 0,
+                }
+                poll_page.route(
+                    "**/api/**",
+                    lambda route: _mock_api_response(route, poll_state),
+                )
+                poll_page.route("https://**/*", lambda route: route.abort())
+                poll_page.clock.install()
+                poll_page.goto(url, wait_until="domcontentloaded")
+                poll_page.wait_for_function(
+                    "document.querySelector('#now-playing-track')"
+                    ".textContent === 'Test Song'"
+                )
+                if poll_state["now_playing_calls"] != 1:
+                    raise AssertionError("Now playing should load once when the dashboard opens.")
+                poll_page.wait_for_timeout(50)
+                poll_page.clock.fast_forward(9_000)
+                if poll_state["now_playing_calls"] != 1:
+                    raise AssertionError(
+                        "Now playing refreshed before ten seconds elapsed: "
+                        f"{poll_state['now_playing_calls']} requests."
+                    )
+                with poll_page.expect_request("**/api/now-playing*"):
+                    poll_page.clock.fast_forward(1_000)
+                poll_page.wait_for_timeout(20)
+                if poll_state["now_playing_calls"] != 2:
+                    raise AssertionError(
+                        "Now playing did not refresh after ten seconds: "
+                        f"{poll_state['now_playing_calls']} requests."
+                    )
+                poll_page.evaluate(
+                    """() => {
+                      Object.defineProperty(document, "hidden", {
+                        configurable: true,
+                        get: () => true
+                      });
+                      document.dispatchEvent(new Event("visibilitychange"));
+                    }"""
+                )
+                poll_page.clock.fast_forward(60_000)
+                if poll_state["now_playing_calls"] != 2:
+                    raise AssertionError("Now playing polled while the tab was hidden.")
+                with poll_page.expect_request("**/api/now-playing*"):
+                    poll_page.evaluate(
+                        """() => {
+                          Object.defineProperty(document, "hidden", {
+                            configurable: true,
+                            get: () => false
+                          });
+                          document.dispatchEvent(new Event("visibilitychange"));
+                        }"""
+                    )
+                poll_page.wait_for_timeout(20)
+                if poll_state["now_playing_calls"] != 3:
+                    raise AssertionError(
+                        "Now playing did not refresh when the tab became visible: "
+                        f"{poll_state['now_playing_calls']} requests."
+                    )
+                poll_state["now_playing_error"] = True
+                with poll_page.expect_request("**/api/now-playing*"):
+                    poll_page.evaluate(
+                        'document.dispatchEvent(new Event("visibilitychange"))'
+                    )
+                poll_page.wait_for_function(
+                    "document.querySelector('#now-playing-status')"
+                    ".textContent === 'No se pudo actualizar'"
+                )
+                for failure_number, delay in enumerate(
+                    (20_000, 40_000, 60_000, 60_000),
+                    start=1,
+                ):
+                    expected_calls = 3 + failure_number
+                    poll_page.clock.fast_forward(delay - 1_000)
+                    if poll_state["now_playing_calls"] != expected_calls:
+                        raise AssertionError(
+                            "Now playing retried before its backoff elapsed: "
+                            f"{poll_state['now_playing_calls']} requests."
+                        )
+                    with poll_page.expect_request("**/api/now-playing*"):
+                        poll_page.clock.fast_forward(1_000)
+                    poll_page.wait_for_timeout(20)
+                    if poll_state["now_playing_calls"] != expected_calls + 1:
+                        raise AssertionError(
+                            "Now playing did not follow its capped exponential backoff."
+                        )
                 page.locator("#logout-button").click()
                 if page.evaluate(
                     "localStorage.getItem('mss-dashboard-snapshot-v1') !== null"
