@@ -30,7 +30,7 @@ No publiques el token en capturas, Git ni en mensajes.
 
 - Los envíos `single` e `import` se guardan como reproducciones.
 - Las notificaciones `playing_now` se aceptan sin guardar una reproducción.
-- La tarjeta «Ahora suena» consulta esas notificaciones cada 15 segundos y
+- La tarjeta «Ahora suena» consulta esas notificaciones cada segundo y
   deja de mostrar la canción tras 10 minutos sin una actualización; una
   reproducción `single` o `import` posterior también limpia el estado.
 - La combinación `(played_at, track_id)` evita duplicados.

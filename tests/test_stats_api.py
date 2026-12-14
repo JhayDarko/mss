@@ -708,7 +708,7 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
     assert 'id="now-playing-track"' in html
     assert 'id="now-playing-artist"' in html
     assert 'request("now-playing"' in html
-    assert "setInterval" in html
+    assert "setInterval(() => void loadNowPlaying(), 1000)" in html
 
 
 def test_vercel_uses_rewrites_and_versioned_asset_cache_headers() -> None:

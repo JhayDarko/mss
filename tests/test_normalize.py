@@ -506,6 +506,24 @@ def test_track_override_does_not_change_other_titles_from_the_same_channel() -> 
     assert result.artists == [("N W C", "primary", 0)]
 
 
+def test_otro_hotel_mvrk_solo_credit_matches_mvrk_and_quevedo() -> None:
+    from core.normalize import song_fingerprint
+
+    solo_credit = normalize_track("MVRK", None, "Otro hotel", RULES)
+    collaboration_credit = normalize_track(
+        "mvrk y Quevedo",
+        None,
+        "Otro hotel",
+        RULES,
+    )
+
+    assert solo_credit.artists == [
+        ("MVRK", "primary", 0),
+        ("Quevedo", "primary", 1),
+    ]
+    assert song_fingerprint(solo_credit) == song_fingerprint(collaboration_credit)
+
+
 def test_yung_beef_title_override_merges_and_removes_polima_credit() -> None:
     from core.normalize import song_fingerprint
 

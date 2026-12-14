@@ -37,6 +37,7 @@
     let gateReturnFocus = null;
     let nowPlayingInterval = null;
     let nowPlayingRevision = 0;
+    let nowPlayingRequestPending = false;
 
     function themeName() {
       return document.documentElement.dataset.theme || "dark";
@@ -195,7 +196,8 @@
     }
 
     async function loadNowPlaying() {
-      if (!apiKey) return;
+      if (!apiKey || nowPlayingRequestPending) return;
+      nowPlayingRequestPending = true;
       const revision = ++nowPlayingRevision;
       try {
         const data = await request("now-playing", new URLSearchParams(), { refresh: true });
@@ -208,13 +210,15 @@
         nowPlayingArtist.textContent = "Se volverá a intentar automáticamente";
         nowPlayingAlbum.hidden = true;
         nowPlayingStatus.textContent = "No se pudo actualizar";
+      } finally {
+        nowPlayingRequestPending = false;
       }
     }
 
     function startNowPlayingPolling() {
       if (nowPlayingInterval !== null) window.clearInterval(nowPlayingInterval);
       void loadNowPlaying();
-      nowPlayingInterval = window.setInterval(() => void loadNowPlaying(), 15000);
+      nowPlayingInterval = window.setInterval(() => void loadNowPlaying(), 1000);
     }
 
     function stopNowPlayingPolling() {
