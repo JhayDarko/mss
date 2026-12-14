@@ -191,7 +191,7 @@ def main() -> None:
                 )
                 for label, width, height in (
                     ("desktop", 1440, 900),
-                    ("mobile", 390, 844),
+                    ("mobile", 393, 873),
                 ):
                     if label == "mobile":
                         mock_state["total_plays"] = 1234
@@ -245,11 +245,23 @@ def main() -> None:
                         layout = page.evaluate(
                             """() => {
                               const nav = document.querySelector(".section-nav").getBoundingClientRect();
+                              const chips = document.querySelector(".period-chips");
+                              const chipsRect = chips.getBoundingClientRect();
+                              const quickPeriodsVisible = [...chips.children].every((chip) => {
+                                const rect = chip.getBoundingClientRect();
+                                return rect.left >= chipsRect.left && rect.right <= chipsRect.right;
+                              });
+                              const tabButtonMinHeight = Math.min(
+                                ...[...document.querySelectorAll(".tab-button")]
+                                  .map((button) => button.getBoundingClientRect().height)
+                              );
                               return {
                               width: document.documentElement.clientWidth,
                               scrollWidth: document.documentElement.scrollWidth,
                               navTop: nav.top,
-                              navBottom: nav.bottom
+                              navBottom: nav.bottom,
+                              quickPeriodsVisible,
+                              tabButtonMinHeight
                               };
                             }"""
                         )
@@ -263,6 +275,13 @@ def main() -> None:
                         ):
                             raise AssertionError(
                                 f"Mobile navigation is not anchored to the bottom: {layout}"
+                            )
+                        if label == "mobile" and (
+                            not layout["quickPeriodsVisible"]
+                            or layout["tabButtonMinHeight"] < 44
+                        ):
+                            raise AssertionError(
+                                f"Mobile controls are clipped or too small to tap: {layout}"
                             )
                         page.screenshot(
                             path=str(output_dir / f"{label}-{tab_id.removeprefix('tab-')}.png"),
