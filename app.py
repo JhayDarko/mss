@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -18,7 +19,12 @@ from psycopg.rows import dict_row
 
 from core.config import load_env_file
 from core.ingest import ingest_live_listens, parse_listen_payload
-from core.normalize import load_rules, normalize_track, song_fingerprint
+from core.normalize import normalize_track, song_fingerprint
+from core.rebuild import apply_database_rebuild, prepare_database_rebuild
+from core.rule_documents import (
+    load_active_rules,
+    rules_from_document,
+)
 from core.stats_sql import (
     ArtistRole,
     DateRange,
@@ -58,7 +64,6 @@ from core.stats_sql import (
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 NOW_PLAYING_TTL = timedelta(minutes=10)
-NOW_PLAYING_RULES = load_rules()
 load_env_file(PROJECT_ROOT / ".env")
 
 app = FastAPI(title="Last.fm Stats Lite", docs_url=None, redoc_url=None)
@@ -335,7 +340,11 @@ def pano_submit_listens(
         return {"status": "ok"}
 
     def ingest(cursor: Any) -> dict[str, Any]:
-        summary = ingest_live_listens(cursor, listens)
+        summary = ingest_live_listens(
+            cursor,
+            listens,
+            rules=load_active_rules(cursor),
+        )
         log_request(
             cursor,
             auth_valid=True,
@@ -447,12 +456,13 @@ def now_playing(response: Response) -> dict[str, Any]:
                 )
             ):
                 return {"playing": False}
+            active_rules = load_active_rules(cursor)
             playing_fingerprint = song_fingerprint(
                 normalize_track(
                     playing_event["artist_name"],
                     playing_event["release_name"],
                     playing_event["track_name"],
-                    NOW_PLAYING_RULES,
+                    active_rules,
                 )
             )
             completed_fingerprint = song_fingerprint(
@@ -460,7 +470,7 @@ def now_playing(response: Response) -> dict[str, Any]:
                     completed_event["artist_name"],
                     completed_event["release_name"],
                     completed_event["track_name"],
-                    NOW_PLAYING_RULES,
+                    active_rules,
                 )
             )
             if playing_fingerprint != completed_fingerprint:
@@ -673,7 +683,427 @@ def enrichment(
 
 @app.get("/api/data-quality", dependencies=[Depends(require_api_key)])
 def data_quality() -> dict[str, Any]:
-    return _query_database(lambda cursor: get_data_quality(cursor, load_rules()))
+    return _query_database(
+        lambda cursor: get_data_quality(cursor, load_active_rules(cursor))
+    )
+
+
+def _settings_preview_token(version: int, document: dict[str, Any]) -> str:
+    payload = json.dumps(
+        {"version": version, "rules": document},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _settings_rule_counts(document: dict[str, Any]) -> dict[str, int]:
+    return {
+        "known_artists": len(document["known_artists"]),
+        "artist_overrides": len(document["artist_overrides"]),
+        "track_overrides": len(document["track_overrides"]),
+        "artist_aliases": len(document["artist_aliases"]),
+        "title_noise": len(document["title_noise"]),
+    }
+
+
+@app.get("/api/settings", dependencies=[Depends(require_api_key)])
+def settings() -> dict[str, Any]:
+    def query(cursor: Any) -> dict[str, Any]:
+        cursor.execute(
+            """
+            select active_rules, draft_rules, active_version, draft_version,
+                   updated_at, applied_at
+            from public.normalization_rule_config
+            where singleton_id = 1
+            """
+        )
+        config = cursor.fetchone()
+        if config is None:
+            raise HTTPException(
+                status_code=503,
+                detail="La configuración de Ajustes no está inicializada.",
+            )
+        cursor.execute(
+            """
+            select count(*) as count
+            from public.tracks as tracks
+            left join public.track_review_decisions as decisions
+              on decisions.track_id = tracks.id
+            where tracks.review_reason is not null
+              and decisions.track_id is null
+            """
+        )
+        pending_count = cursor.fetchone()["count"]
+        return {
+            "active_rules": config["active_rules"],
+            "draft_rules": config["draft_rules"],
+            "active_version": config["active_version"],
+            "draft_version": config["draft_version"],
+            "updated_at": config["updated_at"],
+            "applied_at": config["applied_at"],
+            "pending_reviews": pending_count,
+            "active_rule_counts": _settings_rule_counts(config["active_rules"]),
+            "draft_rule_counts": _settings_rule_counts(config["draft_rules"]),
+        }
+
+    return _query_database(query)
+
+
+@app.get("/api/settings/reviews", dependencies=[Depends(require_api_key)])
+def settings_reviews(
+    status: Annotated[str, Query(pattern="^(pending|accepted|all)$")] = "pending",
+    search: Annotated[str, Query(max_length=120)] = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+) -> dict[str, Any]:
+    search_pattern = f"%{search.strip()}%"
+
+    def query(cursor: Any) -> dict[str, Any]:
+        cursor.execute(
+            """
+            select tracks.id as track_id,
+                   tracks.raw_artist,
+                   tracks.raw_album,
+                   tracks.raw_title,
+                   tracks.title,
+                   tracks.album,
+                   tracks.review_reason,
+                   coalesce(plays.play_count, 0) as play_count,
+                   decisions.status as review_status,
+                   decisions.note as review_note,
+                   coalesce(credits.artists, '[]'::jsonb) as artists,
+                   count(*) over() as total_count
+            from public.tracks as tracks
+            left join (
+                select track_id, count(*) as play_count
+                from public.plays
+                group by track_id
+            ) as plays on plays.track_id = tracks.id
+            left join public.track_review_decisions as decisions
+              on decisions.track_id = tracks.id
+            left join (
+                select links.track_id,
+                       jsonb_agg(
+                           jsonb_build_object(
+                               'name', artists.name,
+                               'role', links.role,
+                               'position', links.position
+                           )
+                           order by links.position
+                       ) as artists,
+                       string_agg(artists.name, ' ') as searchable_names
+                from public.track_artists as links
+                join public.artists as artists on artists.id = links.artist_id
+                group by links.track_id
+            ) as credits on credits.track_id = tracks.id
+            where tracks.review_reason is not null
+              and (
+                  %s = 'all'
+                  or (%s = 'pending' and decisions.track_id is null)
+                  or (%s = 'accepted' and decisions.status = 'accepted')
+              )
+              and (
+                  %s = ''
+                  or tracks.raw_artist ilike %s
+                  or tracks.raw_title ilike %s
+                  or tracks.title ilike %s
+                  or coalesce(credits.searchable_names, '') ilike %s
+              )
+            order by case when decisions.status = 'accepted' then 1 else 0 end,
+                     plays.play_count desc nulls last,
+                     tracks.raw_title,
+                     tracks.id
+            limit %s offset %s
+            """,
+            (
+                status,
+                status,
+                status,
+                search.strip(),
+                search_pattern,
+                search_pattern,
+                search_pattern,
+                search_pattern,
+                limit,
+                offset,
+            ),
+        )
+        rows = list(cursor.fetchall())
+        total = rows[0]["total_count"] if rows else 0
+        for row in rows:
+            row.pop("total_count", None)
+        return {
+            "items": rows,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+
+    return _query_database(query)
+
+
+@app.get("/api/settings/tracks", dependencies=[Depends(require_api_key)])
+def settings_tracks(
+    search: Annotated[str, Query(max_length=120)] = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+) -> dict[str, Any]:
+    term = search.strip()
+    if len(term) < 2:
+        return {"items": [], "total": 0, "limit": limit, "offset": offset}
+    pattern = f"%{term}%"
+
+    def query(cursor: Any) -> dict[str, Any]:
+        cursor.execute(
+            """
+            select tracks.id as track_id,
+                   tracks.raw_artist,
+                   tracks.raw_album,
+                   tracks.raw_title,
+                   tracks.title,
+                   tracks.album,
+                   tracks.review_reason,
+                   coalesce(plays.play_count, 0) as play_count,
+                   coalesce(credits.artists, '[]'::jsonb) as artists,
+                   count(*) over() as total_count
+            from public.tracks as tracks
+            left join (
+                select track_id, count(*) as play_count
+                from public.plays
+                group by track_id
+            ) as plays on plays.track_id = tracks.id
+            left join (
+                select links.track_id,
+                       jsonb_agg(
+                           jsonb_build_object(
+                               'name', artists.name,
+                               'role', links.role,
+                               'position', links.position
+                           )
+                           order by links.position
+                       ) as artists,
+                       string_agg(artists.name, ' ') as searchable_names
+                from public.track_artists as links
+                join public.artists as artists on artists.id = links.artist_id
+                group by links.track_id
+            ) as credits on credits.track_id = tracks.id
+            where tracks.raw_artist ilike %s
+               or tracks.raw_title ilike %s
+               or tracks.title ilike %s
+               or coalesce(credits.searchable_names, '') ilike %s
+            order by plays.play_count desc nulls last, tracks.raw_title, tracks.id
+            limit %s offset %s
+            """,
+            (pattern, pattern, pattern, pattern, limit, offset),
+        )
+        rows = list(cursor.fetchall())
+        total = rows[0]["total_count"] if rows else 0
+        for row in rows:
+            row.pop("total_count", None)
+        return {
+            "items": rows,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+
+    return _query_database(query)
+
+
+@app.put("/api/settings/rules/draft", dependencies=[Depends(require_api_key)])
+def save_settings_draft(payload: dict[str, Any]) -> dict[str, int]:
+    version = payload.get("draft_version")
+    document = payload.get("rules")
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise HTTPException(status_code=422, detail="La versión de reglas no es válida.")
+    try:
+        rules_from_document(document)
+    except (TypeError, ValueError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    serialized_document = json.dumps(document, ensure_ascii=False)
+
+    def update(cursor: Any) -> dict[str, int]:
+        cursor.execute(
+            """
+            select draft_version
+            from public.normalization_rule_config
+            where singleton_id = 1
+            for update
+            """
+        )
+        config = cursor.fetchone()
+        if config is None:
+            raise HTTPException(
+                status_code=503,
+                detail="La configuración de Ajustes no está inicializada.",
+            )
+        if config["draft_version"] != version:
+            raise HTTPException(
+                status_code=409,
+                detail="Las reglas cambiaron en otra sesión. Recarga Ajustes.",
+            )
+        next_version = version + 1
+        cursor.execute(
+            """
+            update public.normalization_rule_config
+            set draft_rules = %s::jsonb,
+                draft_version = %s,
+                updated_at = now()
+            where singleton_id = 1
+            """,
+            (serialized_document, next_version),
+        )
+        return {"draft_version": next_version}
+
+    return _write_database(update)
+
+
+@app.post("/api/settings/preview", dependencies=[Depends(require_api_key)])
+def preview_settings() -> dict[str, Any]:
+    def preview(cursor: Any) -> dict[str, Any]:
+        cursor.execute(
+            """
+            select draft_rules, draft_version
+            from public.normalization_rule_config
+            where singleton_id = 1
+            """
+        )
+        config = cursor.fetchone()
+        if config is None:
+            raise HTTPException(
+                status_code=503,
+                detail="La configuración de Ajustes no está inicializada.",
+            )
+        document = config["draft_rules"]
+        try:
+            rules = rules_from_document(document)
+        except (TypeError, ValueError) as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        prepared = prepare_database_rebuild(cursor, rules)
+        return {
+            "draft_version": config["draft_version"],
+            "preview_token": _settings_preview_token(
+                config["draft_version"], document
+            ),
+            "total_tracks": prepared.total_tracks,
+            "changed_tracks": len(prepared.changed_track_ids),
+            "pending_reviews": prepared.pending_reviews,
+            "unique_artists": prepared.unique_artists,
+            "examples": prepared.changed_examples,
+        }
+
+    return _query_database(preview)
+
+
+@app.post("/api/settings/apply", dependencies=[Depends(require_api_key)])
+def apply_settings(payload: dict[str, Any]) -> dict[str, int]:
+    version = payload.get("draft_version")
+    preview_token = payload.get("preview_token")
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise HTTPException(status_code=422, detail="La versión de reglas no es válida.")
+    if not isinstance(preview_token, str) or not preview_token:
+        raise HTTPException(status_code=422, detail="Debes previsualizar las reglas.")
+
+    def apply(cursor: Any) -> dict[str, int]:
+        cursor.execute(
+            """
+            select draft_rules, draft_version, active_version
+            from public.normalization_rule_config
+            where singleton_id = 1
+            for update
+            """
+        )
+        config = cursor.fetchone()
+        if config is None:
+            raise HTTPException(
+                status_code=503,
+                detail="La configuración de Ajustes no está inicializada.",
+            )
+        if config["draft_version"] != version:
+            raise HTTPException(
+                status_code=409,
+                detail="Las reglas cambiaron después de la vista previa. Vuelve a previsualizar.",
+            )
+        expected_token = _settings_preview_token(version, config["draft_rules"])
+        if not secrets.compare_digest(preview_token, expected_token):
+            raise HTTPException(
+                status_code=409,
+                detail="La vista previa no corresponde a estas reglas.",
+            )
+        try:
+            rules = rules_from_document(config["draft_rules"])
+        except (TypeError, ValueError) as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        prepared = prepare_database_rebuild(cursor, rules)
+        apply_database_rebuild(cursor, prepared)
+        if prepared.changed_track_ids:
+            cursor.execute(
+                """
+                delete from public.track_review_decisions
+                where track_id = any(%s)
+                """,
+                (prepared.changed_track_ids,),
+            )
+        active_version = int(config["active_version"]) + 1
+        cursor.execute(
+            """
+            update public.normalization_rule_config
+            set active_rules = draft_rules,
+                active_version = %s,
+                applied_at = now()
+            where singleton_id = 1
+            """,
+            (active_version,),
+        )
+        return {
+            "active_version": active_version,
+            "changed_tracks": len(prepared.changed_track_ids),
+            "pending_reviews": prepared.pending_reviews,
+            "unique_artists": prepared.unique_artists,
+        }
+
+    return _write_database(apply)
+
+
+@app.post(
+    "/api/settings/reviews/{track_id}/accept",
+    dependencies=[Depends(require_api_key)],
+)
+def accept_settings_review(
+    track_id: int,
+    payload: dict[str, Any],
+) -> dict[str, str]:
+    note = payload.get("note", "")
+    if not isinstance(note, str) or len(note) > 1000:
+        raise HTTPException(
+            status_code=422,
+            detail="La nota debe ser texto de hasta 1000 caracteres.",
+        )
+
+    def accept(cursor: Any) -> dict[str, str]:
+        cursor.execute(
+            """
+            insert into public.track_review_decisions (track_id, status, note)
+            select id, 'accepted', %s
+            from public.tracks
+            where id = %s and review_reason is not null
+            on conflict (track_id) do update
+            set status = excluded.status,
+                note = excluded.note,
+                updated_at = now()
+            """,
+            (note.strip(), track_id),
+        )
+        if cursor.rowcount == 0:
+            raise HTTPException(
+                status_code=404,
+                detail="La pista pendiente no existe o ya fue corregida.",
+            )
+        return {"status": "accepted"}
+
+    return _write_database(accept)
 
 
 @app.get("/api/new-artists", dependencies=[Depends(require_api_key)])

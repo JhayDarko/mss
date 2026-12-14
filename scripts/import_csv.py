@@ -23,10 +23,10 @@ from core.normalize import (
     NormalizedTrack,
     Rules,
     infer_artist_variants,
-    load_rules,
-    name_key,
     normalize_track,
 )
+from core.rebuild import apply_database_rebuild, prepare_database_rebuild
+from core.rule_documents import load_active_rules
 from scripts.preview import CSV_COLUMNS, TrackKey, generate_preview
 
 
@@ -149,104 +149,10 @@ def _copy_import_rows(cursor: psycopg.Cursor, csv_path: Path) -> None:
             )
 
 
-def _rebuild_normalized_data(
-    cursor: psycopg.Cursor,
-    track_rows: list[tuple[int, str, str | None, str]],
-    rules: Rules,
-) -> int:
-    normalized_rows: list[tuple[int, str, str | None, str | None]] = []
-    artist_rows: list[tuple[int, str, str, str, int]] = []
-    unique_artist_keys: set[str] = set()
-    for track_id, raw_artist, raw_album, raw_title in track_rows:
-        normalized = normalize_track(raw_artist, raw_album, raw_title, rules)
-        normalized_rows.append(
-            (track_id, normalized.title, normalized.album, normalized.review_reason)
-        )
-        for artist, role, position in normalized.artists:
-            artist_key = name_key(artist)
-            unique_artist_keys.add(artist_key)
-            artist_rows.append((track_id, artist, artist_key, role, position))
-
-    cursor.execute(
-        """
-        create temporary table normalized_tracks (
-            track_id bigint primary key,
-            title text not null,
-            album text,
-            review_reason text
-        ) on commit drop
-        """
-    )
-    with cursor.copy(
-        """
-        copy normalized_tracks (track_id, title, album, review_reason)
-        from stdin
-        """
-    ) as copy:
-        for row in normalized_rows:
-            copy.write_row(row)
-
-    cursor.execute(
-        """
-        create temporary table normalized_track_artists (
-            track_id bigint not null,
-            name text not null,
-            name_key text not null,
-            role text not null,
-            position smallint not null
-        ) on commit drop
-        """
-    )
-    with cursor.copy(
-        """
-        copy normalized_track_artists (track_id, name, name_key, role, position)
-        from stdin
-        """
-    ) as copy:
-        for row in artist_rows:
-            copy.write_row(row)
-
-    cursor.execute(
-        """
-        update public.tracks as track
-        set title = normalized.title,
-            album = normalized.album,
-            review_reason = normalized.review_reason
-        from normalized_tracks as normalized
-        where track.id = normalized.track_id
-        """
-    )
-    cursor.execute("delete from public.track_artists")
-    cursor.execute("delete from public.artists")
-    cursor.execute(
-        """
-        insert into public.artists (name, name_key)
-        select distinct name, name_key
-        from normalized_track_artists
-        on conflict (name_key) do update set name = excluded.name
-        """
-    )
-    cursor.execute(
-        """
-        insert into public.track_artists (track_id, artist_id, role, position)
-        select distinct links.track_id, artists.id, links.role, links.position
-        from normalized_track_artists as links
-        join public.artists as artists on artists.name_key = links.name_key
-        """
-    )
-    return len(unique_artist_keys)
-
-
 def import_csv(csv_path: Path | str, database_url: str) -> ImportSummary:
     """Import raw plays, then atomically refresh all normalized derived data."""
     csv_path = Path(csv_path)
     import_data = read_import_csv(csv_path)
-    rules = load_rules()
-    generate_preview(
-        csv_path,
-        PROJECT_ROOT / "out",
-        PROJECT_ROOT / "reports",
-    )
 
     with (
         psycopg.connect(
@@ -254,6 +160,13 @@ def import_csv(csv_path: Path | str, database_url: str) -> ImportSummary:
         ) as connection,
         connection.cursor() as cursor,
     ):
+        rules = load_active_rules(cursor)
+        generate_preview(
+            csv_path,
+            PROJECT_ROOT / "out",
+            PROJECT_ROOT / "reports",
+            rules=rules,
+        )
         cursor.execute(
             """
             create temporary table import_rows (
@@ -290,41 +203,15 @@ def import_csv(csv_path: Path | str, database_url: str) -> ImportSummary:
             """
         )
         new_plays = cursor.rowcount
-        cursor.execute(
-            """
-            select tracks.id, tracks.raw_artist, tracks.raw_album,
-                   tracks.raw_title, count(plays.id)
-            from public.tracks as tracks
-            left join public.plays as plays on plays.track_id = tracks.id
-            group by tracks.id
-            """
-        )
-        track_rows = cursor.fetchall()
-        all_track_counts = Counter(
-            {
-                (raw_artist, raw_album, raw_title): play_count
-                for _, raw_artist, raw_album, raw_title, play_count in track_rows
-            }
-        )
-        rules = replace(
-            rules,
-            artist_variants=infer_artist_variants(all_track_counts, rules),
-        )
-        unique_artists = _rebuild_normalized_data(
-            cursor,
-            [
-                (track_id, raw_artist, raw_album, raw_title)
-                for track_id, raw_artist, raw_album, raw_title, _ in track_rows
-            ],
-            rules,
-        )
+        prepared = prepare_database_rebuild(cursor, rules)
+        apply_database_rebuild(cursor, prepared)
 
     return ImportSummary(
         rows_read=import_data.rows_read,
         new_plays=new_plays,
         duplicate_plays=import_data.rows_read - new_plays,
         unique_tracks=len(import_data.track_counts),
-        unique_artists=unique_artists,
+        unique_artists=prepared.unique_artists,
     )
 
 

@@ -213,7 +213,6 @@ def test_now_playing_api_returns_the_latest_fresh_pano_track(monkeypatch) -> Non
         }]
     )
     monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
-
     with TestClient(app) as client:
         response = client.get(
             "/api/now-playing",
@@ -296,6 +295,7 @@ def test_now_playing_remains_active_when_pano_scrobbles_the_same_track(
         ]
     )
     monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
+    monkeypatch.setattr("app.load_active_rules", lambda active_cursor: load_rules())
 
     with TestClient(app) as client:
         response = client.get(
@@ -334,6 +334,7 @@ def test_now_playing_clears_when_a_different_track_is_scrobbled(monkeypatch) -> 
         ]
     )
     monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
+    monkeypatch.setattr("app.load_active_rules", lambda active_cursor: load_rules())
 
     with TestClient(app) as client:
         response = client.get(
@@ -747,7 +748,7 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
         script = client.get("/app.v1.js")
 
     html = response.text + styles.text + script.text
-    assert html.count('class="tab-icon"') == 5
+    assert html.count('class="tab-icon"') == 6
     assert ".table-wrap tbody tr { display: grid;" in html
     assert "height: 100dvh" in html
     assert "grid-template-rows: repeat(7, 14px)" in html
@@ -767,8 +768,8 @@ def test_dashboard_assets_are_served_separately() -> None:
         styles = client.get("/styles.v1.css")
         script = client.get("/app.v1.js")
 
-    assert 'href="/styles.v1.css?v=5.3"' in response.text
-    assert 'src="/app.v1.js?v=5.3"' in response.text
+    assert 'href="/styles.v1.css?v=5.4"' in response.text
+    assert 'src="/app.v1.js?v=5.4"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -794,12 +795,12 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/styles.v1.css?v=5.3")
-        script = client.get("/app.v1.js?v=5.3")
+        styles = client.get("/styles.v1.css?v=5.4")
+        script = client.get("/app.v1.js?v=5.4")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/styles.v1.css?v=5.3"' in response.text
-    assert 'src="/app.v1.js?v=5.3"' in response.text
+    assert 'href="/styles.v1.css?v=5.4"' in response.text
+    assert 'src="/app.v1.js?v=5.4"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200

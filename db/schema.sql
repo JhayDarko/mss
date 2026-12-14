@@ -97,3 +97,24 @@ create table track_tags (
 );
 create index track_tags_tag_idx on track_tags(tag);
 alter table track_tags enable row level security;
+
+create table normalization_rule_config (
+    singleton_id smallint primary key default 1 check (singleton_id = 1),
+    active_rules jsonb not null,
+    draft_rules jsonb not null,
+    active_version bigint not null default 1,
+    draft_version bigint not null default 1,
+    updated_at timestamptz not null default now(),
+    applied_at timestamptz not null default now()
+);
+alter table normalization_rule_config enable row level security;
+
+create table track_review_decisions (
+    track_id bigint primary key references tracks(id) on delete cascade,
+    status text not null check (status in ('accepted')),
+    note text not null default '',
+    updated_at timestamptz not null default now()
+);
+create index track_review_decisions_status_idx
+    on track_review_decisions(status, updated_at desc);
+alter table track_review_decisions enable row level security;

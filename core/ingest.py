@@ -98,8 +98,10 @@ def _rules_with_database_variants(
 def ingest_live_listens(
     cursor: psycopg.Cursor,
     listens: list[LiveListen],
+    *,
+    rules: Rules | None = None,
 ) -> IngestSummary:
-    rules = _rules_with_database_variants(cursor, load_rules())
+    active_rules = _rules_with_database_variants(cursor, rules or load_rules())
     accepted = 0
     duplicate_plays = 0
 
@@ -108,7 +110,7 @@ def ingest_live_listens(
             listen.raw_artist,
             listen.raw_album,
             listen.raw_title,
-            rules,
+            active_rules,
         )
         cursor.execute(
             """

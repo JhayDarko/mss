@@ -765,13 +765,15 @@ def generate_preview(
     csv_path: Path,
     output_dir: Path,
     reports_dir: Path,
+    *,
+    rules: Rules | None = None,
 ) -> PreviewSummary:
     """Generate normalized output and reports without connecting to a database."""
     csv_path = Path(csv_path)
     output_dir = Path(output_dir)
     reports_dir = Path(reports_dir)
     headers = _read_header(csv_path)
-    rules = load_rules()
+    rules = rules or load_rules()
     rows_read, track_counts, recording_counts = _read_track_counts(csv_path)
 
     rules = replace(

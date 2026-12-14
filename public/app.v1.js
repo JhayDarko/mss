@@ -42,6 +42,17 @@
     let nowPlayingFailures = 0;
     let nowPlayingRevision = 0;
     let nowPlayingRequestPending = false;
+    let settingsData = null;
+    let settingsDraft = null;
+    let settingsPreview = null;
+    let settingsDirty = false;
+    let settingsReviewOffset = 0;
+    let settingsReviewTotal = 0;
+    let settingsReviewItems = [];
+    let settingsTrackSearchResults = [];
+    let settingsTrackSearchTimer = null;
+    let settingsReviewSearchTimer = null;
+    let settingsEditingReviewId = null;
 
     function themeName() {
       return document.documentElement.dataset.theme || "dark";
@@ -1937,6 +1948,250 @@
       return {};
     }
 
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      })[character]);
+    }
+
+    function cloneSettings(value) {
+      return JSON.parse(JSON.stringify(value));
+    }
+
+    function setSettingsStatus(message, state = "ready") {
+      const target = document.getElementById("settings-state");
+      target.textContent = message;
+      target.dataset.state = state;
+    }
+
+    function clearSettingsPreview() {
+      settingsPreview = null;
+      document.getElementById("settings-preview-result").hidden = true;
+      document.getElementById("settings-apply").disabled = true;
+    }
+
+    function markSettingsDirty() {
+      settingsDirty = true;
+      clearSettingsPreview();
+      setSettingsStatus("Hay cambios sin guardar en este navegador.", "draft");
+    }
+
+    async function settingsFetch(path = "", { method = "GET", body, query = "" } = {}) {
+      const suffix = query ? `?${query}` : "";
+      const headers = { "X-API-Key": apiKey };
+      const options = { method, headers };
+      if (body !== undefined) {
+        headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(body);
+      }
+      const response = await fetch(`/api/settings${path}${suffix}`, options);
+      if (response.status === 401) {
+        invalidateKey();
+        throw new Error("La clave no es válida.");
+      }
+      let payload = {};
+      try {
+        payload = await response.json();
+      } catch {
+        payload = {};
+      }
+      if (!response.ok) {
+        throw new Error(payload.detail || "No se pudieron guardar los ajustes.");
+      }
+      return payload;
+    }
+
+    function renderSettingsSummary() {
+      const pending = settingsData.pending_reviews;
+      const counts = settingsDraft ? {
+        track_overrides: settingsDraft.track_overrides.length,
+        artist_aliases: settingsDraft.artist_aliases.length
+      } : settingsData.draft_rule_counts;
+      const cards = [
+        ["Pendientes", pending],
+        ["Correcciones puntuales", counts.track_overrides],
+        ["Alias", counts.artist_aliases],
+        ["Reglas activas", settingsData.active_version]
+      ];
+      document.getElementById("settings-summary").innerHTML = cards.map(([label, value]) => `
+        <article class="settings-stat">
+          <span>${escapeHtml(label)}</span>
+          <strong>${numberFormat.format(value)}</strong>
+        </article>
+      `).join("");
+    }
+
+    function renderSettingsRuleLists() {
+      document.getElementById("settings-known-artists").innerHTML =
+        settingsDraft.known_artists.map((artist, index) => `
+          <div class="settings-rule-row" data-rule-list="known_artists">
+            <label><span>Artista protegido</span><input class="settings-rule-input" data-field="value" value="${escapeHtml(artist)}"></label>
+            <button type="button" class="icon-button subtle-button" aria-label="Eliminar artista protegido" data-settings-action="remove-rule" data-rule-list="known_artists" data-index="${index}">×</button>
+          </div>
+        `).join("") || '<p class="settings-empty">No hay artistas protegidos.</p>';
+
+      document.getElementById("settings-alias-list").innerHTML =
+        settingsDraft.artist_aliases.map((row, index) => `
+          <div class="settings-rule-row settings-rule-row--two" data-rule-list="artist_aliases">
+            <label><span>Alias</span><input class="settings-rule-input" data-field="alias" value="${escapeHtml(row.alias)}"></label>
+            <label><span>Nombre canónico</span><input class="settings-rule-input" data-field="canonical" value="${escapeHtml(row.canonical)}"></label>
+            <button type="button" class="icon-button subtle-button" aria-label="Eliminar alias" data-settings-action="remove-rule" data-rule-list="artist_aliases" data-index="${index}">×</button>
+          </div>
+        `).join("") || '<p class="settings-empty">No hay alias.</p>';
+
+      document.getElementById("settings-artist-overrides").innerHTML =
+        settingsDraft.artist_overrides.map((row, index) => `
+          <div class="settings-rule-row settings-rule-row--two" data-rule-list="artist_overrides">
+            <label><span>Artista crudo</span><input class="settings-rule-input" data-field="raw_artist" value="${escapeHtml(row.raw_artist)}"></label>
+            <label><span>Artistas resultantes (separados por |)</span><input class="settings-rule-input" data-field="artists" value="${escapeHtml(row.artists.join(" | "))}"></label>
+            <button type="button" class="icon-button subtle-button" aria-label="Eliminar separación exacta" data-settings-action="remove-rule" data-rule-list="artist_overrides" data-index="${index}">×</button>
+          </div>
+        `).join("") || '<p class="settings-empty">No hay separaciones exactas.</p>';
+
+      document.getElementById("settings-title-noise").innerHTML =
+        settingsDraft.title_noise.map((row, index) => `
+          <div class="settings-rule-row settings-rule-row--two" data-rule-list="title_noise">
+            <label><span>Tipo</span><select class="settings-rule-input" data-field="kind">
+              ${["noise", "album_noise", "remix", "artist_title", "artist_separator", "featuring", "featuring_with", "producer", "artist_producer", "artist_noise"].map(kind => `<option value="${kind}" ${kind === row.kind ? "selected" : ""}>${kind}</option>`).join("")}
+            </select></label>
+            <label><span>Expresión regular</span><input class="settings-rule-input" data-field="pattern" value="${escapeHtml(row.pattern)}"></label>
+            <button type="button" class="icon-button subtle-button" aria-label="Eliminar patrón" data-settings-action="remove-rule" data-rule-list="title_noise" data-index="${index}">×</button>
+          </div>
+        `).join("") || '<p class="settings-empty">No hay patrones.</p>';
+
+      document.getElementById("settings-track-overrides").innerHTML =
+        settingsDraft.track_overrides.map((row, index) => `
+          <div class="settings-rule-row settings-track-rule" data-rule-list="track_overrides">
+            <label><span>Artista crudo</span><input class="settings-rule-input" data-field="raw_artist" value="${escapeHtml(row.raw_artist)}"></label>
+            <label><span>Título crudo</span><input class="settings-rule-input" data-field="raw_title" value="${escapeHtml(row.raw_title)}"></label>
+            <label><span>Título y featuring (si aplica)</span><input class="settings-rule-input" data-field="title" value="${escapeHtml(row.title)}"></label>
+            <label><span>Artistas principales (separados por |)</span><input class="settings-rule-input" data-field="artists" value="${escapeHtml(row.artists.join(" | "))}"></label>
+            <button type="button" class="icon-button subtle-button" aria-label="Eliminar corrección" data-settings-action="remove-rule" data-rule-list="track_overrides" data-index="${index}">×</button>
+          </div>
+        `).join("") || '<p class="settings-empty">No hay correcciones puntuales.</p>';
+    }
+
+    function reviewEditorMarkup(item) {
+      const primary = item.artists.filter(artist => artist.role === "primary")
+        .map(artist => artist.name).join(" | ");
+      const featuring = item.artists.filter(artist => artist.role === "featuring")
+        .map(artist => artist.name).join(" | ");
+      return `
+        <form class="settings-review-editor" data-review-form data-track-id="${item.track_id}">
+          <label><span>Título limpio</span><input name="title" value="${escapeHtml(item.title)}" required></label>
+          <label><span>Artistas principales (separados por |)</span><input name="primary" value="${escapeHtml(primary)}" required></label>
+          <label><span>Featurings (separados por |)</span><input name="featuring" value="${escapeHtml(featuring)}"></label>
+          <div class="settings-inline-actions">
+            <button class="primary-button" type="submit">Guardar en borrador</button>
+            <button class="secondary-button" type="button" data-settings-action="cancel-review-edit">Cancelar</button>
+          </div>
+          <p>La regla se aplicará a todas las reproducciones con estos mismos datos crudos.</p>
+        </form>
+      `;
+    }
+
+    function renderSettingsReviews() {
+      const container = document.getElementById("settings-review-list");
+      if (!settingsReviewItems.length) {
+        container.innerHTML = '<p class="settings-empty">No hay resultados para este filtro.</p>';
+      } else {
+        container.innerHTML = settingsReviewItems.map(item => {
+          const isAccepted = item.review_status === "accepted";
+          const editing = settingsEditingReviewId === item.track_id;
+          const credits = item.artists.map(artist =>
+            `<span class="settings-credit" data-role="${escapeHtml(artist.role)}">${escapeHtml(artist.name)}${artist.role === "featuring" ? " · feat." : ""}</span>`
+          ).join("");
+          return `
+            <article class="settings-review-card">
+              <div class="settings-review-copy">
+                <div class="settings-review-title">${escapeHtml(item.title)} <span>${numberFormat.format(item.play_count)} reproducciones</span></div>
+                <div class="settings-review-raw">${escapeHtml(item.raw_artist)} · ${escapeHtml(item.raw_title)}</div>
+                <div class="settings-credits">${credits || '<span class="settings-empty">Sin créditos normalizados</span>'}</div>
+                <p class="settings-review-reason">${escapeHtml(item.review_reason)}</p>
+                ${isAccepted ? `<p class="settings-accepted-note">Revisada: ${escapeHtml(item.review_note || "aceptada como está")}</p>` : ""}
+              </div>
+              <div class="settings-review-actions">
+                <button class="secondary-button" type="button" data-settings-action="edit-review" data-track-id="${item.track_id}">Editar</button>
+                ${isAccepted ? "" : `<button class="secondary-button" type="button" data-settings-action="accept-review" data-track-id="${item.track_id}">Aceptar</button>`}
+              </div>
+              ${editing ? reviewEditorMarkup(item) : ""}
+            </article>
+          `;
+        }).join("");
+      }
+      const pager = document.getElementById("settings-review-pager");
+      const page = Math.floor(settingsReviewOffset / 25) + 1;
+      const pages = Math.max(1, Math.ceil(settingsReviewTotal / 25));
+      pager.innerHTML = `
+        <span>${numberFormat.format(settingsReviewTotal)} resultados · página ${page} de ${pages}</span>
+        <div>
+          <button class="secondary-button" type="button" data-settings-action="reviews-previous" ${settingsReviewOffset <= 0 ? "disabled" : ""}>Anterior</button>
+          <button class="secondary-button" type="button" data-settings-action="reviews-next" ${settingsReviewOffset + 25 >= settingsReviewTotal ? "disabled" : ""}>Siguiente</button>
+        </div>
+      `;
+    }
+
+    async function loadSettingsReviews() {
+      const params = new URLSearchParams({
+        status: document.getElementById("settings-review-status").value,
+        search: document.getElementById("settings-review-search").value.trim(),
+        limit: "25",
+        offset: String(settingsReviewOffset)
+      });
+      const result = await settingsFetch("/reviews", { query: params.toString() });
+      settingsReviewItems = result.items;
+      settingsReviewTotal = result.total;
+      renderSettingsReviews();
+    }
+
+    function renderSettingsTrackSearch() {
+      const container = document.getElementById("settings-track-search-results");
+      if (!settingsTrackSearchResults.length) {
+        container.innerHTML = '<p class="settings-empty">Escribe parte del título o artista para buscar.</p>';
+        return;
+      }
+      container.innerHTML = settingsTrackSearchResults.map((item, index) => `
+        <article class="settings-search-result">
+          <div>
+            <strong>${escapeHtml(item.title)}</strong>
+            <span>${escapeHtml(item.raw_artist)} · ${escapeHtml(item.raw_title)} · ${numberFormat.format(item.play_count)} reproducciones</span>
+            <small>${item.artists.map(artist => escapeHtml(artist.name)).join(" · ")}</small>
+          </div>
+          <button class="secondary-button" type="button" data-settings-action="add-search-correction" data-index="${index}">Añadir corrección</button>
+        </article>
+      `).join("");
+    }
+
+    function renderSettings() {
+      renderSettingsSummary();
+      renderSettingsRuleLists();
+      document.getElementById("settings-state").textContent = settingsDirty
+        ? "Hay cambios sin guardar en este navegador."
+        : `Borrador v${settingsData.draft_version} · activa v${settingsData.active_version}`;
+      document.getElementById("settings-state").dataset.state = settingsDirty ? "draft" : "ready";
+    }
+
+    async function loadSettingsPanel() {
+      setPanelBusy("panel-settings", true);
+      try {
+        settingsData = await settingsFetch();
+        settingsDraft = cloneSettings(settingsData.draft_rules);
+        settingsDirty = false;
+        settingsEditingReviewId = null;
+        clearSettingsPreview();
+        renderSettings();
+        await loadSettingsReviews();
+        document.getElementById("settings-track-search-results").innerHTML =
+          '<p class="settings-empty">Escribe parte del título o artista para buscar.</p>';
+      } finally {
+        setPanelBusy("panel-settings", false);
+      }
+    }
+
     async function loadDashboard({ refresh = false } = {}) {
       if (!apiKey) {
         showGate();
@@ -1960,6 +2215,20 @@
         const pageSize = Number(document.getElementById("rank-page-size").value);
         activeTab = document.querySelector('.section-nav [role="tab"][aria-selected="true"]')
           ?.getAttribute("aria-controls") || "panel-rhythm";
+        if (activeTab === "panel-settings") {
+          if (settingsDirty && settingsDraft) {
+            await loadSettingsReviews();
+            renderSettingsSummary();
+          } else {
+            await loadSettingsPanel();
+          }
+          if (revision !== dashboardRevision) return;
+          loadStatus.textContent = "Ajustes actualizados";
+          loadStatus.title = "Configuración y revisiones actualizadas";
+          loadStatus.dataset.state = "ready";
+          document.body.classList.remove("is-loading");
+          return;
+        }
         setPanelBusy(activeTab, true);
         const snapshot = readDashboardSnapshot(activeTab, params, pageSize);
         if (snapshot) {
@@ -2000,6 +2269,305 @@
         loadStatus.title = "No se pudieron actualizar los datos";
         loadStatus.dataset.state = "error";
       }
+    }
+
+    function settingsRows(listName, fields) {
+      return [...document.querySelectorAll(`.settings-rule-row[data-rule-list="${listName}"]`)].map(row => {
+        const values = {};
+        for (const field of fields) {
+          values[field] = row.querySelector(`[data-field="${field}"]`)?.value.trim() || "";
+        }
+        return values;
+      });
+    }
+
+    function captureSettingsDraft() {
+      const documentCopy = cloneSettings(settingsDraft);
+      documentCopy.known_artists = settingsRows("known_artists", ["value"])
+        .map(row => row.value);
+      documentCopy.artist_aliases = settingsRows(
+        "artist_aliases",
+        ["alias", "canonical"]
+      );
+      documentCopy.artist_overrides = settingsRows(
+        "artist_overrides",
+        ["raw_artist", "artists"]
+      ).map(row => ({
+        raw_artist: row.raw_artist,
+        artists: row.artists.split("|").map(value => value.trim()).filter(Boolean)
+      }));
+      documentCopy.track_overrides = settingsRows(
+        "track_overrides",
+        ["raw_artist", "raw_title", "title", "artists"]
+      ).map(row => ({
+        raw_artist: row.raw_artist,
+        raw_title: row.raw_title,
+        title: row.title,
+        artists: row.artists.split("|").map(value => value.trim()).filter(Boolean)
+      }));
+      documentCopy.title_noise = settingsRows(
+        "title_noise",
+        ["kind", "pattern"]
+      );
+      return documentCopy;
+    }
+
+    function splitSettingsArtists(value) {
+      return value.split("|").map(name => name.trim()).filter(Boolean);
+    }
+
+    function titleWithFeaturing(title, featuring) {
+      const cleanTitle = title.trim();
+      return featuring.length
+        ? `${cleanTitle} (feat. ${featuring.join(", ")})`
+        : cleanTitle;
+    }
+
+    function upsertTrackOverride(override) {
+      settingsDraft = captureSettingsDraft();
+      const key = value => String(value || "").trim().toLocaleLowerCase();
+      const index = settingsDraft.track_overrides.findIndex(row =>
+        key(row.raw_artist) === key(override.raw_artist)
+        && key(row.raw_title) === key(override.raw_title)
+      );
+      if (index >= 0) settingsDraft.track_overrides[index] = override;
+      else settingsDraft.track_overrides.push(override);
+      markSettingsDirty();
+      renderSettingsRuleLists();
+    }
+
+    async function saveSettingsDraft() {
+      const rules = captureSettingsDraft();
+      const result = await settingsFetch("/rules/draft", {
+        method: "PUT",
+        body: { draft_version: settingsData.draft_version, rules }
+      });
+      settingsData.draft_version = result.draft_version;
+      settingsData.draft_rules = rules;
+      settingsData.draft_rule_counts = {
+        known_artists: rules.known_artists.length,
+        artist_overrides: rules.artist_overrides.length,
+        track_overrides: rules.track_overrides.length,
+        artist_aliases: rules.artist_aliases.length,
+        title_noise: rules.title_noise.length
+      };
+      settingsDraft = cloneSettings(rules);
+      settingsDirty = false;
+      clearSettingsPreview();
+      renderSettings();
+      setSettingsStatus(`Borrador v${settingsData.draft_version} guardado. Aún no afecta las estadísticas.`, "draft");
+    }
+
+    function renderSettingsPreview(result) {
+      const container = document.getElementById("settings-preview-result");
+      const examples = result.examples.length
+        ? `<div class="settings-preview-examples"><h4>Ejemplos de cambios</h4>${result.examples.slice(0, 8).map(example => `
+            <div class="settings-preview-example">
+              <strong>${escapeHtml(example.raw_artist)} · ${escapeHtml(example.raw_title)}</strong>
+              <span>${escapeHtml(example.before.title)} → ${escapeHtml(example.after.title)}</span>
+              <small>${escapeHtml(example.before.artists.map(artist => artist.name).join(" · ") || "Sin artista")} → ${escapeHtml(example.after.artists.map(artist => artist.name).join(" · ") || "Sin artista")}</small>
+            </div>
+          `).join("")}</div>`
+        : '<p class="settings-empty">No se detectan cambios en las pistas existentes.</p>';
+      container.innerHTML = `
+        <div class="panel-header"><div><h3>Vista previa del borrador</h3><p>${numberFormat.format(result.total_tracks)} canciones revisadas</p></div><span class="settings-preview-badge">Borrador v${result.draft_version}</span></div>
+        <div class="settings-preview-stats">
+          <div><strong>${numberFormat.format(result.changed_tracks)}</strong><span>canciones que cambiarían</span></div>
+          <div><strong>${numberFormat.format(result.pending_reviews)}</strong><span>pendientes después de aplicar</span></div>
+          <div><strong>${numberFormat.format(result.unique_artists)}</strong><span>artistas normalizados</span></div>
+        </div>
+        ${examples}
+        <p class="settings-warning">Aplicar reconstruirá los créditos normalizados del historial. Los datos crudos de artista y título no se modifican.</p>
+      `;
+      container.hidden = false;
+      document.getElementById("settings-apply").disabled = false;
+    }
+
+    async function previewSettings() {
+      if (settingsDirty) await saveSettingsDraft();
+      const result = await settingsFetch("/preview", { method: "POST", body: {} });
+      settingsPreview = result;
+      renderSettingsPreview(result);
+      setSettingsStatus(`Vista previa lista: ${numberFormat.format(result.changed_tracks)} canciones cambiarían.`, "draft");
+    }
+
+    async function applySettings() {
+      if (!settingsPreview) return;
+      const confirmed = window.confirm(
+        `Aplicar estas reglas a ${numberFormat.format(settingsPreview.total_tracks)} canciones?`
+      );
+      if (!confirmed) return;
+      const result = await settingsFetch("/apply", {
+        method: "POST",
+        body: {
+          draft_version: settingsPreview.draft_version,
+          preview_token: settingsPreview.preview_token
+        }
+      });
+      responseCache.clear();
+      responseCacheTimes.clear();
+      inFlightRequests.clear();
+      clearDashboardSnapshot();
+      await loadSettingsPanel();
+      setSettingsStatus(
+        `Reglas aplicadas (v${result.active_version}); ${numberFormat.format(result.changed_tracks)} canciones actualizadas.`,
+        "ready"
+      );
+    }
+
+    async function acceptReview(trackId) {
+      if (!window.confirm("¿Marcar esta revisión como correcta y dejar de mostrarla como pendiente?")) {
+        return;
+      }
+      await settingsFetch(`/reviews/${trackId}/accept`, {
+        method: "POST",
+        body: { note: "" }
+      });
+      settingsEditingReviewId = null;
+      const current = await settingsFetch();
+      settingsData.pending_reviews = current.pending_reviews;
+      renderSettingsSummary();
+      await loadSettingsReviews();
+      setSettingsStatus("Revisión marcada como aceptada.", "ready");
+    }
+
+    function addSearchResultCorrection(index) {
+      const item = settingsTrackSearchResults[index];
+      if (!item) return;
+      const primary = item.artists.filter(artist => artist.role === "primary")
+        .map(artist => artist.name);
+      const featuring = item.artists.filter(artist => artist.role === "featuring")
+        .map(artist => artist.name);
+      upsertTrackOverride({
+        raw_artist: item.raw_artist,
+        raw_title: item.raw_title,
+        title: titleWithFeaturing(item.title, featuring),
+        artists: primary.length ? primary : [item.raw_artist]
+      });
+      document.querySelector('[data-settings-view="corrections"]').click();
+      document.getElementById("settings-track-overrides").scrollIntoView({
+        behavior: "smooth",
+        block: "start"
+      });
+      setSettingsStatus("Corrección añadida al borrador. Puedes editarla antes de guardar.", "draft");
+    }
+
+    function addRule(list, value) {
+      settingsDraft = captureSettingsDraft();
+      settingsDraft[list].push(value);
+      markSettingsDirty();
+      renderSettingsRuleLists();
+    }
+
+    function switchSettingsView(name) {
+      document.querySelectorAll("[data-settings-view]").forEach(button => {
+        const selected = button.dataset.settingsView === name;
+        button.setAttribute("aria-selected", String(selected));
+        button.tabIndex = selected ? 0 : -1;
+      });
+      document.querySelectorAll("[data-settings-panel]").forEach(panel => {
+        panel.hidden = panel.dataset.settingsPanel !== name;
+      });
+    }
+
+    function downloadSettings() {
+      const payload = {
+        exported_at: new Date().toISOString(),
+        active_version: settingsData.active_version,
+        draft_version: settingsData.draft_version,
+        active_rules: settingsData.active_rules,
+        draft_rules: captureSettingsDraft()
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json"
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "mss-normalization-rules.json";
+      link.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function runSettingsAction(button) {
+      const action = button.dataset.settingsAction;
+      const index = Number(button.dataset.index);
+      const trackId = Number(button.dataset.trackId);
+      if (action === "add-known-artist") {
+        addRule("known_artists", "");
+      } else if (action === "add-alias") {
+        addRule("artist_aliases", { alias: "", canonical: "" });
+      } else if (action === "add-artist-override") {
+        addRule("artist_overrides", { raw_artist: "", artists: [] });
+      } else if (action === "add-title-noise") {
+        addRule("title_noise", { kind: "noise", pattern: "" });
+      } else if (action === "add-track-override") {
+        addRule("track_overrides", {
+          raw_artist: "",
+          raw_title: "",
+          title: "",
+          artists: []
+        });
+        document.getElementById("settings-track-overrides").scrollIntoView({
+          behavior: "smooth",
+          block: "start"
+        });
+      } else if (action === "remove-rule") {
+        settingsDraft = captureSettingsDraft();
+        settingsDraft[button.dataset.ruleList].splice(index, 1);
+        markSettingsDirty();
+        renderSettingsRuleLists();
+      } else if (action === "edit-review") {
+        settingsEditingReviewId = settingsEditingReviewId === trackId ? null : trackId;
+        renderSettingsReviews();
+      } else if (action === "cancel-review-edit") {
+        settingsEditingReviewId = null;
+        renderSettingsReviews();
+      } else if (action === "accept-review") {
+        await acceptReview(trackId);
+      } else if (action === "reviews-previous") {
+        settingsReviewOffset = Math.max(0, settingsReviewOffset - 25);
+        await loadSettingsReviews();
+      } else if (action === "reviews-next") {
+        settingsReviewOffset += 25;
+        await loadSettingsReviews();
+      } else if (action === "add-search-correction") {
+        addSearchResultCorrection(index);
+      }
+    }
+
+    function submitReviewEdit(form) {
+      const item = settingsReviewItems.find(
+        review => review.track_id === Number(form.dataset.trackId)
+      );
+      if (!item) return;
+      const primary = splitSettingsArtists(form.elements.primary.value);
+      const featuring = splitSettingsArtists(form.elements.featuring.value);
+      const title = form.elements.title.value.trim();
+      if (!primary.length || !title) {
+        setSettingsStatus("Indica un título y al menos un artista principal.", "error");
+        return;
+      }
+      upsertTrackOverride({
+        raw_artist: item.raw_artist,
+        raw_title: item.raw_title,
+        title: titleWithFeaturing(title, featuring),
+        artists: primary
+      });
+      settingsEditingReviewId = null;
+      renderSettingsReviews();
+      setSettingsStatus("Corrección añadida al borrador. Guárdalo y previsualiza para aplicarla.", "draft");
+    }
+
+    async function searchSettingsTracks(term) {
+      const query = new URLSearchParams({
+        search: term,
+        limit: "25",
+        offset: "0"
+      });
+      const result = await settingsFetch("/tracks", { query: query.toString() });
+      settingsTrackSearchResults = result.items;
+      renderSettingsTrackSearch();
     }
 
     async function loadReportTab({ refresh = false } = {}) {
@@ -2106,6 +2674,112 @@
       inFlightRequests.clear();
       stopNowPlayingPolling();
       showGate();
+    });
+    document.getElementById("settings-export").addEventListener("click", () => {
+      try {
+        downloadSettings();
+      } catch (error) {
+        setSettingsStatus(error instanceof Error ? error.message : "No se pudieron exportar las reglas.", "error");
+      }
+    });
+    document.getElementById("settings-save-draft").addEventListener("click", async () => {
+      try {
+        await saveSettingsDraft();
+      } catch (error) {
+        setSettingsStatus(error instanceof Error ? error.message : "No se pudo guardar el borrador.", "error");
+      }
+    });
+    document.getElementById("settings-preview").addEventListener("click", async () => {
+      try {
+        await previewSettings();
+      } catch (error) {
+        setSettingsStatus(error instanceof Error ? error.message : "No se pudo preparar la vista previa.", "error");
+      }
+    });
+    document.getElementById("settings-apply").addEventListener("click", async () => {
+      try {
+        await applySettings();
+      } catch (error) {
+        setSettingsStatus(error instanceof Error ? error.message : "No se pudieron aplicar las reglas.", "error");
+      }
+    });
+    document.querySelectorAll("[data-settings-view]").forEach(button => {
+      button.addEventListener("click", () => switchSettingsView(button.dataset.settingsView));
+      button.addEventListener("keydown", event => {
+        const tabs = [...document.querySelectorAll("[data-settings-view]")];
+        const current = tabs.indexOf(button);
+        const next = event.key === "ArrowRight" || event.key === "ArrowDown"
+          ? (current + 1) % tabs.length
+          : event.key === "ArrowLeft" || event.key === "ArrowUp"
+            ? (current - 1 + tabs.length) % tabs.length
+            : event.key === "Home"
+              ? 0
+              : event.key === "End"
+                ? tabs.length - 1
+                : -1;
+        if (next < 0) return;
+        event.preventDefault();
+        tabs[next].focus();
+        switchSettingsView(tabs[next].dataset.settingsView);
+      });
+    });
+    document.getElementById("panel-settings").addEventListener("click", async event => {
+      const button = event.target.closest("[data-settings-action]");
+      if (!button || button.disabled) return;
+      try {
+        await runSettingsAction(button);
+      } catch (error) {
+        setSettingsStatus(error instanceof Error ? error.message : "No se pudo completar la acción.", "error");
+      }
+    });
+    document.getElementById("panel-settings").addEventListener("input", event => {
+      const target = event.target;
+      if (target.closest(".settings-rule-row")) {
+        markSettingsDirty();
+        return;
+      }
+      if (target.id === "settings-track-search") {
+        clearTimeout(settingsTrackSearchTimer);
+        const term = target.value.trim();
+        settingsTrackSearchTimer = setTimeout(() => {
+          if (term.length < 2) {
+            settingsTrackSearchResults = [];
+            renderSettingsTrackSearch();
+            return;
+          }
+          searchSettingsTracks(term).catch(error => {
+            setSettingsStatus(error instanceof Error ? error.message : "No se pudieron buscar canciones.", "error");
+          });
+        }, 250);
+      } else if (target.id === "settings-review-search") {
+        clearTimeout(settingsReviewSearchTimer);
+        settingsReviewSearchTimer = setTimeout(() => {
+          settingsReviewOffset = 0;
+          loadSettingsReviews().catch(error => {
+            setSettingsStatus(error instanceof Error ? error.message : "No se pudieron buscar revisiones.", "error");
+          });
+        }, 250);
+      }
+    });
+    document.getElementById("settings-review-status").addEventListener("change", () => {
+      settingsReviewOffset = 0;
+      loadSettingsReviews().catch(error => {
+        setSettingsStatus(error instanceof Error ? error.message : "No se pudieron cargar las revisiones.", "error");
+      });
+    });
+    document.getElementById("panel-settings").addEventListener("change", event => {
+      if (event.target.closest(".settings-rule-row")) markSettingsDirty();
+    });
+    document.getElementById("panel-settings").addEventListener("submit", event => {
+      const form = event.target.closest("[data-review-form]");
+      if (!form) return;
+      event.preventDefault();
+      submitReviewEdit(form);
+    });
+    window.addEventListener("beforeunload", event => {
+      if (!settingsDirty) return;
+      event.preventDefault();
+      event.returnValue = "";
     });
     document.getElementById("theme-button").addEventListener("click", () => {
       setTheme(themeName() === "dark" ? "light" : "dark");

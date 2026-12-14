@@ -37,6 +37,15 @@ No publiques ninguno de estos secretos en capturas, Git ni en mensajes.
   también limpia el estado.
 - La combinación `(played_at, track_id)` evita duplicados.
 - Los títulos y artistas pasan por `core/normalize.py` y los archivos de `core/rules/`.
+- Las reglas activas y sus borradores se conservan en `normalization_rule_config`;
+  las decisiones de revisión, en `track_review_decisions`.
+- Para inicializar estas tablas en una instalación nueva, configura
+  `DATABASE_URL_ADMIN` en `.env` y ejecuta `py -3.13 scripts/setup_settings.py`.
+  El script no sobrescribe las reglas si la configuración ya existe.
+- La pestaña **Ajustes** usa `APP_API_KEY`. Permite editar revisiones, alias y
+  reglas; guarda los cambios como borrador y muestra una vista previa antes de
+  aplicar la reconstrucción de títulos y créditos normalizados. La aplicación
+  no modifica los datos crudos de artista y título ni las reproducciones.
 - El CSV no aporta duración real, por lo que el receptor no calcula minutos escuchados.
 - Las peticiones sin un `PANO_SCROBBLER_TOKEN` válido se rechazan sin guardarse
   en el registro de ingesta.

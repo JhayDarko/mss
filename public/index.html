@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/styles.v1.css?v=5.3">
+  <link rel="stylesheet" href="/styles.v1.css?v=5.4">
 </head>
 <body>
   <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
@@ -176,6 +176,7 @@
       <button class="tab-button" id="tab-reports" role="tab" type="button" aria-controls="panel-reports" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4m8-4v4M8 11h8m-8 4h6"></path></svg><span>Historial</span></button>
       <button class="tab-button" id="tab-explore" role="tab" type="button" aria-controls="panel-explore" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Zm7 12 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"></path></svg><span>Descubrir</span></button>
       <button class="tab-button" id="tab-insights" role="tab" type="button" aria-controls="panel-insights" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span>Avanzado</span></button>
+      <button class="tab-button" id="tab-settings" role="tab" type="button" aria-controls="panel-settings" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"></path></svg><span>Ajustes</span></button>
     </nav>
     <details class="more-metrics">
       <summary>Más métricas <span>(7)</span></summary>
@@ -634,6 +635,102 @@
       </section>
     </div>
 
+    <div class="tab-panel settings-panel" id="panel-settings" data-scope="all" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <section>
+        <div class="section-heading">
+          <div>
+            <div class="eyebrow">AJUSTES · NORMALIZACIÓN</div>
+            <h2>Revisión y reglas musicales</h2>
+            <p>Edita créditos, alias y reglas. Los cambios se guardan como borrador; la vista previa muestra el impacto antes de aplicarlos al historial.</p>
+          </div>
+        </div>
+        <div class="settings-summary" id="settings-summary"></div>
+        <div class="settings-toolbar panel">
+          <div class="settings-state" id="settings-state" aria-live="polite">Cargando ajustes…</div>
+          <div class="settings-actions">
+            <button class="secondary-button" id="settings-export" type="button">Exportar reglas</button>
+            <button class="secondary-button" id="settings-save-draft" type="button">Guardar borrador</button>
+            <button class="secondary-button" id="settings-preview" type="button">Previsualizar</button>
+            <button class="primary-button" id="settings-apply" type="button" disabled>Aplicar cambios</button>
+          </div>
+        </div>
+        <div class="settings-preview panel" id="settings-preview-result" hidden></div>
+        <div class="settings-sections" role="tablist" aria-label="Herramientas de ajustes">
+          <button type="button" role="tab" id="settings-tab-reviews" class="settings-section-tab" data-settings-view="reviews" aria-controls="settings-view-reviews" aria-selected="true" tabindex="0">Pendientes</button>
+          <button type="button" role="tab" id="settings-tab-corrections" class="settings-section-tab" data-settings-view="corrections" aria-controls="settings-view-corrections" aria-selected="false" tabindex="-1">Correcciones puntuales</button>
+          <button type="button" role="tab" id="settings-tab-aliases" class="settings-section-tab" data-settings-view="aliases" aria-controls="settings-view-aliases" aria-selected="false" tabindex="-1">Alias</button>
+          <button type="button" role="tab" id="settings-tab-rules" class="settings-section-tab" data-settings-view="rules" aria-controls="settings-view-rules" aria-selected="false" tabindex="-1">Reglas globales</button>
+        </div>
+
+        <div class="settings-view" id="settings-view-reviews" role="tabpanel" aria-labelledby="settings-tab-reviews" data-settings-panel="reviews">
+          <article class="panel">
+            <div class="panel-header settings-panel-header">
+              <div><h3>Reproducciones pendientes</h3><p>Corrige el título o los créditos para crear una regla puntual, o acepta la revisión si el registro es correcto.</p></div>
+              <div class="settings-search">
+                <label for="settings-review-search">Buscar</label>
+                <input id="settings-review-search" type="search" placeholder="Artista, canción o crédito">
+              </div>
+              <div class="settings-search">
+                <label for="settings-review-status">Estado</label>
+                <select id="settings-review-status">
+                  <option value="pending">Pendientes</option>
+                  <option value="accepted">Revisadas</option>
+                  <option value="all">Todas</option>
+                </select>
+              </div>
+            </div>
+            <div class="settings-review-list" id="settings-review-list"></div>
+            <div class="table-pager" id="settings-review-pager"></div>
+          </article>
+        </div>
+
+        <div class="settings-view" id="settings-view-corrections" role="tabpanel" aria-labelledby="settings-tab-corrections" data-settings-panel="corrections" hidden>
+          <article class="panel">
+            <div class="panel-header settings-panel-header">
+              <div><h3>Buscar en todo el historial</h3><p>Busca una pista para añadir o editar una corrección exacta por artista y título originales.</p></div>
+              <div class="settings-search">
+                <label for="settings-track-search">Canción, artista o crédito</label>
+                <input id="settings-track-search" type="search" placeholder="Escribe al menos 2 caracteres">
+              </div>
+            </div>
+            <div class="settings-track-search-results" id="settings-track-search-results"></div>
+          </article>
+          <article class="panel">
+            <div class="panel-header"><div><h3>Correcciones puntuales</h3><p>Reglas exactas que prevalecen para una combinación concreta de artista y título crudos.</p></div></div>
+            <div class="settings-rule-list" id="settings-track-overrides"></div>
+            <button class="secondary-button settings-add-button" type="button" data-settings-action="add-track-override">Añadir corrección manual</button>
+          </article>
+          <div class="settings-editor" id="settings-track-editor" hidden></div>
+        </div>
+
+        <div class="settings-view" id="settings-view-aliases" role="tabpanel" aria-labelledby="settings-tab-aliases" data-settings-panel="aliases" hidden>
+          <article class="panel">
+            <div class="panel-header"><div><h3>Alias de artistas</h3><p>Unifica variantes de escritura bajo un nombre canónico en todas las canciones.</p></div></div>
+            <div class="settings-rule-list" id="settings-alias-list"></div>
+            <button class="secondary-button settings-add-button" type="button" data-settings-action="add-alias">Añadir alias</button>
+          </article>
+        </div>
+
+        <div class="settings-view" id="settings-view-rules" role="tabpanel" aria-labelledby="settings-tab-rules" data-settings-panel="rules" hidden>
+          <article class="panel">
+            <div class="panel-header"><div><h3>Artistas protegidos</h3><p>Nombres que contienen separadores y no deben dividirse, como “Natos y Waor”.</p></div></div>
+            <div class="settings-rule-list" id="settings-known-artists"></div>
+            <button class="secondary-button settings-add-button" type="button" data-settings-action="add-known-artist">Añadir artista protegido</button>
+          </article>
+          <article class="panel">
+            <div class="panel-header"><div><h3>Separaciones exactas</h3><p>Define cómo separar un campo crudo de artista en sus artistas principales.</p></div></div>
+            <div class="settings-rule-list" id="settings-artist-overrides"></div>
+            <button class="secondary-button settings-add-button" type="button" data-settings-action="add-artist-override">Añadir separación exacta</button>
+          </article>
+          <article class="panel">
+            <div class="panel-header"><div><h3>Patrones de limpieza</h3><p>Expresiones regulares para limpiar títulos, featurings, productores y nombres de canal.</p></div></div>
+            <div class="settings-rule-list" id="settings-title-noise"></div>
+            <button class="secondary-button settings-add-button" type="button" data-settings-action="add-title-noise">Añadir patrón</button>
+          </article>
+        </div>
+      </section>
+    </div>
+
     <dialog class="entity-profile-dialog" id="entity-profile-dialog">
       <div class="profile-shell">
         <header class="profile-header">
@@ -662,6 +759,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script defer src="/app.v1.js?v=5.3"></script>
+  <script defer src="/app.v1.js?v=5.4"></script>
 </body>
 </html>

@@ -700,6 +700,9 @@ def test_album_single_suffix_is_removed_before_comparison() -> None:
         ("Luchč", "Luchè"),
         ("Pablo Chil-E", "Pablo Chill-E"),
         ("StickyMAVEVO", "Sticky M.A."),
+        ("Kante West", "Kanye West"),
+        ("Benny Jr", "Beny Jr"),
+        ("Fernandezzz", "Fernandezz"),
     ],
 )
 def test_applies_documented_safe_artist_aliases(
@@ -708,3 +711,106 @@ def test_applies_documented_safe_artist_aliases(
     result = normalize_track(raw_artist, None, "Song", RULES)
 
     assert result.artists == [(expected_artist, "primary", 0)]
+
+
+def test_artist_override_splits_a_combined_featuring_credit() -> None:
+    result = normalize_track(
+        "Kris R.",
+        "CARAS VEMOS (feat. Julianno Sosa, Pekeño 77 & Marconi Impara) [Remix] - Single",
+        "CARAS VEMOS (feat. Pablo Chill-E, Anonimus, Quimico Ultra Mega, Brray & Neo Pistea Julianno Sosa, Pekeño 77 & Marconi Impara)",
+        RULES,
+    )
+
+    assert ("Neo Pistea", "featuring", 5) in result.artists
+    assert ("Julianno Sosa", "featuring", 6) in result.artists
+    assert ("Neo Pistea Julianno Sosa", "featuring", 5) not in result.artists
+
+
+@pytest.mark.parametrize(
+    ("raw_artist", "raw_title", "expected_artists"),
+    [
+        (
+            "Travi$ Scott",
+            "Antidote",
+            [("Travis Scott", "primary", 0)],
+        ),
+        (
+            "LiI Mosey",
+            "Walking On a Dream",
+            [("Lil Mosey", "primary", 0)],
+        ),
+        (
+            "Travis Scott",
+            "TOPIA TWINS (feat. 21 Savage & Rob94)",
+            [
+                ("Travis Scott", "primary", 0),
+                ("21 Savage", "featuring", 1),
+                ("Rob49", "featuring", 2),
+            ],
+        ),
+        (
+            "MDA",
+            "JFK (feat. damnpabo)",
+            [
+                ("MDA", "primary", 0),
+                ("Damnpablo", "featuring", 1),
+            ],
+        ),
+        (
+            "damnpablo",
+            "Song",
+            [("Damnpablo", "primary", 0)],
+        ),
+        (
+            "Travis Scott",
+            "No Bystanders (Feat. Juice WRLD & Sheck West)",
+            [
+                ("Travis Scott", "primary", 0),
+                ("Juice WRLD", "featuring", 1),
+                ("Sheck Wes", "featuring", 2),
+            ],
+        ),
+        (
+            "XXXTENTACION",
+            "RIP Roach (con $ki Mask The Slump God)",
+            [
+                ("XXXTENTACION", "primary", 0),
+                ("Ski Mask the Slump God", "featuring", 1),
+            ],
+        ),
+        (
+            "Blunted Vato",
+            "Pikete Cabrón (ft. Kid Keo, Neelo)",
+            [
+                ("Blunted Vato", "primary", 0),
+                ("Kidd Keo", "featuring", 1),
+                ("Neelo", "featuring", 2),
+            ],
+        ),
+        (
+            "G.W.A",
+            "Blackheart (con Kodack Black)",
+            [
+                ("G.W.A", "primary", 0),
+                ("Kodak Black", "featuring", 1),
+            ],
+        ),
+        (
+            "Moonkey",
+            "LAMBO (Ft. C.R.O, We$t Dubay)",
+            [
+                ("Moonkey", "primary", 0),
+                ("C.R.O", "featuring", 1),
+                ("WE$T DUBAI", "featuring", 2),
+            ],
+        ),
+    ],
+)
+def test_corrects_confirmed_misspelled_artist_credits(
+    raw_artist: str,
+    raw_title: str,
+    expected_artists: list[tuple[str, str, int]],
+) -> None:
+    result = normalize_track(raw_artist, None, raw_title, RULES)
+
+    assert result.artists == expected_artists

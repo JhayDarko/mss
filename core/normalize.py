@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import re
 import unicodedata
 from collections import Counter
@@ -53,19 +54,20 @@ def name_key(name: str) -> str:
     return " ".join(without_accents.casefold().split())
 
 
-def _read_csv(path: Path, expected_headers: tuple[str, ...]) -> list[dict[str, str]]:
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if reader.fieldnames is None or not set(expected_headers).issubset(
-            reader.fieldnames
-        ):
-            raise ValueError(
-                f"{path.name} debe incluir las columnas: {', '.join(expected_headers)}."
-            )
-        return [
-            {key: (row.get(key) or "").strip() for key in expected_headers}
-            for row in reader
-        ]
+def _read_csv_content(
+    content: str, filename: str, expected_headers: tuple[str, ...]
+) -> list[dict[str, str]]:
+    reader = csv.DictReader(io.StringIO(content, newline=""))
+    if reader.fieldnames is None or not set(expected_headers).issubset(
+        reader.fieldnames
+    ):
+        raise ValueError(
+            f"{filename} debe incluir las columnas: {', '.join(expected_headers)}."
+        )
+    return [
+        {key: (row.get(key) or "").strip() for key in expected_headers}
+        for row in reader
+    ]
 
 
 def _track_override_key(raw_artist: str, raw_title: str) -> tuple[str, str]:
@@ -81,19 +83,45 @@ def load_rules(rules_dir: Path | str | None = None) -> Rules:
         if rules_dir is not None
         else Path(__file__).resolve().parent / "rules"
     )
+    contents = {
+        filename: (directory / filename).read_text(encoding="utf-8-sig")
+        for filename in (
+            "known_artists.txt",
+            "artist_overrides.csv",
+            "track_overrides.csv",
+            "artist_aliases.csv",
+            "title_noise.txt",
+        )
+    }
+    return load_rules_from_contents(contents)
+
+
+def load_rules_from_contents(contents: Mapping[str, str]) -> Rules:
+    """Parse and validate a complete ruleset without filesystem access."""
+    required_files = (
+        "known_artists.txt",
+        "artist_overrides.csv",
+        "track_overrides.csv",
+        "artist_aliases.csv",
+        "title_noise.txt",
+    )
+    missing_files = [filename for filename in required_files if filename not in contents]
+    if missing_files:
+        raise ValueError("Faltan archivos de reglas: " + ", ".join(missing_files))
+
     known_artists = tuple(
         line.strip()
-        for line in (directory / "known_artists.txt")
-        .read_text(encoding="utf-8-sig")
-        .splitlines()
+        for line in contents["known_artists.txt"].splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     )
     overrides = {
         row["raw_artist"].casefold(): tuple(
             artist.strip() for artist in row["artists"].split("|") if artist.strip()
         )
-        for row in _read_csv(
-            directory / "artist_overrides.csv", ("raw_artist", "artists")
+        for row in _read_csv_content(
+            contents["artist_overrides.csv"],
+            "artist_overrides.csv",
+            ("raw_artist", "artists"),
         )
         if row["raw_artist"]
     }
@@ -102,15 +130,20 @@ def load_rules(rules_dir: Path | str | None = None) -> Rules:
             row["title"],
             tuple(artist.strip() for artist in row["artists"].split("|") if artist.strip()),
         )
-        for row in _read_csv(
-            directory / "track_overrides.csv",
+        for row in _read_csv_content(
+            contents["track_overrides.csv"],
+            "track_overrides.csv",
             ("raw_artist", "raw_title", "title", "artists"),
         )
         if row["raw_artist"] and row["raw_title"] and row["title"] and row["artists"]
     }
     aliases = {
         name_key(row["alias"]): row["canonical"]
-        for row in _read_csv(directory / "artist_aliases.csv", ("alias", "canonical"))
+        for row in _read_csv_content(
+            contents["artist_aliases.csv"],
+            "artist_aliases.csv",
+            ("alias", "canonical"),
+        )
         if row["alias"] and row["canonical"]
     }
 
@@ -126,9 +159,9 @@ def load_rules(rules_dir: Path | str | None = None) -> Rules:
         "artist_producer": [],
         "artist_noise": [],
     }
-    pattern_path = directory / "title_noise.txt"
+    pattern_file = "title_noise.txt"
     for line_number, line in enumerate(
-        pattern_path.read_text(encoding="utf-8-sig").splitlines(), 1
+        contents[pattern_file].splitlines(), 1
     ):
         entry = line.strip()
         if not entry or entry.startswith("#"):
@@ -136,13 +169,13 @@ def load_rules(rules_dir: Path | str | None = None) -> Rules:
         kind, separator, expression = entry.partition("\t")
         if not separator or kind not in pattern_groups or not expression.strip():
             raise ValueError(
-                f"Regla inválida en {pattern_path.name}, línea {line_number}."
+                f"Regla inválida en {pattern_file}, línea {line_number}."
             )
         try:
             pattern_groups[kind].append(re.compile(expression, re.IGNORECASE))
         except re.error as error:
             raise ValueError(
-                f"Expresión regular inválida en {pattern_path.name}, línea {line_number}."
+                f"Expresión regular inválida en {pattern_file}, línea {line_number}."
             ) from error
 
     known_patterns = tuple(
@@ -317,9 +350,8 @@ def _split_artist_text(value: str, rules: Rules) -> list[str]:
         def restore(match: re.Match[str]) -> str:
             return protected[int(match.group(1))]
 
-        restored.append(
-            marker_pattern.sub(restore, part).strip().lstrip(".").strip()
-        )
+        artist = marker_pattern.sub(restore, part).strip().lstrip(".").strip()
+        restored.extend(rules.overrides.get(artist.casefold(), (artist,)))
     return restored
 
 
