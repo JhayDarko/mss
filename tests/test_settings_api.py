@@ -51,6 +51,7 @@ def test_settings_api_returns_active_and_draft_rules(monkeypatch) -> None:
                 "applied_at": "applied",
             },
             {"count": 7},
+            {"count": 3},
         ]
     )
     monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
@@ -66,6 +67,7 @@ def test_settings_api_returns_active_and_draft_rules(monkeypatch) -> None:
     assert response.json()["draft_rules"] == rules
     assert response.json()["active_version"] == 3
     assert response.json()["pending_reviews"] == 7
+    assert response.json()["pending_enrichment_reviews"] == 3
 
 
 def test_settings_api_rejects_missing_api_key(monkeypatch) -> None:
@@ -108,3 +110,68 @@ def test_save_settings_draft_rejects_stale_version(monkeypatch) -> None:
         )
 
     assert response.status_code == 409
+
+
+def test_accept_enrichment_candidate_persists_selected_recording(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    class ResolveCursor:
+        def __init__(self) -> None:
+            self.statements: list[tuple[str, tuple[object, ...]]] = []
+
+        def execute(self, query: str, params: tuple[object, ...] = ()) -> None:
+            self.statements.append((query, params))
+
+        def fetchone(self) -> dict[str, object]:
+            return {
+                "id": 14,
+                "entity_type": "track",
+                "entity_id": 25,
+                "status": "pending",
+                "candidates": [
+                    {
+                        "mbid": "recording-mbid",
+                        "duration_ms": 180000,
+                        "release_exact": True,
+                        "releases": [
+                            {
+                                "name": "Album",
+                                "mbid": "release-mbid",
+                                "release_group_mbid": "group-mbid",
+                                "date": "2021",
+                                "release_type": "Album",
+                            }
+                        ],
+                    }
+                ],
+            }
+
+    cursor = ResolveCursor()
+    monkeypatch.setattr("app._write_database", lambda operation: operation(cursor))
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/settings/enrichment-reviews/14/resolve",
+            headers={"X-API-Key": "expected-secret"},
+            json={"action": "accept", "candidate_index": 0},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "accepted"}
+    assert len(cursor.statements) == 3
+    assert "insert into public.track_enrichment" in cursor.statements[1][0]
+    assert "update public.metadata_enrichment_reviews" in cursor.statements[2][0]
+    assert cursor.statements[2][1] == ("accepted", "recording-mbid", 14)
+
+
+def test_accept_enrichment_candidate_rejects_invalid_index(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/settings/enrichment-reviews/14/resolve",
+            headers={"X-API-Key": "expected-secret"},
+            json={"action": "accept", "candidate_index": -1},
+        )
+
+    assert response.status_code == 422

@@ -1746,6 +1746,43 @@ limit 30
     cursor.execute(
         base
         + """
+select ae.country,
+       count(distinct p.id) as plays,
+       count(distinct ae.artist_id) as artists
+from filtered_plays as p
+join public.track_artists as ta on ta.track_id = p.track_id
+join public.artist_enrichment as ae on ae.artist_id = ta.artist_id
+where ae.country is not null
+group by ae.country
+order by plays desc, ae.country
+limit 30
+""",
+        params,
+    )
+    countries = list(cursor.fetchall())
+
+    cursor.execute(
+        base
+        + """
+select artist_tag.tag_value->>'name' as tag,
+       count(distinct p.id) as plays,
+       count(distinct ae.artist_id) as artists
+from filtered_plays as p
+join public.track_artists as ta on ta.track_id = p.track_id
+join public.artist_enrichment as ae on ae.artist_id = ta.artist_id
+cross join lateral jsonb_array_elements(ae.artist_tags) as artist_tag(tag_value)
+where artist_tag.tag_value->>'name' is not null
+group by artist_tag.tag_value->>'name'
+order by plays desc, tag
+limit 30
+""",
+        params,
+    )
+    artist_tags = list(cursor.fetchall())
+
+    cursor.execute(
+        base
+        + """
 select te.release_type,
        count(distinct p.id) as plays,
        count(distinct te.track_id) as tracks
@@ -1765,6 +1802,8 @@ limit 30
         "decades": decades,
         "genres": genres,
         "areas": areas,
+        "countries": countries,
+        "artist_tags": artist_tags,
         "release_types": release_types,
     }
 

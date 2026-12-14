@@ -198,9 +198,26 @@ def _ensure_schema(cursor: psycopg.Cursor) -> None:
             area text,
             artist_type text,
             begin_year smallint,
+            end_year smallint,
+            gender text,
+            country text,
+            disambiguation text,
+            artist_aliases jsonb not null default '[]'::jsonb,
+            artist_tags jsonb not null default '[]'::jsonb,
             source text not null default 'listenbrainz',
             enriched_at timestamptz not null default now()
         )
+        """
+    )
+    cursor.execute(
+        """
+        alter table public.artist_enrichment
+            add column if not exists end_year smallint,
+            add column if not exists gender text,
+            add column if not exists country text,
+            add column if not exists disambiguation text,
+            add column if not exists artist_aliases jsonb not null default '[]'::jsonb,
+            add column if not exists artist_tags jsonb not null default '[]'::jsonb
         """
     )
     cursor.execute(
@@ -220,9 +237,38 @@ def _ensure_schema(cursor: psycopg.Cursor) -> None:
     cursor.execute(
         "create index if not exists track_tags_tag_idx on public.track_tags(tag)"
     )
+    cursor.execute(
+        """
+        create table if not exists public.metadata_enrichment_reviews (
+            id bigserial primary key,
+            entity_type text not null check (entity_type in ('track', 'artist')),
+            entity_id bigint not null,
+            display_name text not null,
+            query_context jsonb not null default '{}'::jsonb,
+            candidates jsonb not null default '[]'::jsonb,
+            reason text not null,
+            status text not null default 'pending'
+                check (status in ('pending', 'accepted', 'dismissed', 'no_match')),
+            selected_mbid text,
+            created_at timestamptz not null default now(),
+            updated_at timestamptz not null default now(),
+            resolved_at timestamptz,
+            unique (entity_type, entity_id)
+        )
+        """
+    )
+    cursor.execute(
+        """
+        create index if not exists metadata_enrichment_reviews_status_idx
+        on public.metadata_enrichment_reviews(status, entity_type, created_at)
+        """
+    )
     cursor.execute("alter table public.track_enrichment enable row level security")
     cursor.execute("alter table public.artist_enrichment enable row level security")
     cursor.execute("alter table public.track_tags enable row level security")
+    cursor.execute(
+        "alter table public.metadata_enrichment_reviews enable row level security"
+    )
 
 
 def _build_export_enrichment(

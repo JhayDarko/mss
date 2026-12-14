@@ -1,38 +1,65 @@
 # Enriquecimiento de ListenBrainz/MusicBrainz
 
-El enriquecimiento usa metadatos confirmados por ListenBrainz/MusicBrainz:
+El proceso de enriquecimiento amplía el catálogo con metadatos confirmados por
+ListenBrainz/MusicBrainz:
 
 - Identificadores: recording MBID, release MBID y release-group MBID.
 - Año de lanzamiento.
 - Tipo de lanzamiento.
 - Géneros y tags.
 - Área, tipo y año de inicio del artista.
+- País, género, fecha final, desambiguación y tags del artista.
 - Portada mediante CAA ID.
 - Duración real solamente si ListenBrainz ofrece `duration_ms`; nunca se calcula
   ni se estima.
 
 ## Ejecución
 
-Primera prueba limitada:
+## Enriquecimiento MusicBrainz
+
+El proceso nuevo es reanudable y prioriza las canciones y artistas con más
+reproducciones. Para canciones usa, en este orden:
+
+1. El MBID del export de ListenBrainz, si coincide con los datos crudos de la
+   pista y la consulta detallada confirma título y artista.
+2. Búsqueda MusicBrainz con título y artistas normalizados.
+3. Búsqueda con título y artista originales si la forma corregida no produce
+   una coincidencia automática confiable.
+
+Solo se aplican automáticamente coincidencias exactas y no ambiguas. Los
+resultados dudosos se guardan en `metadata_enrichment_reviews` y se pueden
+aceptar o descartar desde Ajustes. Los casos sin resultados quedan marcados
+como `no_match` para no repetir consultas en cada ejecución; se pueden reintentar
+explícitamente.
+
+MusicBrainz limita el uso a aproximadamente una solicitud por segundo. Empieza
+con un lote pequeño:
+
+```powershell
+py -3.13 scripts/enrich_musicbrainz.py --limit 5
+```
+
+Continúa por lotes; cada ejecución salta los registros ya enriquecidos o
+pendientes de decisión:
+
+```powershell
+py -3.13 scripts/enrich_musicbrainz.py --limit 100
+```
+
+`--limit` se aplica por separado a canciones y artistas. Para ejecutar solo una
+clase de entidad, usa `--tracks-only` o `--artists-only`. Para volver a consultar
+registros marcados sin resultados, añade `--retry-no-match`. Un fallo HTTP o de
+red detiene el proceso sin registrar falsamente el caso como “sin resultados”;
+vuelve a ejecutar el comando para continuar.
+
+## Enriquecimiento por export de ListenBrainz
+
+El proceso previo sigue disponible cuando se desea cargar tags y perfiles
+mediante los endpoints de ListenBrainz:
 
 ```powershell
 py -3.13 scripts/enrich_listenbrainz.py --limit 100
 ```
-
-Continuar por bloques:
-
-```powershell
-py -3.13 scripts/enrich_listenbrainz.py --limit 500
-```
-
-Ejecutar todo el catálogo no marca cada pista automáticamente si no existe
-un MBID confirmado. El script:
-
-1. Usa solo coincidencias exactas entre el export de ListenBrainz y las pistas
-   crudas almacenadas.
-2. Consulta metadatos en lotes de 25 MBIDs.
-3. Reintenta respuestas 429 y errores transitorios.
-4. Reutiliza y completa datos existentes sin duplicarlos.
 
 La exportación completa debe existir en `out/` como
 `listenbrainz_export_<id>.zip`.

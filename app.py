@@ -736,6 +736,14 @@ def settings() -> dict[str, Any]:
             """
         )
         pending_count = cursor.fetchone()["count"]
+        cursor.execute(
+            """
+            select count(*) as count
+            from public.metadata_enrichment_reviews
+            where status = 'pending'
+            """
+        )
+        pending_enrichment_count = cursor.fetchone()["count"]
         return {
             "active_rules": config["active_rules"],
             "draft_rules": config["draft_rules"],
@@ -744,11 +752,258 @@ def settings() -> dict[str, Any]:
             "updated_at": config["updated_at"],
             "applied_at": config["applied_at"],
             "pending_reviews": pending_count,
+            "pending_enrichment_reviews": pending_enrichment_count,
             "active_rule_counts": _settings_rule_counts(config["active_rules"]),
             "draft_rule_counts": _settings_rule_counts(config["draft_rules"]),
         }
 
     return _query_database(query)
+
+
+@app.get(
+    "/api/settings/enrichment-reviews",
+    dependencies=[Depends(require_api_key)],
+)
+def settings_enrichment_reviews(
+    status: Annotated[
+        str, Query(pattern="^(pending|accepted|dismissed|no_match|all)$")
+    ] = "pending",
+    search: Annotated[str, Query(max_length=120)] = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+) -> dict[str, Any]:
+    search_pattern = f"%{search.strip()}%"
+
+    def query(cursor: Any) -> dict[str, Any]:
+        cursor.execute(
+            """
+            select id, entity_type, entity_id, display_name, query_context,
+                   candidates, reason, status, selected_mbid, created_at,
+                   count(*) over() as total_count
+            from public.metadata_enrichment_reviews
+            where (%s = 'all' or status = %s)
+              and (
+                  %s = ''
+                  or display_name ilike %s
+                  or reason ilike %s
+                  or query_context::text ilike %s
+              )
+            order by case status when 'pending' then 0 when 'no_match' then 1
+                     when 'accepted' then 2 else 3 end,
+                     created_at desc, id
+            limit %s offset %s
+            """,
+            (
+                status,
+                status,
+                search.strip(),
+                search_pattern,
+                search_pattern,
+                search_pattern,
+                limit,
+                offset,
+            ),
+        )
+        rows = list(cursor.fetchall())
+        total = rows[0]["total_count"] if rows else 0
+        for row in rows:
+            row.pop("total_count", None)
+        return {"items": rows, "total": total, "limit": limit, "offset": offset}
+
+    return _query_database(query)
+
+
+@app.post(
+    "/api/settings/enrichment-reviews/{review_id}/resolve",
+    dependencies=[Depends(require_api_key)],
+)
+def resolve_enrichment_review(
+    review_id: int,
+    payload: dict[str, Any],
+) -> dict[str, str]:
+    action = payload.get("action")
+    candidate_index = payload.get("candidate_index")
+    if action not in {"accept", "dismiss"}:
+        raise HTTPException(status_code=422, detail="La acción de revisión no es válida.")
+    if action == "accept" and (
+        isinstance(candidate_index, bool)
+        or not isinstance(candidate_index, int)
+        or candidate_index < 0
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Selecciona una coincidencia MusicBrainz válida.",
+        )
+
+    def resolve(cursor: Any) -> dict[str, str]:
+        cursor.execute(
+            """
+            select id, entity_type, entity_id, candidates, status
+            from public.metadata_enrichment_reviews
+            where id = %s
+            for update
+            """,
+            (review_id,),
+        )
+        review = cursor.fetchone()
+        if review is None or review["status"] != "pending":
+            raise HTTPException(
+                status_code=404,
+                detail="La revisión ya no está pendiente.",
+            )
+        if action == "accept":
+            candidates = review["candidates"]
+            if (
+                not isinstance(candidates, list)
+                or candidate_index >= len(candidates)
+                or not isinstance(candidates[candidate_index], dict)
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail="La coincidencia seleccionada ya no está disponible.",
+                )
+            candidate = candidates[candidate_index]
+            mbid = candidate.get("mbid")
+            if not isinstance(mbid, str) or not mbid:
+                raise HTTPException(
+                    status_code=422,
+                    detail="La coincidencia no contiene un MBID válido.",
+                )
+            selected_mbid = mbid
+            if review["entity_type"] == "track":
+                duration = candidate.get("duration_ms")
+                if isinstance(duration, bool) or not isinstance(duration, int) or duration < 0:
+                    duration = None
+                releases = candidate.get("releases")
+                releases = releases if isinstance(releases, list) else []
+                exact_releases = (
+                    [item for item in releases if isinstance(item, dict)]
+                    if candidate.get("release_exact") and len(releases) == 1
+                    else []
+                )
+                release = exact_releases[0] if len(exact_releases) == 1 else {}
+                release_id = release.get("mbid")
+                release_id = release_id if isinstance(release_id, str) else None
+                release_group_id = release.get("release_group_mbid")
+                release_group_id = (
+                    release_group_id if isinstance(release_group_id, str) else None
+                )
+                release_type = release.get("release_type")
+                release_type = release_type if isinstance(release_type, str) else None
+                date_value = release.get("date")
+                release_year = None
+                if isinstance(date_value, str) and len(date_value) >= 4:
+                    try:
+                        release_year = int(date_value[:4])
+                    except ValueError:
+                        release_year = None
+                cursor.execute(
+                    """
+                    insert into public.track_enrichment (
+                        track_id, recording_mbid, release_mbid, release_group_mbid,
+                        duration_ms, release_year, release_type, source
+                    )
+                    values (%s, %s, %s, %s, %s, %s, %s, 'musicbrainz-review')
+                    on conflict (track_id) do update set
+                        recording_mbid = excluded.recording_mbid,
+                        release_mbid = coalesce(excluded.release_mbid, track_enrichment.release_mbid),
+                        release_group_mbid = coalesce(excluded.release_group_mbid, track_enrichment.release_group_mbid),
+                        duration_ms = coalesce(excluded.duration_ms, track_enrichment.duration_ms),
+                        release_year = coalesce(excluded.release_year, track_enrichment.release_year),
+                        release_type = coalesce(excluded.release_type, track_enrichment.release_type),
+                        source = 'musicbrainz-review',
+                        enriched_at = now()
+                    """,
+                    (
+                        review["entity_id"],
+                        mbid,
+                        release_id,
+                        release_group_id,
+                        duration,
+                        release_year,
+                        release_type,
+                    ),
+                )
+            else:
+                area = candidate.get("area")
+                artist_type = candidate.get("artist_type")
+                gender = candidate.get("gender")
+                country = candidate.get("country")
+                disambiguation = candidate.get("disambiguation")
+                begin_year = candidate.get("begin_year")
+                end_year = candidate.get("end_year")
+                begin_year = begin_year if isinstance(begin_year, int) and not isinstance(begin_year, bool) else None
+                end_year = end_year if isinstance(end_year, int) and not isinstance(end_year, bool) else None
+                aliases = candidate.get("aliases")
+                tags = candidate.get("tags")
+                cursor.execute(
+                    """
+                    insert into public.artist_enrichment (
+                        artist_id, artist_mbid, area, artist_type, begin_year,
+                        end_year, gender, country, disambiguation, artist_aliases,
+                        artist_tags, source
+                    )
+                    values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, 'musicbrainz-review')
+                    on conflict (artist_id) do update set
+                        artist_mbid = excluded.artist_mbid,
+                        area = coalesce(excluded.area, artist_enrichment.area),
+                        artist_type = coalesce(excluded.artist_type, artist_enrichment.artist_type),
+                        begin_year = coalesce(excluded.begin_year, artist_enrichment.begin_year),
+                        end_year = coalesce(excluded.end_year, artist_enrichment.end_year),
+                        gender = coalesce(excluded.gender, artist_enrichment.gender),
+                        country = coalesce(excluded.country, artist_enrichment.country),
+                        disambiguation = coalesce(excluded.disambiguation, artist_enrichment.disambiguation),
+                        artist_aliases = case
+                            when excluded.artist_aliases = '[]'::jsonb then artist_enrichment.artist_aliases
+                            else excluded.artist_aliases
+                        end,
+                        artist_tags = case
+                            when excluded.artist_tags = '[]'::jsonb then artist_enrichment.artist_tags
+                            else excluded.artist_tags
+                        end,
+                        source = 'musicbrainz-review',
+                        enriched_at = now()
+                    """,
+                    (
+                        review["entity_id"],
+                        mbid,
+                        area if isinstance(area, str) else None,
+                        artist_type if isinstance(artist_type, str) else None,
+                        begin_year,
+                        end_year,
+                        gender if isinstance(gender, str) else None,
+                        country if isinstance(country, str) else None,
+                        disambiguation if isinstance(disambiguation, str) else None,
+                        json.dumps(
+                            aliases if isinstance(aliases, list) else [],
+                            ensure_ascii=False,
+                        ),
+                        json.dumps(
+                            tags if isinstance(tags, list) else [],
+                            ensure_ascii=False,
+                        ),
+                    ),
+                )
+        else:
+            selected_mbid = None
+        cursor.execute(
+            """
+            update public.metadata_enrichment_reviews
+            set status = %s,
+                selected_mbid = %s,
+                updated_at = now(),
+                resolved_at = now()
+            where id = %s
+            """,
+            (
+                "accepted" if action == "accept" else "dismissed",
+                selected_mbid,
+                review_id,
+            ),
+        )
+        return {"status": "accepted" if action == "accept" else "dismissed"}
+
+    return _write_database(resolve)
 
 
 @app.get("/api/settings/reviews", dependencies=[Depends(require_api_key)])

@@ -49,6 +49,9 @@
     let settingsReviewOffset = 0;
     let settingsReviewTotal = 0;
     let settingsReviewItems = [];
+    let settingsEnrichmentReviewOffset = 0;
+    let settingsEnrichmentReviewTotal = 0;
+    let settingsEnrichmentReviewItems = [];
     let settingsTrackSearchResults = [];
     let settingsTrackSearchTimer = null;
     let settingsReviewSearchTimer = null;
@@ -1799,6 +1802,16 @@
         { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
         { label: "Artistas", key: "artists", numeric: true, format: formatNumber }
       ]);
+      renderPaginatedTable("enrichment-countries-table", enrichment.countries || [], [
+        { label: "País", key: "country" },
+        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
+        { label: "Artistas", key: "artists", numeric: true, format: formatNumber }
+      ]);
+      renderPaginatedTable("enrichment-artist-tags-table", enrichment.artist_tags || [], [
+        { label: "Tag de artista", key: "tag" },
+        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
+        { label: "Artistas", key: "artists", numeric: true, format: formatNumber }
+      ]);
       renderPaginatedTable("enrichment-types-table", enrichment.release_types || [], [
         { label: "Tipo de lanzamiento", key: "release_type" },
         { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
@@ -2013,6 +2026,7 @@
       } : settingsData.draft_rule_counts;
       const cards = [
         ["Pendientes", pending],
+        ["Metadatos por revisar", settingsData.pending_enrichment_reviews || 0],
         ["Correcciones puntuales", counts.track_overrides],
         ["Alias", counts.artist_aliases],
         ["Reglas activas", settingsData.active_version]
@@ -2148,6 +2162,96 @@
       renderSettingsReviews();
     }
 
+    function renderEnrichmentReviews() {
+      const container = document.getElementById("settings-enrichment-review-list");
+      if (!settingsEnrichmentReviewItems.length) {
+        container.innerHTML = '<p class="settings-empty">No hay resultados para este filtro.</p>';
+      } else {
+        container.innerHTML = settingsEnrichmentReviewItems.map(item => {
+          const candidates = Array.isArray(item.candidates) ? item.candidates : [];
+          const candidateMarkup = candidates.map((candidate, index) => {
+            const details = item.entity_type === "track"
+              ? [
+                Array.isArray(candidate.artist_credit) ? candidate.artist_credit.join(" · ") : "",
+                Array.isArray(candidate.releases)
+                  ? candidate.releases.map(release => release.name).filter(Boolean).join(" · ")
+                  : ""
+              ].filter(Boolean).join(" — ")
+              : [
+                candidate.area,
+                candidate.artist_type,
+                candidate.begin_year ? `Desde ${candidate.begin_year}` : "",
+                candidate.disambiguation,
+                Array.isArray(candidate.aliases) ? candidate.aliases.join(" · ") : ""
+              ].filter(Boolean).join(" — ");
+            const confidence = Number.isFinite(candidate.score)
+              ? ` · puntuación ${candidate.score}`
+              : "";
+            return `
+              <div class="settings-review-card">
+                <div class="settings-review-copy">
+                  <div class="settings-review-title">${escapeHtml(candidate.name || "Candidato sin nombre")}${confidence}</div>
+                  <div class="settings-review-raw">MBID: ${escapeHtml(candidate.mbid || "no disponible")} · consulta ${escapeHtml(candidate.search_form || "artista")}</div>
+                  <div class="settings-review-raw">${escapeHtml(details || "Sin metadatos adicionales")}</div>
+                  ${candidate.title_exact === false || candidate.artists_exact === false
+                    ? '<p class="settings-review-reason">El título o los artistas no coinciden exactamente; verifica antes de aceptar.</p>'
+                    : ""}
+                </div>
+                ${item.status === "pending" ? `
+                  <div class="settings-review-actions">
+                    <button class="primary-button" type="button" data-settings-action="accept-enrichment" data-review-id="${item.id}" data-candidate-index="${index}">Usar coincidencia</button>
+                  </div>
+                ` : ""}
+              </div>
+            `;
+          }).join("");
+          const statusLabel = {
+            pending: "Pendiente",
+            accepted: "Aceptada",
+            dismissed: "Descartada",
+            no_match: "Sin coincidencias"
+          }[item.status] || item.status;
+          return `
+            <article class="settings-review-card">
+              <div class="settings-review-copy">
+                <div class="settings-review-title">${escapeHtml(item.display_name)} <span>${item.entity_type === "track" ? "Canción" : "Artista"} · ${escapeHtml(statusLabel)}</span></div>
+                <div class="settings-review-raw">${escapeHtml(item.reason)}</div>
+                ${item.selected_mbid ? `<p class="settings-accepted-note">MBID seleccionado: ${escapeHtml(item.selected_mbid)}</p>` : ""}
+                ${candidates.length ? `<div class="settings-review-list">${candidateMarkup}</div>` : ""}
+              </div>
+              ${item.status === "pending" && candidates.length ? `
+                <div class="settings-review-actions">
+                  <button class="secondary-button" type="button" data-settings-action="dismiss-enrichment" data-review-id="${item.id}">Descartar</button>
+                </div>
+              ` : ""}
+            </article>
+          `;
+        }).join("");
+      }
+      const page = Math.floor(settingsEnrichmentReviewOffset / 25) + 1;
+      const pages = Math.max(1, Math.ceil(settingsEnrichmentReviewTotal / 25));
+      document.getElementById("settings-enrichment-review-pager").innerHTML = `
+        <span>${numberFormat.format(settingsEnrichmentReviewTotal)} resultados · página ${page} de ${pages}</span>
+        <div>
+          <button class="secondary-button" type="button" data-settings-action="enrichment-previous" ${settingsEnrichmentReviewOffset <= 0 ? "disabled" : ""}>Anterior</button>
+          <button class="secondary-button" type="button" data-settings-action="enrichment-next" ${settingsEnrichmentReviewOffset + 25 >= settingsEnrichmentReviewTotal ? "disabled" : ""}>Siguiente</button>
+        </div>
+      `;
+    }
+
+    async function loadSettingsEnrichmentReviews() {
+      const params = new URLSearchParams({
+        status: document.getElementById("settings-enrichment-status").value,
+        search: document.getElementById("settings-enrichment-search").value.trim(),
+        limit: "25",
+        offset: String(settingsEnrichmentReviewOffset)
+      });
+      const result = await settingsFetch("/enrichment-reviews", { query: params.toString() });
+      settingsEnrichmentReviewItems = result.items;
+      settingsEnrichmentReviewTotal = result.total;
+      renderEnrichmentReviews();
+    }
+
     function renderSettingsTrackSearch() {
       const container = document.getElementById("settings-track-search-results");
       if (!settingsTrackSearchResults.length) {
@@ -2185,6 +2289,7 @@
         clearSettingsPreview();
         renderSettings();
         await loadSettingsReviews();
+        await loadSettingsEnrichmentReviews();
         document.getElementById("settings-track-search-results").innerHTML =
           '<p class="settings-empty">Escribe parte del título o artista para buscar.</p>';
       } finally {
@@ -2218,6 +2323,7 @@
         if (activeTab === "panel-settings") {
           if (settingsDirty && settingsDraft) {
             await loadSettingsReviews();
+            await loadSettingsEnrichmentReviews();
             renderSettingsSummary();
           } else {
             await loadSettingsPanel();
@@ -2431,6 +2537,28 @@
       setSettingsStatus("Revisión marcada como aceptada.", "ready");
     }
 
+    async function resolveEnrichmentReview(reviewId, action, candidateIndex) {
+      if (action === "accept" && !window.confirm(
+        "¿Guardar este MBID como la coincidencia elegida? Los detalles se completan al reanudar el enriquecimiento."
+      )) {
+        return;
+      }
+      await settingsFetch(`/enrichment-reviews/${reviewId}/resolve`, {
+        method: "POST",
+        body: action === "accept"
+          ? { action, candidate_index: candidateIndex }
+          : { action }
+      });
+      const current = await settingsFetch();
+      settingsData.pending_enrichment_reviews = current.pending_enrichment_reviews;
+      renderSettingsSummary();
+      await loadSettingsEnrichmentReviews();
+      setSettingsStatus(
+        action === "accept" ? "Coincidencia MusicBrainz aplicada." : "Coincidencia descartada.",
+        "ready"
+      );
+    }
+
     function addSearchResultCorrection(index) {
       const item = settingsTrackSearchResults[index];
       if (!item) return;
@@ -2493,6 +2621,7 @@
       const action = button.dataset.settingsAction;
       const index = Number(button.dataset.index);
       const trackId = Number(button.dataset.trackId);
+      const enrichmentReviewId = Number(button.dataset.reviewId);
       if (action === "add-known-artist") {
         addRule("known_artists", "");
       } else if (action === "add-alias") {
@@ -2531,6 +2660,20 @@
       } else if (action === "reviews-next") {
         settingsReviewOffset += 25;
         await loadSettingsReviews();
+      } else if (action === "accept-enrichment") {
+        await resolveEnrichmentReview(
+          enrichmentReviewId,
+          "accept",
+          Number(button.dataset.candidateIndex)
+        );
+      } else if (action === "dismiss-enrichment") {
+        await resolveEnrichmentReview(enrichmentReviewId, "dismiss");
+      } else if (action === "enrichment-previous") {
+        settingsEnrichmentReviewOffset = Math.max(0, settingsEnrichmentReviewOffset - 25);
+        await loadSettingsEnrichmentReviews();
+      } else if (action === "enrichment-next") {
+        settingsEnrichmentReviewOffset += 25;
+        await loadSettingsEnrichmentReviews();
       } else if (action === "add-search-correction") {
         addSearchResultCorrection(index);
       }
@@ -2723,6 +2866,12 @@
         switchSettingsView(tabs[next].dataset.settingsView);
       });
     });
+    document.getElementById("settings-enrichment-status").addEventListener("change", () => {
+      settingsEnrichmentReviewOffset = 0;
+      loadSettingsEnrichmentReviews().catch(error => {
+        setSettingsStatus(error instanceof Error ? error.message : "No se pudieron cargar las revisiones de metadatos.", "error");
+      });
+    });
     document.getElementById("panel-settings").addEventListener("click", async event => {
       const button = event.target.closest("[data-settings-action]");
       if (!button || button.disabled) return;
@@ -2757,6 +2906,14 @@
           settingsReviewOffset = 0;
           loadSettingsReviews().catch(error => {
             setSettingsStatus(error instanceof Error ? error.message : "No se pudieron buscar revisiones.", "error");
+          });
+        }, 250);
+      } else if (target.id === "settings-enrichment-search") {
+        clearTimeout(settingsReviewSearchTimer);
+        settingsReviewSearchTimer = setTimeout(() => {
+          settingsEnrichmentReviewOffset = 0;
+          loadSettingsEnrichmentReviews().catch(error => {
+            setSettingsStatus(error instanceof Error ? error.message : "No se pudieron buscar metadatos.", "error");
           });
         }, 250);
       }

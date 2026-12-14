@@ -81,6 +81,12 @@ create table artist_enrichment (
     area text,
     artist_type text,
     begin_year smallint,
+    end_year smallint,
+    gender text,
+    country text,
+    disambiguation text,
+    artist_aliases jsonb not null default '[]'::jsonb,
+    artist_tags jsonb not null default '[]'::jsonb,
     source text not null default 'listenbrainz',
     enriched_at timestamptz not null default now()
 );
@@ -118,3 +124,23 @@ create table track_review_decisions (
 create index track_review_decisions_status_idx
     on track_review_decisions(status, updated_at desc);
 alter table track_review_decisions enable row level security;
+
+create table metadata_enrichment_reviews (
+    id bigserial primary key,
+    entity_type text not null check (entity_type in ('track', 'artist')),
+    entity_id bigint not null,
+    display_name text not null,
+    query_context jsonb not null default '{}'::jsonb,
+    candidates jsonb not null default '[]'::jsonb,
+    reason text not null,
+    status text not null default 'pending'
+        check (status in ('pending', 'accepted', 'dismissed', 'no_match')),
+    selected_mbid text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    resolved_at timestamptz,
+    unique (entity_type, entity_id)
+);
+create index metadata_enrichment_reviews_status_idx
+    on metadata_enrichment_reviews(status, entity_type, created_at);
+alter table metadata_enrichment_reviews enable row level security;

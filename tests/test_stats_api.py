@@ -769,7 +769,7 @@ def test_dashboard_assets_are_served_separately() -> None:
         script = client.get("/app.v1.js")
 
     assert 'href="/styles.v1.css?v=5.4"' in response.text
-    assert 'src="/app.v1.js?v=5.4"' in response.text
+    assert 'src="/app.v1.js?v=5.5"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -796,11 +796,11 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/styles.v1.css?v=5.4")
-        script = client.get("/app.v1.js?v=5.4")
+        script = client.get("/app.v1.js?v=5.5")
         chart = client.get("/vendor/chart.umd.min.js")
 
     assert 'href="/styles.v1.css?v=5.4"' in response.text
-    assert 'src="/app.v1.js?v=5.4"' in response.text
+    assert 'src="/app.v1.js?v=5.5"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200

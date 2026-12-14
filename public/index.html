@@ -627,9 +627,14 @@
             <div class="table-wrap" id="enrichment-genres-table"></div>
           </article>
           <article class="panel col-6">
-            <div class="panel-header"><div><h3>Origen de artistas y tipos</h3><p>Área geográfica y formato de lanzamiento enriquecido.</p></div></div>
+            <div class="panel-header"><div><h3>Origen y perfiles de artistas</h3><p>Área, país y tags asociados a los artistas escuchados.</p></div></div>
             <div class="table-wrap" id="enrichment-areas-table"></div>
-            <div class="table-wrap" id="enrichment-types-table" style="margin-top:12px"></div>
+            <div class="table-wrap" id="enrichment-countries-table" style="margin-top:12px"></div>
+            <div class="table-wrap" id="enrichment-artist-tags-table" style="margin-top:12px"></div>
+          </article>
+          <article class="panel col-6">
+            <div class="panel-header"><div><h3>Tipos de lanzamiento</h3><p>Formato de los lanzamientos enriquecidos.</p></div></div>
+            <div class="table-wrap" id="enrichment-types-table"></div>
           </article>
         </div>
       </section>
@@ -663,6 +668,27 @@
         </div>
 
         <div class="settings-view" id="settings-view-reviews" role="tabpanel" aria-labelledby="settings-tab-reviews" data-settings-panel="reviews">
+          <article class="panel">
+            <div class="panel-header settings-panel-header">
+              <div><h3>Enriquecimiento MusicBrainz</h3><p>Las coincidencias exactas se guardan automáticamente. Revisa aquí las ambiguas; puedes aceptar un resultado o descartarlo. Los registros sin resultados quedan identificados para reintentos manuales.</p></div>
+              <div class="settings-search">
+                <label for="settings-enrichment-search">Buscar</label>
+                <input id="settings-enrichment-search" type="search" placeholder="Canción, artista o motivo">
+              </div>
+              <div class="settings-search">
+                <label for="settings-enrichment-status">Estado</label>
+                <select id="settings-enrichment-status">
+                  <option value="pending">Pendientes</option>
+                  <option value="no_match">Sin coincidencias</option>
+                  <option value="accepted">Aceptadas</option>
+                  <option value="dismissed">Descartadas</option>
+                  <option value="all">Todas</option>
+                </select>
+              </div>
+            </div>
+            <div class="settings-review-list" id="settings-enrichment-review-list"></div>
+            <div class="table-pager" id="settings-enrichment-review-pager"></div>
+          </article>
           <article class="panel">
             <div class="panel-header settings-panel-header">
               <div><h3>Reproducciones pendientes</h3><p>Corrige el título o los créditos para crear una regla puntual, o acepta la revisión si el registro es correcto.</p></div>
@@ -759,6 +785,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script defer src="/app.v1.js?v=5.4"></script>
+  <script defer src="/app.v1.js?v=5.5"></script>
 </body>
 </html>
