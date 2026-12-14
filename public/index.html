@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/styles.v1.css?v=5.1">
+  <link rel="stylesheet" href="/styles.v1.css?v=5.2">
 </head>
 <body>
   <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
@@ -61,7 +61,7 @@
     <section class="hero" id="overview">
       <div class="hero-copy">
         <div class="eyebrow" id="period-label">TU HISTORIA MUSICAL</div>
-        <h1>Tu música,<br>en datos.</h1>
+        <h1 class="sr-only">Tu música, en datos.</h1>
         <p id="hero-description">Un resumen de lo que has escuchado, los artistas que descubriste y las canciones que volvieron una y otra vez.</p>
         <div class="hero-number" id="hero-plays">—</div>
         <div class="hero-number-label">reproducciones en el periodo seleccionado</div>
@@ -109,6 +109,21 @@
         <button class="period-chip" type="button" data-range="year" aria-pressed="false">Este año</button>
         <button class="period-chip" type="button" data-range="all" aria-pressed="true">Siempre</button>
       </div>
+      <details class="custom-range" id="custom-range">
+        <summary id="custom-range-toggle">Personalizado</summary>
+        <div class="custom-range-popover">
+          <div class="filter-group">
+            <label for="from-date">Fechas personalizadas</label>
+            <div class="filter-dates">
+              <input id="from-date" type="date" aria-label="Desde">
+              <span class="filter-date-separator" aria-hidden="true">a</span>
+              <input id="to-date" type="date" aria-label="Hasta">
+            </div>
+          </div>
+          <button class="secondary-button" id="clear-date-filter" type="button">Limpiar fechas</button>
+          <p class="filter-feedback" id="filter-feedback" aria-live="polite">Selecciona ambas fechas para aplicar un periodo personalizado.</p>
+        </div>
+      </details>
       <div class="filter-group filter-period-native">
         <label for="range-select">Periodo</label>
         <select id="range-select">
@@ -121,19 +136,6 @@
           <option value="year">Este año</option>
         </select>
       </div>
-      <div class="filter-group">
-        <label>Fechas personalizadas</label>
-        <div class="filter-dates">
-          <input id="from-date" type="date" aria-label="Desde">
-          <span class="filter-date-separator" aria-hidden="true">a</span>
-          <input id="to-date" type="date" aria-label="Hasta">
-        </div>
-      </div>
-      <div class="filter-group actions-filter">
-        <label for="clear-date-filter">Acciones</label>
-        <button class="secondary-button" id="clear-date-filter" type="button">Limpiar fechas</button>
-      </div>
-      <p class="filter-feedback" id="filter-feedback" aria-live="polite">Los filtros se actualizan automáticamente.</p>
     </section>
     <span class="scope-badge" id="scope-badge">Sigue el filtro seleccionado</span>
     <div class="error" id="page-error" role="alert">
@@ -168,6 +170,13 @@
         <div class="metric-note">reproducciones por día activo</div>
       </article>
     </section>
+    <nav class="section-nav" role="tablist" aria-label="Secciones de estadísticas">
+      <button class="tab-button" id="tab-rhythm" role="tab" type="button" aria-controls="panel-rhythm" aria-selected="true"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"></path></svg><span>Hábitos</span></button>
+      <button class="tab-button" id="tab-rankings" role="tab" type="button" aria-controls="panel-rankings" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19V9m8 10V5m8 14v-7"></path></svg><span>Rankings</span></button>
+      <button class="tab-button" id="tab-reports" role="tab" type="button" aria-controls="panel-reports" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4m8-4v4M8 11h8m-8 4h6"></path></svg><span>Historial</span></button>
+      <button class="tab-button" id="tab-explore" role="tab" type="button" aria-controls="panel-explore" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Zm7 12 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"></path></svg><span>Descubrir</span></button>
+      <button class="tab-button" id="tab-insights" role="tab" type="button" aria-controls="panel-insights" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span>Avanzado</span></button>
+    </nav>
     <details class="more-metrics">
       <summary>Más métricas <span>(7)</span></summary>
       <div class="overview-grid overview-grid--secondary" aria-label="Otras métricas del periodo">
@@ -208,14 +217,6 @@
       </article>
       </div>
     </details>
-
-    <nav class="section-nav" role="tablist" aria-label="Secciones de estadísticas">
-      <button class="tab-button" id="tab-rhythm" role="tab" type="button" aria-controls="panel-rhythm" aria-selected="true"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"></path></svg><span>Hábitos</span></button>
-      <button class="tab-button" id="tab-rankings" role="tab" type="button" aria-controls="panel-rankings" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19V9m8 10V5m8 14v-7"></path></svg><span>Rankings</span></button>
-      <button class="tab-button" id="tab-reports" role="tab" type="button" aria-controls="panel-reports" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4m8-4v4M8 11h8m-8 4h6"></path></svg><span>Historial</span></button>
-      <button class="tab-button" id="tab-explore" role="tab" type="button" aria-controls="panel-explore" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Zm7 12 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"></path></svg><span>Descubrir</span></button>
-      <button class="tab-button" id="tab-insights" role="tab" type="button" aria-controls="panel-insights" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span>Avanzado</span></button>
-    </nav>
 
     <div class="tab-panel active" id="panel-rhythm" data-scope="filtered" role="tabpanel" aria-labelledby="tab-rhythm">
     <section id="habits">
@@ -413,7 +414,7 @@
           <div id="streak-summary"></div>
           <div class="table-wrap" id="artist-streaks-table"></div>
         </article>
-        <article class="panel col-6">
+        <article class="panel col-12">
           <div class="panel-header">
             <div><h3>Constancia en el #1</h3><p>Semanas ISO completas o meses completos; el periodo en curso no cuenta. Empates: orden alfabético.</p></div>
             <select class="panel-control" id="leader-period" aria-label="Periodo del ranking de líderes">
@@ -661,6 +662,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script defer src="/app.v1.js?v=5.1"></script>
+  <script defer src="/app.v1.js?v=5.2"></script>
 </body>
 </html>

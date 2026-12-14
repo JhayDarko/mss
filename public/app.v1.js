@@ -1142,8 +1142,6 @@
         ["Día más activo", records.day, record => `${formatDate(record.period)} · ${formatNumber(record.plays)} reproducciones`],
         ["Mes más activo", records.month, record => `${formatDate(record.period)} · ${formatNumber(record.plays)} reproducciones`],
         ["Año más activo", records.year, record => `${record.period.slice(0, 4)} · ${formatNumber(record.plays)} reproducciones`],
-        ["Hora favorita", records.hour, record => `${String(record.period).padStart(2, "0")}:00 · ${formatNumber(record.plays)} reproducciones`],
-        ["Día favorito", records.weekday, record => `${weekdays[record.period - 1]} · ${formatNumber(record.plays)} reproducciones`],
         ["Día más diverso", records.most_artists_day, record => `${formatDate(record.period)} · ${formatNumber(record.artists)} artistas`]
       ];
       const container = document.getElementById("records-grid");
@@ -2151,6 +2149,16 @@
     }
     const fromDate = document.getElementById("from-date");
     const toDate = document.getElementById("to-date");
+    const customRange = document.getElementById("custom-range");
+    customRange.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || !customRange.open) return;
+      event.preventDefault();
+      customRange.open = false;
+      customRange.querySelector("summary").focus({ preventScroll: true });
+    });
+    document.addEventListener("pointerdown", event => {
+      if (customRange.open && !customRange.contains(event.target)) customRange.open = false;
+    });
     function updateCustomRange() {
       const from = fromDate.value;
       const to = toDate.value;

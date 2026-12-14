@@ -176,6 +176,7 @@ def main() -> None:
                 page = browser.new_page()
                 page.add_init_script(
                     "localStorage.setItem('mss-api-key', 'visual-smoke-key');"
+                    "localStorage.setItem('mss-active-tab', 'tab-rhythm');"
                 )
                 mock_state: dict[str, Any] = {
                     "hold": False,
@@ -222,6 +223,50 @@ def main() -> None:
                         ".overview-grid:not(.overview-grid--secondary) > .metric-card"
                     ).count() != 5:
                         raise AssertionError("The dashboard should show five primary metrics.")
+                    if page.locator("#custom-range").count() != 1:
+                        raise AssertionError("Custom date filters should use one popover.")
+                    custom_range = page.locator("#custom-range")
+                    custom_range.locator("summary").click()
+                    if not page.locator("#from-date").is_visible():
+                        raise AssertionError("The custom date popover did not open.")
+                    page.keyboard.press("Escape")
+                    if custom_range.evaluate("(details) => details.open"):
+                        raise AssertionError("Escape did not close the custom date popover.")
+                    if page.locator("#from-date").is_visible():
+                        raise AssertionError("The closed custom date popover remains visible.")
+                    page.locator("#custom-range-toggle").evaluate("(summary) => summary.blur()")
+                    if label == "desktop":
+                        first_screen = page.evaluate(
+                            """() => ({
+                              tabsTop: document.querySelector(".section-nav")
+                                .getBoundingClientRect().top,
+                              heroHeight: document.querySelector(".hero")
+                                .getBoundingClientRect().height,
+                              nowPlayingHeight: document.querySelector(".now-playing-card")
+                                .getBoundingClientRect().height,
+                              filterPosition: getComputedStyle(
+                                document.querySelector(".filters")
+                              ).position,
+                              primaryMetricColumns: getComputedStyle(
+                                document.querySelector(
+                                  ".overview-grid:not(.overview-grid--secondary)"
+                                )
+                              ).gridTemplateColumns.split(" ").length
+                            })"""
+                        )
+                        if (
+                            first_screen["tabsTop"] > 450
+                            or first_screen["heroHeight"] > 140
+                            or first_screen["nowPlayingHeight"] > 64
+                            or first_screen["filterPosition"] != "sticky"
+                            or first_screen["primaryMetricColumns"] != 5
+                        ):
+                            raise AssertionError(
+                                f"The desktop first-screen layout is too tall: {first_screen}"
+                            )
+                    page.screenshot(
+                        path=str(output_dir / f"{label}-first-screen.png"),
+                    )
                     more_metrics = page.locator(".more-metrics")
                     more_metrics.locator("summary").click()
                     if more_metrics.locator(".metric-card").count() != 7:
@@ -310,6 +355,10 @@ def main() -> None:
                         ):
                             raise AssertionError(
                                 f"Mobile controls are clipped or too small to tap: {layout}"
+                            )
+                        if custom_range.evaluate("(details) => details.open"):
+                            raise AssertionError(
+                                f"The custom date popover reopened unexpectedly at {label}."
                             )
                         page.screenshot(
                             path=str(output_dir / f"{label}-{tab_id.removeprefix('tab-')}.png"),
@@ -425,7 +474,7 @@ def main() -> None:
         server_thread.join(timeout=10)
         if server_thread.is_alive():
             raise RuntimeError("The local dashboard server did not stop.")
-    print(f"Saved 10 screenshots to {output_dir}")
+    print(f"Saved {len(tabs) * 2 + 2} screenshots to {output_dir}")
 
 
 if __name__ == "__main__":
