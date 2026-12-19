@@ -1,4 +1,4 @@
-import { createApiClient } from "./api.js?v=6.0";
+import { createApiClient } from "./api.js?v=6.1";
 import {
   formatArtists,
   formatDate,
@@ -9,21 +9,21 @@ import {
   formatNumber,
   metricLabel,
   metricValue
-} from "./format.js?v=6.0";
-import { drawChart as drawChartModule } from "./charts.js?v=6.0";
-import { dashboardState } from "./state.js?v=6.0";
+} from "./format.js?v=6.1";
+import { drawChart as drawChartModule } from "./charts.js?v=6.1";
+import { dashboardState } from "./state.js?v=6.1";
 import {
   renderEmptyState as renderEmptyStateUi,
   setPanelBusy as setPanelBusyUi,
   showPanelEmpty as showPanelEmptyUi,
   showPanelError as showPanelErrorUi
-} from "./ui/states.js?v=6.0";
-import { renderRankList as renderRankListUi } from "./ui/rank-list.js?v=6.0";
-import { renderStatCards as renderStatCardsUi } from "./ui/stat-card.js?v=6.0";
-import { setDashboardInert } from "./ui/dialog.js?v=6.0";
-import { attachRovingTabNavigation } from "./ui/tabs.js?v=6.0";
-import { getRangeParams } from "./ui/period.js?v=6.0";
-import { getViewByPanelId } from "./views/registry.js?v=6.0";
+} from "./ui/states.js?v=6.1";
+import { renderRankList as renderRankListUi } from "./ui/rank-list.js?v=6.1";
+import { renderStatCards as renderStatCardsUi } from "./ui/stat-card.js?v=6.1";
+import { setDashboardInert } from "./ui/dialog.js?v=6.1";
+import { attachRovingTabNavigation } from "./ui/tabs.js?v=6.1";
+import { getRangeParams } from "./ui/period.js?v=6.1";
+import { getViewByPanelId } from "./views/registry.js?v=6.1";
 
     const gate = document.getElementById("key-gate");
     const keyInput = document.getElementById("api-key");
@@ -3287,6 +3287,17 @@ ed_at: new Date().toISOString(),
         activateRankingTab(rankingTabButtons[nextIndex], { focus: true });
       });
     }
+    document.querySelectorAll(".summary-more-link").forEach(button => {
+      button.addEventListener("click", () => {
+        const targetTab = document.getElementById(button.dataset.tabTarget);
+        const rankingTarget = document.getElementById(button.dataset.rankingTarget);
+        if (!(targetTab instanceof HTMLButtonElement) || !(rankingTarget instanceof HTMLButtonElement)) {
+          throw new Error("El destino del enlace de ranking no existe.");
+        }
+        activateRankingTab(rankingTarget);
+        activateTab(targetTab);
+      });
+    });
     const historyTabButtons = [...document.querySelectorAll('.history-segments [role="tab"]')];
     function activateHistoryTab(button, { focus = false } = {}) {
       for (const item of historyTabButtons) {

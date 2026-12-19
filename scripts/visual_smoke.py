@@ -681,6 +681,51 @@ def main() -> None:
                           return chart && chart.data.datasets[0].data.some(value => value > 0);
                         }"""
                     )
+                    recent_width_ratio = page.evaluate(
+                        """() => {
+                          const parent = document.querySelector("#summary-panels").getBoundingClientRect();
+                          const recent = document.querySelector("#summary-recent").getBoundingClientRect();
+                          return recent.width / parent.width;
+                        }"""
+                    )
+                    if recent_width_ratio < 0.95:
+                        raise AssertionError(
+                            "Latest listens should use the full summary row; "
+                            f"got {recent_width_ratio:.2%}."
+                        )
+                    if label == "desktop":
+                        for ranking_target in (
+                            "rank-tab-artists",
+                            "rank-tab-tracks",
+                            "rank-tab-albums",
+                        ):
+                            page.locator("#tab-summary").click()
+                            page.locator(
+                                f'.summary-more-link[data-ranking-target="{ranking_target}"]'
+                            ).click()
+                            page.wait_for_function(
+                                """target => {
+                                  const mainTab = document.querySelector("#tab-rankings");
+                                  const rankingTab = document.getElementById(target);
+                                  return mainTab?.getAttribute("aria-selected") === "true"
+                                    && rankingTab?.getAttribute("aria-selected") === "true";
+                                }""",
+                                arg=ranking_target,
+                            )
+                        ranking_panel_width_ratio = page.evaluate(
+                            """() => {
+                              const layout = document.querySelector(".ranking-layout").getBoundingClientRect();
+                              const panel = document.querySelector("#obsessions-table")
+                                .closest(".panel").getBoundingClientRect();
+                              return panel.width / layout.width;
+                            }"""
+                        )
+                        if ranking_panel_width_ratio < 0.95:
+                            raise AssertionError(
+                                "The remaining ranking panel should use the full row; "
+                                f"got {ranking_panel_width_ratio:.2%}."
+                            )
+                        page.locator("#tab-summary").click()
                     page.locator("#tab-rhythm").click()
                     page.wait_for_function(
                         "document.querySelectorAll('#listening-heatmap .heat-cell').length > 0"
@@ -825,6 +870,17 @@ def main() -> None:
                                   return chart && chart.data.datasets[0].data.some(value => value > 0);
                                 }"""
                             )
+                            discovery_width_ratio = page.locator(
+                                "#new-artists-table"
+                            ).evaluate(
+                                """element => element.closest(".panel").getBoundingClientRect().width
+                                  / document.querySelector("#panel-explore").getBoundingClientRect().width"""
+                            )
+                            if discovery_width_ratio < 0.95:
+                                raise AssertionError(
+                                    "The discovery table should use the full row; "
+                                    f"got {discovery_width_ratio:.2%}."
+                                )
                         if tab_id == "tab-reports":
                             page.locator("#history-tab-reports").click()
                             load_more = page.locator("#load-more-reports")

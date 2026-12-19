@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/css/main.css?v=6.0">
+  <link rel="stylesheet" href="/css/main.css?v=6.1">
 </head>
 <body>
   <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
@@ -82,15 +82,15 @@
       <div class="layout summary-layout" id="summary-panels">
         <div class="summary-rankings layout" id="summary-rankings">
           <article class="panel col-4">
-            <div class="panel-header"><div><h3>Artistas favoritos</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings">Ver todo →</button></div>
+            <div class="panel-header"><div><h3>Artistas favoritos</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings" data-ranking-target="rank-tab-artists">Ver todo →</button></div>
             <div class="table-wrap" id="summary-top-artists"></div>
           </article>
           <article class="panel col-4">
-            <div class="panel-header"><div><h3>Canciones favoritas</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings">Ver todo →</button></div>
+            <div class="panel-header"><div><h3>Canciones favoritas</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings" data-ranking-target="rank-tab-tracks">Ver todo →</button></div>
             <div class="table-wrap" id="summary-top-tracks"></div>
           </article>
           <article class="panel col-4">
-            <div class="panel-header"><div><h3>Álbumes favoritos</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings">Ver todo →</button></div>
+            <div class="panel-header"><div><h3>Álbumes favoritos</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings" data-ranking-target="rank-tab-albums">Ver todo →</button></div>
             <div class="table-wrap" id="summary-top-albums"></div>
           </article>
         </div>
@@ -554,7 +554,7 @@
           </div>
           <div class="chart-frame compact"><canvas id="discoveries-chart" aria-label="Artistas nuevos por mes"></canvas></div>
         </article>
-        <article class="panel col-6">
+        <article class="panel col-12">
           <div class="panel-header">
             <div><h3>Meses de descubrimiento</h3><p>Detalle de primeras escuchas.</p></div>
           </div>
@@ -847,6 +847,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script type="module" src="/js/main.js?v=6.0"></script>
+  <script type="module" src="/js/main.js?v=6.1"></script>
 </body>
 </html>
