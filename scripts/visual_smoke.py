@@ -568,7 +568,6 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
         state.setdefault("report_queries", []).append(query)
         offset = int(query.get("offset", ["0"])[0])
         period = query.get("period", ["month"])[0]
-        season_system = query.get("season_system", ["anime"])[0]
         start = date.today().replace(day=1)
         if offset == 0:
             page_size = 120
@@ -583,13 +582,12 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
             month = (start.month - month_offset - 1) % 12 + 1
             period_start = date(year, month, 1)
             period_label = None
-            if period == "season":
+            if period == "quarter":
                 period_start = date(year, 1, 1)
-                period_label = (
-                    "Verano 2025/26"
-                    if season_system == "astronomical_south"
-                    else "Invierno 2026"
-                )
+                period_label = "Invierno 2026"
+            elif period == "season":
+                period_start = date(year, 1, 1)
+                period_label = "Verano 2025/26"
             rows.append(
                 {
                     "period_start": period_start.isoformat(),
@@ -1038,16 +1036,18 @@ def main() -> None:
                                 if "report-history" in request.url
                                 else None,
                             )
-                            page.locator("#report-period").select_option("season")
+                            page.locator("#report-period").select_option("quarter")
                             page.wait_for_function(
                                 "document.querySelector('#report-history-count')"
                                 ".textContent.includes('120 periodos cargados')"
                             )
-                            if not page.locator("#report-season-system-group").is_visible():
-                                raise AssertionError("Season reports must expose their definition selector.")
-                            page.locator("#report-season-system").select_option(
-                                "astronomical_south"
+                            if page.locator("#report-season-system").count():
+                                raise AssertionError("Season definition selector should no longer be present.")
+                            page.wait_for_function(
+                                "document.querySelector('#report-history-table')"
+                                ".textContent.includes('Invierno 2026')"
                             )
+                            page.locator("#report-period").select_option("season")
                             page.wait_for_function(
                                 "document.querySelector('#report-history-table')"
                                 ".textContent.includes('Verano 2025/26')"
@@ -1057,9 +1057,36 @@ def main() -> None:
                                 "document.querySelector('#report-history-count')"
                                 ".textContent.includes('122 periodos cargados')"
                             )
-                            if not report_requests or "season_system=astronomical_south" not in report_requests[-1]:
+                            if (
+                                not report_requests
+                                or "period=season" not in report_requests[-1]
+                                or "offset=120" not in report_requests[-1]
+                                or "season_system" in report_requests[-1]
+                            ):
                                 raise AssertionError(
-                                    "Season system must be preserved when loading more report history."
+                                    "Astronomical season reports must paginate without a season-system selector."
+                                )
+                            mock_state["fail_path"] = "report-history"
+                            page.locator("#report-period").select_option("year")
+                            report_error = page.locator(
+                                "#panel-reports .panel-state--error"
+                            )
+                            report_error.wait_for(state="visible", timeout=10_000)
+                            if page.locator("#page-error").is_visible():
+                                raise AssertionError(
+                                    "Report failures should not be duplicated in the global error banner."
+                                )
+                            mock_state.pop("fail_path")
+                            report_error.get_by_role(
+                                "button", name="Reintentar"
+                            ).click()
+                            page.wait_for_function(
+                                "document.querySelector('#report-history-count')"
+                                ".textContent.includes('120 periodos cargados')"
+                            )
+                            if page.locator("#panel-reports .panel-state--error").count():
+                                raise AssertionError(
+                                    "The report error state remained after a successful retry."
                                 )
                         page.wait_for_timeout(100)
                         page.evaluate("window.scrollTo(0, 0)")
@@ -1323,6 +1350,10 @@ def main() -> None:
                 error_state.wait_for(state="visible")
                 if not error_state.get_attribute("role") == "alert":
                     raise AssertionError("Panel errors must be announced to assistive technology.")
+                if page.locator("#page-error").is_visible():
+                    raise AssertionError(
+                        "Panel failures should not be duplicated in the global error banner."
+                    )
                 mock_state.pop("fail_path")
                 error_state.get_by_role("button", name="Reintentar").click()
                 page.wait_for_function(

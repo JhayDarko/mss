@@ -21,7 +21,6 @@ ArtistRole = Literal["all", "primary", "featuring"]
 TimelineUnit = Literal["day", "week", "month", "year"]
 Metric = Literal["plays", "active_days", "tracks", "albums"]
 ReportPeriod = Literal["week", "month", "quarter", "year", "season"]
-SeasonSystem = Literal["anime", "astronomical_south"]
 LeaderPeriod = Literal["week", "month"]
 ObsessionsPeriod = Literal["day", "week", "month", "year"]
 
@@ -261,24 +260,9 @@ def _season_windows(
     min_year: int,
     max_year: int,
     timezone_name: str,
-    season_system: SeasonSystem,
 ) -> list[tuple[datetime, datetime, date, str]]:
     timezone = ZoneInfo(timezone_name)
     windows: list[tuple[datetime, datetime, date, str]] = []
-    if season_system == "anime":
-        season_names = ("Invierno", "Primavera", "Verano", "Otoño")
-        for year in range(min_year, max_year + 1):
-            for month_index, name in enumerate(season_names):
-                month = 1 + month_index * 3
-                start = datetime(year, month, 1, tzinfo=timezone)
-                end = (
-                    datetime(year, month + 3, 1, tzinfo=timezone)
-                    if month < 10
-                    else datetime(year + 1, 1, 1, tzinfo=timezone)
-                )
-                windows.append((start, end, start.date(), f"{name} {year}"))
-        return windows
-
     for year in range(min_year, max_year + 2):
         boundaries = (
             _astronomical_season_event(year - 1, 3),
@@ -1002,7 +986,6 @@ def get_period_reports(
     period: ReportPeriod,
     limit: int,
     offset: int = 0,
-    season_system: SeasonSystem = "anime",
 ) -> list[dict[str, Any]]:
     base, params = _base_ctes(None)
     if period == "season":
@@ -1021,7 +1004,6 @@ from public.plays
             int(year_bounds["min_year"]),
             int(year_bounds["max_year"]),
             timezone_name,
-            season_system,
         )
         values_sql = ", ".join(
             ["(%s::timestamptz, %s::timestamptz, %s::date, %s::text)"]
@@ -1042,6 +1024,27 @@ period_plays as (
 )
 """
         query_params = (*params, *window_params, timezone_name, limit, offset)
+    elif period == "quarter":
+        period_cte = """
+, period_dates as (
+    select p.id, p.played_at, p.track_id,
+           timezone(%s, p.played_at)::date as local_day,
+           date_trunc(%s, timezone(%s, p.played_at))::date as period_start
+    from filtered_plays as p
+),
+period_plays as (
+    select pd.*,
+           case extract(month from pd.period_start)::int
+               when 1 then 'Invierno'
+               when 4 then 'Primavera'
+               when 7 then 'Verano'
+               when 10 then 'Otoño'
+           end || ' ' || extract(year from pd.period_start)::int::text
+               as period_label
+    from period_dates as pd
+)
+"""
+        query_params = (*params, timezone_name, period, timezone_name, limit, offset)
     else:
         period_cte = """
 , period_plays as (

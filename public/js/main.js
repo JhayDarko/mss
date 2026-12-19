@@ -53,7 +53,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     let reportRevision = 0;
     let reportHistoryRows = [];
     let reportHistoryPeriod = "";
-    let reportHistorySeasonSystem = "anime";
     let reportHistoryHasMore = false;
     let lastRenderedTab = null;
     let gateReturnFocus = null;
@@ -187,8 +186,12 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       renderEmptyStateUi(container, showAllHistory);
     }
 
-    function showPanelError(panelId, message) {
-      showPanelErrorUi(panelId, message, () => loadDashboard({ refresh: true }));
+    function showPanelError(panelId, message, onRetry) {
+      showPanelErrorUi(
+        panelId,
+        message,
+        onRetry || (() => loadDashboard({ refresh: true })),
+      );
     }
 
     gate.addEventListener("keydown", event => {
@@ -1398,6 +1401,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
 
     function formatReportPeriod(value, period, seasonLabel = null) {
       if (period === "season") return seasonLabel || "Estación";
+      if (period === "quarter" && seasonLabel) return seasonLabel;
       if (!value) return "—";
       const parsed = new Date(`${String(value).slice(0, 10)}T12:00:00`);
       if (Number.isNaN(parsed.getTime())) return String(value);
@@ -1549,7 +1553,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       if (button.disabled) return;
       const revision = reportRevision;
       const period = reportHistoryPeriod;
-      const seasonSystem = reportHistorySeasonSystem;
       const offset = reportHistoryRows.length;
       button.disabled = true;
       button.textContent = "Cargando…";
@@ -1560,7 +1563,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
           limit: String(reportHistoryPageSize),
           offset: String(offset)
         });
-        if (period === "season") pageParams.set("season_system", seasonSystem);
         const page = await request("report-history", pageParams);
         if (revision !== reportRevision) return;
         if (!Array.isArray(page)) {
@@ -1574,8 +1576,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         button.disabled = false;
         button.textContent = "Reintentar carga";
         const message = error instanceof Error ? error.message : "No se pudieron cargar más informes.";
-        showPanelError("panel-reports", message);
-        showError(message);
+        showPanelError("panel-reports", message, () => loadReportTab({ refresh: true }));
       }
     }
 
@@ -2547,7 +2548,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         setPanelBusy(activeTab, false);
         const message = error instanceof Error ? error.message : "No se pudieron cargar los datos.";
         showPanelError(activeTab, message);
-        showError(message);
         setLoadStatus("No actualizado", "No se pudieron actualizar los datos", "error");
       }
     }
@@ -2890,8 +2890,6 @@ ed_at: new Date().toISOString(),
       if (!apiKey) return;
       const revision = ++reportRevision;
       const period = document.getElementById("report-period").value;
-      const seasonSystem = document.getElementById("report-season-system").value;
-      document.getElementById("report-season-system-group").hidden = period !== "season";
       document.body.classList.add("is-loading");
       setPanelBusy("panel-reports", true);
       showError("");
@@ -2902,7 +2900,6 @@ ed_at: new Date().toISOString(),
         limit: String(reportHistoryPageSize),
         offset: "0"
       });
-      if (period === "season") reportParams.set("season_system", seasonSystem);
       try {
         const [yearRecap, overall, history] = await Promise.all([
           request("recap", allParams, { refresh }),
@@ -2920,7 +2917,6 @@ ed_at: new Date().toISOString(),
         tablePageOffsets.set("report-history-table", 0);
         reportHistoryRows = history;
         reportHistoryPeriod = period;
-        reportHistorySeasonSystem = seasonSystem;
         reportHistoryHasMore = history.length === reportHistoryPageSize;
         renderReportHistory(reportHistoryRows, period, reportHistoryHasMore);
         document.body.classList.remove("is-loading");
@@ -2931,8 +2927,7 @@ ed_at: new Date().toISOString(),
         document.body.classList.remove("is-loading");
         setPanelBusy("panel-reports", false);
         const message = error instanceof Error ? error.message : "No se pudieron cargar los informes.";
-        showPanelError("panel-reports", message);
-        showError(message);
+        showPanelError("panel-reports", message, () => loadReportTab({ refresh: true }));
       }
     }
 
@@ -3283,10 +3278,6 @@ ed_at: new Date().toISOString(),
       }
     });
     document.getElementById("report-period").addEventListener("change", () => {
-      tablePageOffsets.set("report-history-table", 0);
-      loadReportTab();
-    });
-    document.getElementById("report-season-system").addEventListener("change", () => {
       tablePageOffsets.set("report-history-table", 0);
       loadReportTab();
     });

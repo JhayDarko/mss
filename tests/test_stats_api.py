@@ -437,6 +437,8 @@ def test_report_history_supports_quarterly_periods() -> None:
 
     assert get_period_reports(cursor, "America/Bogota", "quarter", 20) == []
     assert "date_trunc(%s" in cursor.query
+    assert "when 1 then 'Invierno'" in cursor.query
+    assert "when 10 then 'Otoño'" in cursor.query
     assert "limit %s\noffset %s" in cursor.query
     assert cursor.params == ("America/Bogota", "quarter", "America/Bogota", 20, 0)
 
@@ -449,27 +451,11 @@ def test_report_history_supports_server_side_offsets() -> None:
     assert cursor.params == ("America/Bogota", "month", "America/Bogota", 120, 240)
 
 
-@pytest.mark.parametrize(
-    ("season_system", "expected_label"),
-    [
-        ("anime", "Invierno 2025"),
-        ("astronomical_south", "Verano 2024/25"),
-    ],
-)
-def test_report_history_supports_season_boundaries(
-    season_system: str,
-    expected_label: str,
-) -> None:
+def test_report_history_supports_astronomical_season_boundaries() -> None:
     cursor = ResultCursor([{"min_year": 2025, "max_year": 2026}, []])
 
     assert (
-        get_period_reports(
-            cursor,
-            "America/Bogota",
-            "season",
-            20,
-            season_system=season_system,
-        )
+        get_period_reports(cursor, "America/Bogota", "season", 20)
         == []
     )
 
@@ -477,7 +463,7 @@ def test_report_history_supports_season_boundaries(
     query, params = cursor.statements[1]
     assert "season_windows" in query
     assert "period_label" in query
-    assert expected_label in params
+    assert "Verano 2024/25" in params
     assert params[-2:] == (20, 0)
 
 
@@ -489,7 +475,6 @@ def test_southern_astronomical_summer_uses_solstice_and_equinox() -> None:
         "America/Bogota",
         "season",
         20,
-        season_system="astronomical_south",
     )
 
     params = cursor.statements[1][1]
@@ -531,30 +516,18 @@ def test_obsessions_support_monthly_and_yearly_periods(period: str) -> None:
     assert cursor.params == (period, "America/Bogota", 10)
 
 
-def test_report_history_accepts_both_season_systems(monkeypatch) -> None:
+def test_report_history_accepts_astronomical_seasons(monkeypatch) -> None:
     monkeypatch.setenv("APP_API_KEY", "expected-secret")
     monkeypatch.setattr("app._query_database", lambda operation: [])
 
     with TestClient(app) as client:
         response = client.get(
-            "/api/report-history?period=season&season_system=astronomical_south",
+            "/api/report-history?period=season",
             headers={"X-API-Key": "expected-secret"},
         )
 
     assert response.status_code == 200
     assert response.json() == []
-
-
-def test_report_history_rejects_unknown_season_system(monkeypatch) -> None:
-    monkeypatch.setenv("APP_API_KEY", "expected-secret")
-
-    with TestClient(app) as client:
-        response = client.get(
-            "/api/report-history?period=season&season_system=northern",
-            headers={"X-API-Key": "expected-secret"},
-        )
-
-    assert response.status_code == 422
 
 
 @pytest.mark.parametrize("period", ["month", "year"])
@@ -598,8 +571,9 @@ def test_dashboard_exposes_complete_range_and_season_controls() -> None:
     assert '<option value="365d">' in response.text
     assert '<option value="month">Mensual</option>' in response.text
     assert '<option value="year">Anual</option>' in response.text
-    assert '<option value="season">Estacional</option>' in response.text
-    assert 'id="report-season-system"' in response.text
+    assert '<option value="quarter">Trimestral · temporadas de anime</option>' in response.text
+    assert '<option value="season">Estacional · hemisferio sur</option>' in response.text
+    assert 'id="report-season-system"' not in response.text
     assert '<option value="month">Por mes</option>' in response.text
     assert '<option value="year">Por año</option>' in response.text
     chips = response.text.split('<div class="period-chips"', 1)[1].split("</div>", 1)[0]
@@ -922,7 +896,7 @@ def test_dashboard_phase3_chart_rankings_and_report_controls(monkeypatch) -> Non
     assert 'list.className = "rank-list"' in html
     assert 'card.className = "stat-card"' in html
     assert "function showPanelEmpty(panelId)" in html
-    assert "function showPanelError(panelId, message)" in html
+    assert "function showPanelError(panelId, message, onRetry)" in html
     assert "panel-skeleton" in html
     assert ".rank-row { grid-template-columns: 2.5ch minmax(0, 1fr) 8ch" in html
 
@@ -965,10 +939,10 @@ def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.2")
-        script = client.get("/js/main.js?v=6.2")
+        script = client.get("/js/main.js?v=6.4")
 
     assert 'href="/css/main.css?v=6.2"' in response.text
-    assert 'src="/js/main.js?v=6.2"' in response.text
+    assert 'src="/js/main.js?v=6.4"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -996,11 +970,11 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.2")
-        script = client.get("/js/main.js?v=6.2")
+        script = client.get("/js/main.js?v=6.4")
         chart = client.get("/vendor/chart.umd.min.js")
 
     assert 'href="/css/main.css?v=6.2"' in response.text
-    assert 'src="/js/main.js?v=6.2"' in response.text
+    assert 'src="/js/main.js?v=6.4"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
