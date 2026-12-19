@@ -602,6 +602,17 @@ def test_dashboard_exposes_complete_range_and_season_controls() -> None:
     assert 'id="report-season-system"' in response.text
     assert '<option value="month">Por mes</option>' in response.text
     assert '<option value="year">Por año</option>' in response.text
+    chips = response.text.split('<div class="period-chips"', 1)[1].split("</div>", 1)[0]
+    assert re.findall(r'data-range="([^"]+)"', chips) == [
+        "today",
+        "week",
+        "7d",
+        "month",
+        "30d",
+        "year",
+        "365d",
+        "all",
+    ]
 
 
 def test_comparison_ranges_clamp_to_prior_month_and_year_lengths() -> None:
