@@ -907,12 +907,15 @@ def test_vercel_uses_rewrites_and_versioned_asset_cache_headers() -> None:
             "value": "public, max-age=31536000, immutable",
         }
     ]
-    module_headers = next(
-        rule["headers"]
+    module_headers = {
+        rule["source"]: rule["headers"]
         for rule in config["headers"]
-        if rule["source"] == r"/(js|css)/.*"
-    )
-    assert module_headers == asset_headers
+        if rule["source"] in {"/js/:path*", "/css/:path*"}
+    }
+    assert module_headers == {
+        "/js/:path*": asset_headers,
+        "/css/:path*": asset_headers,
+    }
 
 
 def test_health_is_public_and_database_errors_are_generic(monkeypatch) -> None:
