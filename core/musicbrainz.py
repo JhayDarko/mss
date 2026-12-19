@@ -9,12 +9,21 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 
 MUSICBRAINZ_API = "https://musicbrainz.org/ws/2"
 USER_AGENT = "mss-music-enrichment/1.0 (https://github.com/JhayDarko/mss)"
 MIN_REQUEST_INTERVAL = 1.1
 _last_request_at = 0.0
+_request_rate_limiter: Callable[[], None] | None = None
+
+
+def configure_request_rate_limiter(
+    limiter: Callable[[], None] | None,
+) -> None:
+    global _request_rate_limiter
+    _request_rate_limiter = limiter
 
 
 def _key(value: str) -> str:
@@ -39,10 +48,13 @@ def _request_json(path: str, parameters: dict[str, str]) -> dict[str, Any]:
         headers={"Accept": "application/json", "User-Agent": USER_AGENT},
     )
     for attempt in range(4):
-        wait = MIN_REQUEST_INTERVAL - (time.monotonic() - _last_request_at)
-        if wait > 0:
-            time.sleep(wait)
-        _last_request_at = time.monotonic()
+        if _request_rate_limiter is not None:
+            _request_rate_limiter()
+        else:
+            wait = MIN_REQUEST_INTERVAL - (time.monotonic() - _last_request_at)
+            if wait > 0:
+                time.sleep(wait)
+            _last_request_at = time.monotonic()
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 payload = json.loads(response.read().decode("utf-8"))
@@ -61,10 +73,15 @@ def _request_json(path: str, parameters: dict[str, str]) -> dict[str, Any]:
             except ValueError:
                 delay = 30 * (attempt + 1)
             time.sleep(max(delay, 1.0))
-        except urllib.error.URLError as error:
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
             if attempt == 3:
+                reason = (
+                    error.reason
+                    if isinstance(error, urllib.error.URLError)
+                    else error
+                )
                 raise RuntimeError(
-                    f"No se pudo conectar con MusicBrainz: {error.reason}"
+                    f"No se pudo conectar con MusicBrainz: {reason}"
                 ) from None
             time.sleep(5 * (attempt + 1))
     raise RuntimeError("MusicBrainz no respondió después de los reintentos.")

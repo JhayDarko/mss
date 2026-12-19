@@ -19,6 +19,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from core.config import load_env_file
 from core.musicbrainz import (
     artist_candidate,
+    configure_request_rate_limiter,
     lookup_artist,
     lookup_recording,
     recording_candidate,
@@ -27,6 +28,7 @@ from core.musicbrainz import (
     select_unambiguous_artist,
     select_unambiguous_recording,
 )
+from core.musicbrainz_queue import reserve_musicbrainz_request_slot
 from core.normalize import name_key, normalize_track
 from scripts.enrich_listenbrainz import (
     ListenEnrichment,
@@ -311,7 +313,14 @@ def _enrich_tracks(
     limit: int,
     retry_no_match: bool,
     export_enrichment: dict[tuple[str | None, str | None, str], ListenEnrichment],
+    *,
+    entity_id: int | None = None,
 ) -> tuple[int, int, int]:
+    entity_filter = "and tracks.id = %s" if entity_id is not None else ""
+    parameters: list[Any] = ["track", retry_no_match]
+    if entity_id is not None:
+        parameters.append(entity_id)
+    parameters.append(limit if limit > 0 else 2147483647)
     cursor.execute(
         f"""
         select tracks.id, tracks.raw_artist, tracks.raw_album, tracks.raw_title,
@@ -331,10 +340,11 @@ def _enrich_tracks(
         where (enrichment.recording_mbid is null
                or enrichment.source = 'musicbrainz-review')
           {_review_skip_clause('tracks')}
+          {entity_filter}
         order by plays.play_count desc nulls last, tracks.id
         limit %s
         """,
-        ("track", retry_no_match, limit if limit > 0 else 2147483647),
+        tuple(parameters),
     )
     tracks = cursor.fetchall()
     enriched = pending = no_match = 0
@@ -465,7 +475,14 @@ def _enrich_artists(
     cursor: psycopg.Cursor,
     limit: int,
     retry_no_match: bool,
+    *,
+    entity_id: int | None = None,
 ) -> tuple[int, int, int]:
+    entity_filter = "and artists.id = %s" if entity_id is not None else ""
+    parameters: list[Any] = ["artist", retry_no_match]
+    if entity_id is not None:
+        parameters.append(entity_id)
+    parameters.append(limit if limit > 0 else 2147483647)
     cursor.execute(
         f"""
         select artists.id, artists.name, coalesce(plays.play_count, 0) as play_count,
@@ -487,10 +504,11 @@ def _enrich_artists(
         where (enrichment.artist_mbid is null
                or enrichment.source in ('listenbrainz', 'musicbrainz-review'))
           {_review_skip_clause('artists')}
+          {entity_filter}
         order by plays.play_count desc nulls last, artists.name
         limit %s
         """,
-        ("artist", retry_no_match, limit if limit > 0 else 2147483647),
+        tuple(parameters),
     )
     artists = cursor.fetchall()
     enriched = pending = no_match = 0
@@ -582,20 +600,26 @@ def main(argv: list[str] | None = None) -> int:
             autocommit=True,
         ) as connection, connection.cursor() as cursor:
             _ensure_schema(cursor)
-            track_counts = (0, 0, 0)
-            artist_counts = (0, 0, 0)
-            if not args.artists_only:
-                track_counts = _enrich_tracks(
-                    cursor,
-                    rules,
-                    args.limit,
-                    args.retry_no_match,
-                    export_enrichment,
-                )
-            if not args.tracks_only:
-                artist_counts = _enrich_artists(
-                    cursor, args.limit, args.retry_no_match
-                )
+            configure_request_rate_limiter(
+                lambda: reserve_musicbrainz_request_slot(connection)
+            )
+            try:
+                track_counts = (0, 0, 0)
+                artist_counts = (0, 0, 0)
+                if not args.artists_only:
+                    track_counts = _enrich_tracks(
+                        cursor,
+                        rules,
+                        args.limit,
+                        args.retry_no_match,
+                        export_enrichment,
+                    )
+                if not args.tracks_only:
+                    artist_counts = _enrich_artists(
+                        cursor, args.limit, args.retry_no_match
+                    )
+            finally:
+                configure_request_rate_limiter(None)
     except RuntimeError as error:
         print(f"Enriquecimiento detenido: {error}", file=sys.stderr)
         return 1

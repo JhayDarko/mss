@@ -1,15 +1,37 @@
-    "use strict";
+import { createApiClient } from "./api.js?v=6.0";
+import {
+  formatArtists,
+  formatDate,
+  formatDateTime,
+  formatDays,
+  formatDecimal,
+  formatDuration as formatDurationModule,
+  formatNumber,
+  metricLabel,
+  metricValue
+} from "./format.js?v=6.0";
+import { drawChart as drawChartModule } from "./charts.js?v=6.0";
+import { dashboardState } from "./state.js?v=6.0";
+import {
+  renderEmptyState as renderEmptyStateUi,
+  setPanelBusy as setPanelBusyUi,
+  showPanelEmpty as showPanelEmptyUi,
+  showPanelError as showPanelErrorUi
+} from "./ui/states.js?v=6.0";
+import { renderRankList as renderRankListUi } from "./ui/rank-list.js?v=6.0";
+import { renderStatCards as renderStatCardsUi } from "./ui/stat-card.js?v=6.0";
+import { setDashboardInert } from "./ui/dialog.js?v=6.0";
+import { attachRovingTabNavigation } from "./ui/tabs.js?v=6.0";
+import { getRangeParams } from "./ui/period.js?v=6.0";
+import { getViewByPanelId } from "./views/registry.js?v=6.0";
 
-    const numberFormat = new Intl.NumberFormat("es-ES", { useGrouping: "always" });
-    const decimalFormat = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2, useGrouping: "always" });
-    const dateFormat = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium" });
-    const dateTimeFormat = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" });
     const gate = document.getElementById("key-gate");
     const keyInput = document.getElementById("api-key");
     const keyError = document.getElementById("key-error");
     const pageError = document.getElementById("page-error");
     const pageErrorMessage = document.getElementById("page-error-message");
     const loadStatus = document.getElementById("load-status");
+    const loadStatusDot = document.getElementById("load-status-dot");
     const filterFeedback = document.getElementById("filter-feedback");
     const nowPlayingCard = document.getElementById("now-playing-card");
     const nowPlayingTrack = document.getElementById("now-playing-track");
@@ -17,11 +39,7 @@
     const nowPlayingAlbum = document.getElementById("now-playing-album");
     const nowPlayingStatus = document.getElementById("now-playing-status");
     const charts = new Map();
-    const responseCache = new Map();
-    const responseCacheTimes = new Map();
-    const inFlightRequests = new Map();
-    const responseCacheTtl = 60000;
-    const NOW_PLAYING_INTERVAL_MS = 10_000;
+    const NOW_PLAYING_INTERVAL_MS = 1_000;
     const dashboardSnapshotStorageKey = "mss-dashboard-snapshot-v1";
     const dashboardSnapshotMaxLength = 1000000;
     const rankOffsets = { artist: 0, track: 0, album: 0 };
@@ -56,6 +74,13 @@
     let settingsTrackSearchTimer = null;
     let settingsReviewSearchTimer = null;
     let settingsEditingReviewId = null;
+    let settingsReturnTab = "tab-summary";
+    let settingsMode = false;
+    const apiClient = createApiClient({
+      getApiKey: () => apiKey,
+      onUnauthorized: () => invalidateKey()
+    });
+    const request = apiClient.request;
 
     function themeName() {
       return document.documentElement.dataset.theme || "dark";
@@ -92,7 +117,7 @@
           : null;
       }
       gate.classList.add("open");
-      document.getElementById("dashboard-main").inert = true;
+      setDashboardInert(true);
       document.body.classList.remove("is-loading");
       document.querySelectorAll(".tab-panel[aria-busy='true']").forEach(panel => {
         panel.setAttribute("aria-busy", "false");
@@ -103,7 +128,7 @@
 
     function hideGate() {
       gate.classList.remove("open");
-      document.getElementById("dashboard-main").inert = false;
+      setDashboardInert(false);
       keyError.textContent = "";
       const target = gateReturnFocus;
       gateReturnFocus = null;
@@ -112,8 +137,57 @@
       }
     }
 
+    function renderYearShortcuts(years) {
+      const container = document.getElementById("range-year-shortcuts");
+      container.replaceChildren();
+      const currentYear = String(new Date().getFullYear());
+      for (const year of years.slice(0, 3)) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "year-shortcut";
+        button.textContent = year;
+        button.setAttribute("aria-label", `Filtrar por el año ${year}`);
+        button.addEventListener("click", () => {
+          const now = new Date();
+          const today = [
+            now.getFullYear(),
+            String(now.getMonth() + 1).padStart(2, "0"),
+            String(now.getDate()).padStart(2, "0")
+          ].join("-");
+          fromDate.value = `${year}-01-01`;
+          toDate.value = year === currentYear ? today : `${year}-12-31`;
+          fromDate.max = toDate.value;
+          toDate.min = fromDate.value;
+          updateCustomRange();
+        });
+        container.append(button);
+      }
+    }
+
     function setPanelBusy(panelId, busy) {
-      document.getElementById(panelId)?.setAttribute("aria-busy", String(busy));
+      setPanelBusyUi(panelId, busy);
+    }
+
+    function showPanelEmpty(panelId) {
+      showPanelEmptyUi(panelId, showAllHistory);
+    }
+
+    function showAllHistory() {
+      document.getElementById("from-date").value = "";
+      document.getElementById("to-date").value = "";
+      document.getElementById("range-select").value = "all";
+      document.querySelectorAll(".period-chip").forEach(chip => {
+        chip.setAttribute("aria-pressed", String(chip.dataset.range === "all"));
+      });
+      loadDashboard();
+    }
+
+    function renderEmptyState(container) {
+      renderEmptyStateUi(container, showAllHistory);
+    }
+
+    function showPanelError(panelId, message) {
+      showPanelErrorUi(panelId, message, () => loadDashboard({ refresh: true }));
     }
 
     gate.addEventListener("keydown", event => {
@@ -135,9 +209,7 @@
       apiKey = "";
       localStorage.removeItem("mss-api-key");
       clearDashboardSnapshot();
-      responseCache.clear();
-      responseCacheTimes.clear();
-      inFlightRequests.clear();
+      apiClient.clearCache();
       dashboardRevision++;
       reportRevision++;
       stopNowPlayingPolling();
@@ -145,55 +217,120 @@
       showGate("La clave no es válida o ya no está configurada.");
     }
 
-    async function request(path, params, { refresh = false } = {}) {
-      const url = `/api/${path}?${params.toString()}`;
-      if (!refresh && responseCache.has(url)) {
-        const cachedAt = responseCacheTimes.get(url) || 0;
-        if (Date.now() - cachedAt < responseCacheTtl) {
-          return responseCache.get(url);
-        }
-        responseCache.delete(url);
-        responseCacheTimes.delete(url);
-      }
-      if (!refresh && inFlightRequests.has(url)) return inFlightRequests.get(url);
-      const pending = (async () => {
-        const response = await fetch(url, {
-        headers: { "X-API-Key": apiKey }
+    function rangeParams() {
+      const selectedTab = document.querySelector(
+        '.section-nav [role="tab"][aria-selected="true"]',
+      );
+      const selectedPanel = selectedTab
+        ? document.getElementById(selectedTab.getAttribute("aria-controls"))
+        : null;
+      return getRangeParams({
+        selectedPanel,
+        fromDate: document.getElementById("from-date"),
+        toDate: document.getElementById("to-date"),
+        rangeSelect: document.getElementById("range-select")
       });
-        if (response.status === 401) {
-          invalidateKey();
-          throw new Error("La clave no es válida.");
-        }
-        if (!response.ok) {
-          throw new Error(response.status === 503
-            ? "El servicio no está disponible. Comprueba la conexión y la configuración."
-            : "No se pudieron cargar las estadísticas. Revisa los filtros.");
-        }
-        const data = await response.json();
-        responseCache.set(url, data);
-        responseCacheTimes.set(url, Date.now());
-        return data;
-      })();
-      inFlightRequests.set(url, pending);
-      try {
-        return await pending;
-      } finally {
-        inFlightRequests.delete(url);
-      }
     }
 
-    function rangeParams() {
-      const from = document.getElementById("from-date").value;
-      const to = document.getElementById("to-date").value;
-      const params = new URLSearchParams();
-      if (from || to) {
-        if (!from || !to) throw new Error("Selecciona las dos fechas del periodo personalizado.");
-        params.set("from", from);
-        params.set("to", to);
-      } else {
-        params.set("range", document.getElementById("range-select").value);
+    function movePanelContents(sourceSelector, targetSelector) {
+      const source = document.querySelector(sourceSelector);
+      const target = typeof targetSelector === "string"
+        ? document.querySelector(targetSelector)
+        : targetSelector;
+      const panel = source?.closest(".panel");
+      if (panel && target) target.append(panel);
+    }
+
+    function prepareDashboardLayout() {
+      const appbar = document.getElementById("appbar");
+      const sectionNav = document.querySelector(".section-nav");
+      const filters = document.querySelector(".filters");
+      const scopeBadge = document.getElementById("scope-badge");
+      if (sectionNav && filters) appbar.append(sectionNav, filters);
+      if (scopeBadge && filters) filters.append(scopeBadge);
+
+      const summaryOverview = document.getElementById("summary-overview");
+      summaryOverview.append(
+        document.getElementById("overview"),
+        document.getElementById("now-playing-card"),
+        document.querySelector(".overview-grid:not(.overview-grid--secondary)"),
+        document.querySelector(".more-metrics"),
+      );
+
+      const summaryPanels = document.getElementById("summary-panels");
+      const timelinePanel = document.getElementById("timeline-chart")?.closest(".panel");
+      if (timelinePanel) summaryPanels.insertBefore(timelinePanel, summaryPanels.firstChild);
+      document.getElementById("summary-rankings").style.display = "contents";
+      document.getElementById("summary-recent").append(document.getElementById("recent"));
+
+      const recapPane = document.getElementById("history-pane-recap");
+      recapPane.append(
+        document.getElementById("overall-report"),
+        document.getElementById("year-recap"),
+      );
+      const reportPane = document.getElementById("history-pane-reports");
+      reportPane.append(document.getElementById("report-history"));
+      movePanelContents("#year-chart", "#history-pane-recap");
+      movePanelContents("#period-leaders-chart", "#history-pane-artists");
+      movePanelContents("#period-leaders-table", "#history-pane-artists");
+      movePanelContents("#artist-lifecycle-table", "#history-pane-artists");
+      movePanelContents("#inactive-artists-table", "#history-pane-artists");
+      movePanelContents("#comparison-summary", "#history-pane-milestones");
+      movePanelContents("#milestones-summary", "#history-pane-milestones");
+      movePanelContents("#artists-to-100-table", "#history-pane-milestones");
+      movePanelContents("#projection-summary", "#history-pane-milestones");
+      movePanelContents("#sessions-summary", "#habits-extra-grid");
+      movePanelContents("#marathons-table", "#habits-extra-grid");
+      movePanelContents("#streak-summary", "#habits-extra-grid");
+      movePanelContents("#quality-summary", "#settings-view-quality");
+      movePanelContents("#aliases-table", "#settings-view-quality");
+
+      const catalogLayout = document.getElementById("catalog-layout");
+      for (const selector of [
+        "#enrichment-duration-summary",
+        "#enrichment-decades-chart",
+        "#enrichment-genres-chart",
+        "#enrichment-areas-chart",
+        "#enrichment-countries-chart",
+        "#enrichment-artist-tags-chart",
+        "#enrichment-types-chart",
+      ]) {
+        movePanelContents(selector, catalogLayout);
       }
-      return params;
+
+      const pageSize = document.getElementById("rank-page-size");
+      if (pageSize) {
+        const label = pageSize.previousElementSibling;
+        if (label) label.hidden = true;
+        pageSize.hidden = true;
+        const footer = document.createElement("div");
+        footer.className = "rank-page-size-footer";
+        const footerLabel = document.createElement("span");
+        footerLabel.textContent = "Mostrar";
+        const choices = document.createElement("div");
+        choices.className = "segmented rank-page-size";
+        choices.setAttribute("role", "group");
+        choices.setAttribute("aria-label", "Filas por página");
+        for (const value of ["10", "20", "50", "100"]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.dataset.pageSize = value;
+          button.textContent = value;
+          button.setAttribute("aria-pressed", String(pageSize.value === value));
+          choices.append(button);
+        }
+        footer.append(footerLabel, choices, pageSize);
+        document.querySelector("#panel-rankings .panel").append(footer);
+      }
+
+      const currentRankHeading = document.querySelector("#rankings .section-heading h2");
+      if (currentRankHeading) currentRankHeading.textContent = "Tus favoritos";
+      const currentRankOptions = document.querySelector("#rankings .section-heading .rank-options");
+      if (currentRankOptions) currentRankOptions.hidden = true;
+      const latestTitle = document.querySelector("#recent .section-heading h2");
+      if (latestTitle) latestTitle.textContent = "Últimas escuchas";
+      const latestEyebrow = document.querySelector("#recent .section-heading .eyebrow");
+      if (latestEyebrow) latestEyebrow.textContent = "ÚLTIMAS ESCUCHAS";
     }
 
     function withParams(path, params, extra = {}) {
@@ -258,6 +395,7 @@
     function renderNowPlaying(data) {
       const playing = data.playing === true;
       nowPlayingCard.dataset.state = playing ? "playing" : "idle";
+      nowPlayingCard.hidden = !playing;
       nowPlayingTrack.textContent = playing
         ? data.track || "Pista sin título"
         : "No hay una canción reproduciéndose";
@@ -267,6 +405,20 @@
       nowPlayingAlbum.textContent = playing ? data.album || "" : "";
       nowPlayingAlbum.hidden = !playing || !data.album;
       nowPlayingStatus.textContent = playing ? "En reproducción" : "Sin reproducción";
+      const popover = document.getElementById("now-playing-popover");
+      popover.hidden = !playing;
+      if (!playing) popover.open = false;
+      const track = data.track || "Pista sin título";
+      const artist = data.artist || "Artista desconocido";
+      document.getElementById("now-playing-pill-text").textContent =
+        `${track} — ${artist}`;
+      document.getElementById("now-playing-pill").title = `${track} — ${artist}`;
+      document.getElementById("now-playing-pill-track").textContent = track;
+      document.getElementById("now-playing-pill-artist").textContent = artist;
+      document.getElementById("now-playing-pill-album").textContent = data.album || "";
+      document.getElementById("now-playing-pill-album").hidden = !data.album;
+      document.getElementById("now-playing-pill-status").textContent =
+        playing ? "En reproducción" : "Sin reproducción";
     }
 
     async function loadNowPlaying() {
@@ -282,6 +434,8 @@
         if (revision !== nowPlayingRevision || !apiKey) return;
         nowPlayingFailures += 1;
         nowPlayingCard.dataset.state = "error";
+        nowPlayingCard.hidden = true;
+        document.getElementById("now-playing-popover").hidden = true;
         nowPlayingTrack.textContent = "Estado no disponible";
         nowPlayingArtist.textContent = "Se volverá a intentar automáticamente";
         nowPlayingAlbum.hidden = true;
@@ -333,48 +487,11 @@
       pageError.style.display = message ? "flex" : "none";
     }
 
-    function formatNumber(value) {
-      return numberFormat.format(Number(value || 0));
-    }
-
-    function formatDecimal(value) {
-      return decimalFormat.format(Number(value || 0));
-    }
-
-    function formatDays(value) {
-      const days = Number(value || 0);
-      return `${formatNumber(days)} ${days === 1 ? "día" : "días"}`;
-    }
-
-    function formatDate(value) {
-      if (!value) return "—";
-      const parsed = new Date(`${value}T12:00:00`);
-      return Number.isNaN(parsed.getTime()) ? String(value) : dateFormat.format(parsed);
-    }
-
-    function formatDateTime(value) {
-      if (!value) return "—";
-      const parsed = new Date(value);
-      return Number.isNaN(parsed.getTime()) ? String(value) : dateTimeFormat.format(parsed);
-    }
-
-    function formatArtists(artists) {
-      return Array.isArray(artists) ? artists.join(", ") || "—" : "—";
-    }
-
-    function metricValue(value, metric) {
-      if (metric === "active_days") return `${formatNumber(value)} d`;
-      if (metric === "tracks" || metric === "albums") return formatNumber(value);
-      return formatNumber(value);
-    }
-
-    function metricLabel(metric) {
-      return ({
-        plays: "Reproducciones",
-        active_days: "Días activos",
-        tracks: "Canciones distintas",
-        albums: "Álbumes distintos"
-      })[metric] || "Reproducciones";
+    function setLoadStatus(message, title, state) {
+      loadStatus.textContent = message;
+      loadStatus.title = title;
+      loadStatus.dataset.state = state;
+      loadStatusDot.dataset.state = state;
     }
 
     function addCell(row, value, className = "", label = "") {
@@ -389,27 +506,7 @@
       const container = document.getElementById(containerId);
       container.replaceChildren();
       if (!rows || rows.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "empty";
-        const message = document.createElement("div");
-        message.textContent = "No hay datos en este periodo.";
-        empty.append(message);
-        const showAll = document.createElement("button");
-        showAll.type = "button";
-        showAll.className = "empty-action subtle-button";
-        showAll.textContent = "Ver todo el historial";
-        showAll.addEventListener("click", () => {
-          document.getElementById("from-date").value = "";
-          document.getElementById("to-date").value = "";
-          document.getElementById("range-select").value = "all";
-          document.getElementById("ranking-year").value = "";
-          document.querySelectorAll(".period-chip").forEach(chip => {
-            chip.setAttribute("aria-pressed", String(chip.dataset.range === "all"));
-          });
-          loadDashboard();
-        });
-        empty.append(showAll);
-        container.append(empty);
+        renderEmptyState(container);
         return;
       }
       const table = document.createElement("table");
@@ -549,11 +646,7 @@
       document.getElementById("profile-recent-list").replaceChildren();
       if (!dialog.open) dialog.showModal();
 
-      const selectedRankingYear = document.getElementById("ranking-year").value;
-      const isRankingsActive = document.getElementById("panel-rankings").hidden === false;
-      const params = isRankingsActive && selectedRankingYear
-        ? yearRangeParams(selectedRankingYear)
-        : rangeParams();
+      const params = rangeParams();
       try {
         let data;
         if (profile === "artist") {
@@ -634,19 +727,19 @@
     function renderSummary(summary) {
       document.getElementById("hero-plays").textContent = formatNumber(summary.total_plays);
       document.getElementById("hero-artist").textContent = summary.top_artist?.name || "Aún por descubrir";
+      document.getElementById("hero-artist").title = summary.top_artist?.name || "";
       document.getElementById("hero-artist-count").textContent = summary.top_artist
         ? `${formatNumber(summary.top_artist.plays)} reproducciones · ${formatDecimal(summary.top_artist_share_percent)}% del total`
         : "";
+      document.getElementById("hero-artist-count").title =
+        document.getElementById("hero-artist-count").textContent;
       document.getElementById("hero-track").textContent = summary.top_track?.title || "Sin reproducciones";
+      document.getElementById("hero-track").title = summary.top_track?.title || "";
       document.getElementById("hero-track-artists").textContent = summary.top_track
         ? `${formatArtists(summary.top_track.artists)} · ${formatNumber(summary.top_track.plays)} reproducciones · ${formatDecimal(summary.top_track_share_percent)}% del total`
         : "";
-      document.getElementById("first-play").textContent = summary.first_play
-        ? formatDateTime(summary.first_play)
-        : "Sin datos";
-      document.getElementById("last-play").textContent = summary.last_play
-        ? `Última escucha: ${formatDateTime(summary.last_play)}`
-        : "";
+      document.getElementById("hero-track-artists").title =
+        document.getElementById("hero-track-artists").textContent;
       document.getElementById("metric-artists").textContent = formatNumber(summary.unique_artists);
       document.getElementById("metric-tracks").textContent = formatNumber(summary.unique_tracks);
       document.getElementById("metric-albums").textContent = formatNumber(summary.unique_albums);
@@ -686,6 +779,7 @@
               color: colors.muted,
               maxRotation: 0,
               autoSkip: true,
+              maxTicksLimit: window.innerWidth < 720 ? 4 : 8,
               callback(value) {
                 return this.type === "category" ? this.getLabelForValue(value) : formatNumber(value);
               }
@@ -708,16 +802,7 @@
     }
 
     function drawChart(id, config) {
-      const canvas = document.getElementById(id);
-      canvas.setAttribute("role", "img");
-      renderChartDataDetails(canvas, id, config.data);
-      const existing = charts.get(id);
-      if (existing) existing.destroy();
-      if (typeof Chart === "undefined") {
-        canvas.setAttribute("aria-label", "Gráfico no disponible; consulta la tabla de datos adyacente.");
-        return;
-      }
-      charts.set(id, new Chart(canvas, config));
+      drawChartModule(id, config, { charts, renderDataDetails: renderChartDataDetails });
     }
 
     function renderChartDataDetails(canvas, id, chartData) {
@@ -785,10 +870,14 @@
       if (unit === "month") {
         return new Intl.DateTimeFormat("es-ES", { month: "short", year: "numeric" }).format(parsed);
       }
-      if (unit === "week") {
-        return `Sem. ${new Intl.DateTimeFormat("es-ES", { day: "2-digit", month: "short" }).format(parsed)}`;
+      if (unit === "week" || (unit === "day" && window.innerWidth < 720)) {
+        const shortDate = new Intl.DateTimeFormat("es-ES", {
+          day: "2-digit",
+          month: "short"
+        }).format(parsed);
+        return `${shortDate} ${String(parsed.getFullYear()).slice(-2)}`;
       }
-      return dateFormat.format(parsed);
+      return formatDate(raw.slice(0, 10));
     }
 
     function renderTimeline(rows) {
@@ -823,13 +912,20 @@
           pointHoverRadius: 3
         });
       }
+      const options = chartOptions();
+      options.plugins.tooltip.callbacks = {
+        title(items) {
+          const row = rows[items[0]?.dataIndex];
+          return row ? formatDate(row.period) : "";
+        }
+      };
       drawChart("timeline-chart", {
         type: "line",
         data: {
           labels,
           datasets
         },
-        options: chartOptions()
+        options
       });
     }
 
@@ -1182,7 +1278,7 @@
       container.replaceChildren();
       const years = [...new Set(rows.map(item => String(item.year)))].sort((a, b) => Number(b) - Number(a));
       updateYearSelect("recap-year", years, { preferCurrent: true });
-      updateYearSelect("ranking-year", years, { includeCurrentScope: true });
+      renderYearShortcuts(years);
       if (!rows.length) {
         container.innerHTML = '<div class="empty">Sin años en este periodo.</div>';
         return;
@@ -1266,18 +1362,7 @@
     }
 
     function renderStatCards(containerId, entries) {
-      const container = document.getElementById(containerId);
-      container.replaceChildren();
-      for (const [label, value] of entries) {
-        const card = document.createElement("div");
-        card.className = "report-stat";
-        const caption = document.createElement("span");
-        caption.textContent = label;
-        const detail = document.createElement("strong");
-        detail.textContent = value == null || value === "" ? "—" : String(value);
-        card.append(caption, detail);
-        container.append(card);
-      }
+      renderStatCardsUi(containerId, entries);
     }
 
     function renderCurrentYearRecap(summary, year) {
@@ -1302,8 +1387,8 @@
         ["Artistas únicos", formatNumber(summary.unique_artists)],
         ["Canciones únicas", formatNumber(summary.unique_tracks)],
         ["Álbumes", formatNumber(summary.unique_albums)],
-        ["Primer scrobble", formatDateTime(summary.first_play)],
-        ["Último scrobble", formatDateTime(summary.last_play)],
+        ["Primera escucha", formatDateTime(summary.first_play)],
+        ["Última escucha", formatDateTime(summary.last_play)],
         ["Artista más escuchado", summary.top_artist?.name || "—"],
         ["Canción más escuchada", summary.top_track?.title || "—"],
         ["Álbum más escuchado", summary.top_album?.album || "—"]
@@ -1319,7 +1404,7 @@
         return new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric" }).format(parsed);
       }
       if (period === "quarter") return `T${Math.floor(parsed.getMonth() / 3) + 1} ${parsed.getFullYear()}`;
-      return `Semana del ${dateFormat.format(parsed)}`;
+      return `Semana del ${formatDate(String(value).slice(0, 10))}`;
     }
 
     function renderReportHistory(rows, period, hasMore = false) {
@@ -1479,12 +1564,21 @@
         if (revision !== reportRevision) return;
         button.disabled = false;
         button.textContent = "Reintentar carga";
-        showError(error instanceof Error ? error.message : "No se pudieron cargar más informes.");
+        const message = error instanceof Error ? error.message : "No se pudieron cargar más informes.";
+        showPanelError("panel-reports", message);
+        showError(message);
       }
     }
 
     function renderPeriodLeadersChart(rows, period) {
       const chronological = [...rows.slice(0, 52)].reverse();
+      const latestLeader = rows[0]?.top_artist;
+      document.getElementById("period-leaders-chart-title").textContent = latestLeader
+        ? `${latestLeader} lideró el periodo más reciente`
+        : "Sin reproducciones en los periodos recientes";
+      document.getElementById("period-leaders-chart-caption").textContent = latestLeader
+        ? `Evolución de reproducciones del artista líder; se muestran los 52 periodos más recientes.`
+        : "No hay datos de liderazgo para mostrar en este periodo.";
       const colors = chartColors();
       drawChart("period-leaders-chart", {
         type: "line",
@@ -1522,9 +1616,7 @@
         { label: "#", rank: true },
         { label: "Artista", key: "name" },
         { label: `${unit} en el #1`, key: "periods_as_top_artist", numeric: true, format: formatNumber },
-        { label: "% de periodos", key: "periods_as_top_artist", numeric: true, format: (value, row) => `${formatDecimal(Number(value) * 100 / Number(row.periods_with_plays || 1))}%` },
-        { label: "Primera vez", key: "first_period", format: value => formatReportPeriod(value, period) },
-        { label: "Última vez", key: "last_period", format: value => formatReportPeriod(value, period) }
+        { label: "% de periodos", key: "periods_as_top_artist", numeric: true, format: (value, row) => `${formatDecimal(Number(value) * 100 / Number(row.periods_with_plays || 1))}%` }
       ]);
     }
 
@@ -1533,40 +1625,12 @@
       const trackMetric = document.getElementById("track-metric").value;
       const albumMetric = document.getElementById("album-metric").value;
       const pageSize = Number(document.getElementById("rank-page-size").value);
-      const rankingYear = document.getElementById("ranking-year").value;
-      const scopeLabel = rankingYear ? `${rankingYear} · ` : "";
-      document.getElementById("artist-rank-caption").textContent = `${scopeLabel}Orden: ${metricLabel(artistMetric)}`;
-      document.getElementById("track-rank-caption").textContent = `${scopeLabel}Orden: ${metricLabel(trackMetric)}`;
-      document.getElementById("album-rank-caption").textContent = `${scopeLabel}Orden: ${metricLabel(albumMetric)}`;
-      const artistColumns = [
-        { label: "#", rank: true },
-        { label: "Artista", key: "name", profile: "artist" },
-        { label: metricLabel(artistMetric), key: "rank_value", numeric: true, format: value => metricValue(value, artistMetric) }
-      ];
-      if (artistMetric !== "plays") {
-        artistColumns.push({ label: "Reproducciones", key: "plays", numeric: true, format: formatNumber });
-      }
-      const trackColumns = [
-        { label: "#", rank: true },
-        { label: "Canción", key: "title", profile: "track", sub: row => formatArtists(row.artists) },
-        { label: metricLabel(trackMetric), key: "rank_value", numeric: true, bar: true, format: value => metricValue(value, trackMetric) }
-      ];
-      if (trackMetric !== "plays") {
-        trackColumns.push({ label: "Reproducciones", key: "plays", numeric: true, format: formatNumber });
-      }
-      const albumColumns = [
-        { label: "#", rank: true },
-        { label: "Álbum", key: "album", profile: "album", sub: row => formatArtists(row.artists) },
-        { label: "Canciones", key: "tracks", numeric: true, format: formatNumber },
-        { label: metricLabel(albumMetric), key: "rank_value", numeric: true, bar: true, format: value => metricValue(value, albumMetric) }
-      ];
-      artistColumns.find(column => column.key === "rank_value").bar = true;
-      if (albumMetric !== "plays") {
-        albumColumns.push({ label: "Reproducciones", key: "plays", numeric: true, format: formatNumber });
-      }
-      renderTable("top-artists-table", data.artists.slice(0, pageSize), artistColumns, rankOffsets.artist);
-      renderTable("top-tracks-table", data.tracks.slice(0, pageSize), trackColumns, rankOffsets.track);
-      renderTable("top-albums-table", data.albums.slice(0, pageSize), albumColumns, rankOffsets.album);
+      document.getElementById("artist-rank-caption").textContent = `Orden: ${metricLabel(artistMetric)}`;
+      document.getElementById("track-rank-caption").textContent = `Orden: ${metricLabel(trackMetric)}`;
+      document.getElementById("album-rank-caption").textContent = `Orden: ${metricLabel(albumMetric)}`;
+      renderRankList("top-artists-table", data.artists.slice(0, pageSize), "artist", artistMetric, rankOffsets.artist);
+      renderRankList("top-tracks-table", data.tracks.slice(0, pageSize), "track", trackMetric, rankOffsets.track);
+      renderRankList("top-albums-table", data.albums.slice(0, pageSize), "album", albumMetric, rankOffsets.album);
       renderRankPager("artist-pager", "artist", data.artists, pageSize);
       renderRankPager("track-pager", "track", data.tracks, pageSize);
       renderRankPager("album-pager", "album", data.albums, pageSize);
@@ -1683,7 +1747,6 @@
       details.className = "report-summary-grid";
       summary.append(details);
       renderStatCards("streak-summary-details", [
-        ["Días activos", formatNumber(longest.active_days)],
         ["Días sin escuchas", formatNumber(longest.inactive_days)],
         ["Pausa máxima", `${formatNumber(longest.longest_inactive_days)} días`]
       ]);
@@ -1694,144 +1757,190 @@
     }
 
     function formatDuration(seconds) {
-      if (seconds == null) return "—";
-      const totalMinutes = Math.floor(Number(seconds) / 60);
-      const hours = Math.floor(totalMinutes / 60);
-      const minutes = totalMinutes % 60;
-      return hours ? `${formatNumber(hours)} h ${formatNumber(minutes)} min` : `${formatNumber(minutes)} min`;
+      return formatDurationModule(seconds);
     }
 
     function renderInsights(data, summary) {
-      const sessions = data.sessions;
-      const longest = sessions.longest;
-      const usualStart = sessions.start_hours[0]?.hour;
-      renderStatCards("sessions-summary", [
-        ["Sesiones", formatNumber(sessions.sessions)],
-        ["Media por sesión", `${formatDecimal(sessions.average_plays)} scrobbles`],
-        ["Sesión más larga", longest ? formatDuration(longest.span_seconds) : "—"],
-        ["Scrobbles en la más larga", formatNumber(longest?.plays)],
-        ["Hora de inicio más común", usualStart == null ? "—" : `${String(usualStart).padStart(2, "0")}:00`]
-      ]);
-      const sessionCounts = new Map(sessions.start_hours.map(row => [Number(row.hour), Number(row.sessions)]));
-      renderBarChart(
-        "session-start-chart",
-        Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, "0")}:00`),
-        Array.from({ length: 24 }, (_, hour) => sessionCounts.get(hour) || 0),
-        "Sesiones iniciadas"
-      );
-
-      const comparisons = data.comparisons;
-      const compareEntries = [];
-      for (const [period, label] of [["month", "Mes"], ["year", "Año"]]) {
-        const item = comparisons[period];
-        compareEntries.push(
-          [`${label}: reproducciones`, `${formatNumber(item.current.plays)} vs ${formatNumber(item.previous.plays)}`],
-          [`${label}: media diaria`, `${formatDecimal(item.current.average_plays_per_day)} vs ${formatDecimal(item.previous.average_plays_per_day)}`],
-          [`${label}: variación diaria`, item.daily_average_change_percent == null ? "Sin periodo previo" : `${item.daily_average_change_percent > 0 ? "+" : ""}${formatDecimal(item.daily_average_change_percent)}%`]
+      if (data.sessions) {
+        const sessions = data.sessions;
+        const longest = sessions.longest;
+        const usualStart = sessions.start_hours[0]?.hour;
+        renderStatCards("sessions-summary", [
+          ["Sesiones", formatNumber(sessions.sessions)],
+          ["Media por sesión", `${formatDecimal(sessions.average_plays)} reproducciones`],
+          ["Sesión más larga", longest ? formatDuration(longest.span_seconds) : "—"],
+          ["Reproducciones en la más larga", formatNumber(longest?.plays)],
+          ["Hora de inicio más común", usualStart == null ? "—" : `${String(usualStart).padStart(2, "0")}:00`]
+        ]);
+        const sessionCounts = new Map(sessions.start_hours.map(row => [Number(row.hour), Number(row.sessions)]));
+        renderBarChart(
+          "session-start-chart",
+          Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, "0")}:00`),
+          Array.from({ length: 24 }, (_, hour) => sessionCounts.get(hour) || 0),
+          "Sesiones iniciadas"
         );
       }
-      renderStatCards("comparison-summary", compareEntries);
 
-      const milestone = data.milestones.play_10000;
-      renderStatCards("milestones-summary", [
-        ["Reproducción 10.000", milestone ? formatDateTime(milestone.played_at) : "Aún no alcanzada"],
-        ["Canción en el hito", milestone ? `${milestone.title} — ${formatArtists(milestone.artists)}` : "—"]
-      ]);
-      renderPaginatedTable("artists-to-100-table", data.milestones.artists_to_100, [
-        { label: "Artista", key: "name" },
-        { label: "Primera escucha", key: "first_play", format: formatDateTime },
-        { label: "Escucha #100", key: "hundredth_play", format: formatDateTime },
-        { label: "Tiempo hasta 100", key: "time_to_100_seconds", format: formatDuration }
-      ]);
-      renderPaginatedTable("marathons-table", data.marathons, [
-        { label: "Artista", key: "artist" },
-        { label: "Scrobbles seguidos", key: "scrobbles", numeric: true, format: formatNumber },
-        { label: "Canciones", key: "tracks", numeric: true, format: formatNumber },
-        { label: "Desde", key: "started_at", format: formatDateTime },
-        { label: "Hasta", key: "ended_at", format: formatDateTime }
-      ]);
-      renderStatCards("quality-summary", [
-        ["Canciones únicas", formatNumber(data.quality.unique_tracks)],
-        ["Con revisión pendiente", formatNumber(data.quality.tracks_needing_review)],
-        ["Reproducciones afectadas", formatNumber(data.quality.plays_needing_review)],
-        ["Canciones con alias aplicado", formatNumber(data.quality.alias_applied_tracks)]
-      ]);
-      renderPaginatedTable("aliases-table", data.quality.aliases_applied, [
-        { label: "Variante", key: "alias" },
-        { label: "Nombre canónico", key: "canonical" },
-        { label: "Canciones", key: "tracks", numeric: true, format: formatNumber }
-      ]);
+      if (data.comparisons) {
+        const comparisons = data.comparisons;
+        const compareEntries = [];
+        for (const [period, label] of [["month", "Mes"], ["year", "Año"]]) {
+          const item = comparisons[period];
+          compareEntries.push(
+            [`${label}: reproducciones`, `${formatNumber(item.current.plays)} vs ${formatNumber(item.previous.plays)}`],
+            [`${label}: media diaria`, `${formatDecimal(item.current.average_plays_per_day)} vs ${formatDecimal(item.previous.average_plays_per_day)}`],
+            [`${label}: variación diaria`, item.daily_average_change_percent == null ? "Sin periodo previo" : `${item.daily_average_change_percent > 0 ? "+" : ""}${formatDecimal(item.daily_average_change_percent)}%`]
+          );
+        }
+        renderStatCards("comparison-summary", compareEntries);
+      }
 
-      const historical = data.overallSummary;
-      const remaining = Math.max(100000 - Number(historical.total_plays), 0);
-      const projectedDate = remaining && Number(historical.average_plays_per_calendar_day)
-        ? new Date(Date.now() + Math.ceil(remaining / historical.average_plays_per_calendar_day) * 86400000)
-        : null;
-      const alerts = data.inactiveArtists;
-      renderStatCards("projection-summary", [
-        ["Proyección a 100.000", remaining === 0 ? "Hito alcanzado" : projectedDate ? formatDate(projectedDate.toISOString().slice(0, 10)) : "Sin ritmo suficiente para proyectar"],
-        ["Promedio usado", `${formatDecimal(historical.average_plays_per_calendar_day)} reproducciones/día`],
-        ["Artistas sin escuchar ≥90 días", formatNumber(alerts.length)]
-      ]);
-      renderPaginatedTable("inactive-artists-table", alerts, [
-        { label: "Artista", key: "name" },
-        { label: "Última escucha", key: "last_day", format: formatDate },
-        { label: "Días sin escuchar", key: "days_since_last", numeric: true, format: formatNumber }
-      ]);
+      if (data.milestones) {
+        const milestone = data.milestones.play_10000;
+        renderStatCards("milestones-summary", [
+          ["Reproducción 10.000", milestone ? formatDateTime(milestone.played_at) : "Aún no alcanzada"],
+          ["Canción en el hito", milestone ? `${milestone.title} — ${formatArtists(milestone.artists)}` : "—"]
+        ]);
+        renderPaginatedTable("artists-to-100-table", data.milestones.artists_to_100, [
+          { label: "Artista", key: "name" },
+          { label: "Primera escucha", key: "first_play", format: formatDateTime },
+          { label: "Escucha #100", key: "hundredth_play", format: formatDateTime },
+          { label: "Tiempo hasta 100", key: "time_to_100_seconds", format: formatDuration }
+        ]);
+      }
+      if (data.marathons) {
+        renderPaginatedTable("marathons-table", data.marathons, [
+          { label: "Artista", key: "artist" },
+          { label: "Reproducciones seguidas", key: "scrobbles", numeric: true, format: formatNumber },
+          { label: "Canciones", key: "tracks", numeric: true, format: formatNumber },
+          { label: "Desde", key: "started_at", format: formatDateTime },
+          { label: "Hasta", key: "ended_at", format: formatDateTime }
+        ]);
+      }
+      if (data.quality) {
+        renderStatCards("quality-summary", [
+          ["Canciones únicas", formatNumber(data.quality.unique_tracks)],
+          ["Con revisión pendiente", formatNumber(data.quality.tracks_needing_review)],
+          ["Reproducciones afectadas", formatNumber(data.quality.plays_needing_review)],
+          ["Canciones con alias aplicado", formatNumber(data.quality.alias_applied_tracks)]
+        ]);
+        renderPaginatedTable("aliases-table", data.quality.aliases_applied, [
+          { label: "Variante", key: "alias" },
+          { label: "Nombre canónico", key: "canonical" },
+          { label: "Canciones", key: "tracks", numeric: true, format: formatNumber }
+        ]);
+      }
 
-      const enrichment = data.enrichment || {};
-      const duration = enrichment.duration || {};
-      renderStatCards("enrichment-duration-summary", [
-        ["Pistas con duración", formatNumber(duration.duration_tracks)],
-        ["Duración media", formatDuration(Number(duration.average_duration_ms || 0) / 1000)],
-        ["Duración máxima", formatDuration(Number(duration.longest_duration_ms || 0) / 1000)],
-        ["Duración mínima", formatDuration(Number(duration.shortest_duration_ms || 0) / 1000)]
-      ]);
-      renderPaginatedTable("enrichment-decades-table", enrichment.decades || [], [
-        { label: "Década", key: "decade", format: value => `${formatNumber(value)}s` },
-        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
-        { label: "Canciones", key: "tracks", numeric: true, format: formatNumber }
-      ]);
-      renderPaginatedTable("enrichment-genres-table", enrichment.genres || [], [
-        { label: "Género / tag", key: "tag" },
-        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
-        { label: "Canciones", key: "tracks", numeric: true, format: formatNumber }
-      ]);
-      renderPaginatedTable("enrichment-areas-table", enrichment.areas || [], [
-        { label: "Área", key: "area" },
-        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
-        { label: "Artistas", key: "artists", numeric: true, format: formatNumber }
-      ]);
-      renderPaginatedTable("enrichment-countries-table", enrichment.countries || [], [
-        { label: "País", key: "country" },
-        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
-        { label: "Artistas", key: "artists", numeric: true, format: formatNumber }
-      ]);
-      renderPaginatedTable("enrichment-artist-tags-table", enrichment.artist_tags || [], [
-        { label: "Tag de artista", key: "tag" },
-        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
-        { label: "Artistas", key: "artists", numeric: true, format: formatNumber }
-      ]);
-      renderPaginatedTable("enrichment-types-table", enrichment.release_types || [], [
-        { label: "Tipo de lanzamiento", key: "release_type" },
-        { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
-        { label: "Canciones", key: "tracks", numeric: true, format: formatNumber }
+      if (data.overallSummary && data.inactiveArtists) {
+        const historical = data.overallSummary;
+        const remaining = Math.max(100000 - Number(historical.total_plays), 0);
+        const projectedDate = remaining && Number(historical.average_plays_per_calendar_day)
+          ? new Date(Date.now() + Math.ceil(remaining / historical.average_plays_per_calendar_day) * 86400000)
+          : null;
+        const alerts = data.inactiveArtists;
+        renderStatCards("projection-summary", [
+          ["Proyección a 100.000", remaining === 0 ? "Hito alcanzado" : projectedDate ? formatDate(projectedDate.toISOString().slice(0, 10)) : "Sin ritmo suficiente para proyectar"],
+          ["Promedio usado", `${formatDecimal(historical.average_plays_per_calendar_day)} reproducciones/día`],
+          ["Artistas sin escuchar ≥90 días", formatNumber(alerts.length)]
+        ]);
+        renderPaginatedTable("inactive-artists-table", alerts, [
+          { label: "Artista", key: "name" },
+          { label: "Última escucha", key: "last_day", format: formatDate },
+          { label: "Días sin escuchar", key: "days_since_last", numeric: true, format: formatNumber }
+        ]);
+      }
+
+      if (data.enrichment) {
+        const enrichment = data.enrichment;
+        const duration = enrichment.duration || {};
+        renderStatCards("enrichment-duration-summary", [
+          ["Canciones con duración", formatNumber(duration.duration_tracks)],
+          ["Duración media", formatDuration(Number(duration.average_duration_ms || 0) / 1000)],
+          ["Duración máxima", formatDuration(Number(duration.longest_duration_ms || 0) / 1000)],
+          ["Duración mínima", formatDuration(Number(duration.shortest_duration_ms || 0) / 1000)]
+        ]);
+        renderEnrichmentChart("enrichment-decades-chart", enrichment.decades, "decade", "Reproducciones por década", value => `${formatNumber(value)}s`);
+        renderEnrichmentChart("enrichment-genres-chart", enrichment.genres, "tag", "Reproducciones por género");
+        renderEnrichmentChart("enrichment-areas-chart", enrichment.areas, "area", "Reproducciones por área");
+        renderEnrichmentChart("enrichment-countries-chart", enrichment.countries, "country", "Reproducciones por país");
+        renderEnrichmentChart("enrichment-artist-tags-chart", enrichment.artist_tags, "tag", "Artistas por perfil");
+        renderEnrichmentChart("enrichment-types-chart", enrichment.release_types, "release_type", "Reproducciones por tipo de lanzamiento");
+      }
+    }
+
+    function renderEnrichmentChart(canvasId, rows, nameKey, label, formatName = value => String(value)) {
+      const canvas = document.getElementById(canvasId);
+      const frame = canvas.parentElement;
+      const items = Array.isArray(rows)
+        ? rows.filter(row => row?.[nameKey] != null)
+          .sort((left, right) => Number(right.plays || 0) - Number(left.plays || 0))
+          .slice(0, 8)
+        : [];
+      frame.querySelector(".catalog-chart-empty")?.remove();
+      if (!items.length) {
+        charts.get(canvasId)?.destroy();
+        charts.delete(canvasId);
+        document.querySelector(`[data-chart-data-for="${canvasId}"]`)?.remove();
+        canvas.hidden = true;
+        const empty = document.createElement("p");
+        empty.className = "empty catalog-chart-empty";
+        empty.textContent = "Aún no hay metadatos de catálogo para este periodo.";
+        frame.append(empty);
+        return;
+      }
+
+      canvas.hidden = false;
+      const options = chartOptions();
+      options.indexAxis = "y";
+      options.plugins.legend.display = false;
+      options.scales.x.beginAtZero = true;
+      options.scales.y.ticks.maxTicksLimit = 8;
+      const colors = chartColors();
+      drawChart(canvasId, {
+        type: "bar",
+        data: {
+          labels: items.map(row => formatName(row[nameKey])),
+          datasets: [{
+            label,
+            data: items.map(row => Number(row.plays) || 0),
+            backgroundColor: colors.emerald,
+            borderRadius: 5
+          }]
+        },
+        options
+      });
+    }
+
+    function renderSummaryPreviews(data) {
+      renderRankList("summary-top-artists", data.artists, "artist", "plays");
+      renderRankList("summary-top-tracks", data.tracks, "track", "plays");
+      renderRankList("summary-top-albums", data.albums, "album", "plays");
+      renderTable("recent-table", data.recent, [
+        { label: "Hora", key: "played_at", format: formatDateTime },
+        { label: "Canción", key: "title", profile: "track" },
+        { label: "Artistas", key: "artists", format: formatArtists }
       ]);
     }
 
+    function renderRankList(containerId, rows, entity, metric, offset = 0) {
+      return renderRankListUi(containerId, rows, entity, metric, offset, openEntityProfile);
+    }
+
     function renderTabData(tabId, data, summary = null) {
-      if (tabId === "panel-rhythm") {
+      if (tabId === "panel-summary") {
         renderTimeline(data.timeline);
+        renderSummaryPreviews(data);
+      } else if (tabId === "panel-rhythm") {
         renderActivity(data.activity);
         renderRecords(data.records);
-        renderYearChart(data.recap);
         renderCalendar(data.calendar);
+        renderStreaks(data.streaks);
+        renderInsights({ sessions: data.sessions, marathons: data.marathons }, summary);
       } else if (tabId === "panel-rankings") {
         renderTopTables(data);
-        renderPeriodLeaders("period-leaders-table", data.periodLeaders, document.getElementById("leader-period").value);
-        renderStreaks(data.streaks);
         const weekly = document.getElementById("obsession-period").value === "week";
-        document.getElementById("obsessions-title").textContent = weekly ? "Obsesiones de una semana" : "Obsesiones de un día";
+        document.getElementById("obsessions-title").textContent =
+          weekly ? "Obsesiones de una semana" : "Obsesiones de un día";
         document.getElementById("obsessions-caption").textContent = weekly
           ? "Canciones con más repeticiones dentro de una semana ISO."
           : "Canciones con más repeticiones en un mismo día.";
@@ -1840,8 +1949,15 @@
           { label: "Canción · artistas", key: "title", format: (value, row) => `${value} — ${formatArtists(row.artists)}` },
           { label: "Repeticiones", key: "plays", numeric: true, format: formatNumber }
         ]);
-      } else if (tabId === "panel-explore") {
-        renderDiscoveries(data.newArtists);
+      } else if (tabId === "panel-reports") {
+        renderYearChart(data.recap);
+        renderOverallSummary(data.overallSummary);
+        renderInsights(data, summary);
+        renderPeriodLeaders(
+          "period-leaders-table",
+          data.periodLeaders,
+          document.getElementById("leader-period").value,
+        );
         renderPaginatedTable("artist-lifecycle-table", data.lifecycle, [
           { label: "Artista", key: "name", profile: "artist" },
           { label: "Primera escucha", key: "first_day", format: formatDate },
@@ -1849,6 +1965,9 @@
           { label: "Regresos ≥30 días", key: "comebacks", numeric: true, format: formatNumber },
           { label: "Días desde la última", key: "days_since_last", numeric: true, format: formatNumber }
         ]);
+      } else if (tabId === "panel-explore") {
+        renderDiscoveries(data.newArtists);
+        renderInsights({ enrichment: data.enrichment }, summary);
         renderPaginatedTable("featured-table", data.collabs.top_featurings, [
           { label: "#", rank: true },
           { label: "Artista invitado", key: "name" },
@@ -1867,96 +1986,103 @@
           { label: "Artista", key: "name" },
           { label: "Reproducciones como invitado", key: "featuring_plays", numeric: true, format: formatNumber }
         ]);
-        renderPaginatedTable("recent-table", data.recent, [
-          { label: "Fecha", key: "played_at", format: formatDateTime },
-          { label: "Canción", key: "title", profile: "track" },
-          { label: "Artistas", key: "artists", format: formatArtists },
-          { label: "Álbum", key: "album", profile: "album" }
-        ]);
-      } else if (tabId === "panel-insights") {
-        renderInsights(data, summary);
       }
       lastRenderedTab = { tabId, data, summary };
     }
 
     async function loadTabData(tabId, params, pageSize) {
-      if (tabId === "panel-rhythm") {
+      if (tabId === "panel-summary") {
         const timelineParams = new URLSearchParams(params);
         timelineParams.set("by", document.getElementById("timeline-unit").value);
+        const topParams = entity => new URLSearchParams({
+          ...Object.fromEntries(params),
+          entity,
+          limit: "5",
+          offset: "0",
+          metric: "plays",
+          ...(entity === "artist" ? { role: "all" } : {})
+        });
+        const [timeline, artists, tracks, albums, recent] = await Promise.all([
+          request("timeline", timelineParams),
+          request("top", topParams("artist")),
+          request("top", topParams("track")),
+          request("top", topParams("album")),
+          withParams("recent", params, { limit: "5" })
+        ]);
+        return { timeline, artists, tracks, albums, recent };
+      }
+      if (tabId === "panel-rhythm") {
         const calendarParams = new URLSearchParams(params);
         calendarParams.set("by", "day");
-        const [timeline, activity, records, recap, calendar] = await Promise.all([
-          request("timeline", timelineParams),
-          request("activity", params),
-          request("records", params),
-          request("recap", params),
-          request("timeline", calendarParams)
-        ]);
-        return { timeline, activity, records, recap, calendar };
+        const [activity, records, recap, calendar, streaks, sessions, marathons] =
+          await Promise.all([
+            request("activity", params),
+            request("records", params),
+            request("recap", params),
+            request("timeline", calendarParams),
+            request("streaks", params),
+            request("sessions", params),
+            withParams("marathons", params, { limit: "20" })
+          ]);
+        return { activity, records, recap, calendar, streaks, sessions, marathons };
       }
       if (tabId === "panel-rankings") {
-        const allRecapPromise = request("recap", new URLSearchParams({ range: "all" }));
-        const rankingYear = document.getElementById("ranking-year").value;
-        const rankingScope = rankingYear ? yearRangeParams(rankingYear) : params;
-        const artistParams = new URLSearchParams(rankingScope);
+        const artistParams = new URLSearchParams(params);
         artistParams.set("entity", "artist");
         artistParams.set("role", document.getElementById("artist-role").value);
         artistParams.set("metric", document.getElementById("artist-metric").value);
         artistParams.set("limit", String(pageSize + 1));
         artistParams.set("offset", String(rankOffsets.artist));
-        const trackParams = new URLSearchParams(rankingScope);
+        const trackParams = new URLSearchParams(params);
         trackParams.set("entity", "track");
         trackParams.set("metric", document.getElementById("track-metric").value);
         trackParams.set("limit", String(pageSize + 1));
         trackParams.set("offset", String(rankOffsets.track));
-        const albumParams = new URLSearchParams(rankingScope);
+        const albumParams = new URLSearchParams(params);
         albumParams.set("entity", "album");
         albumParams.set("metric", document.getElementById("album-metric").value);
         albumParams.set("limit", String(pageSize + 1));
         albumParams.set("offset", String(rankOffsets.album));
-        const limitParams = new URLSearchParams(params);
-        limitParams.set("limit", "20");
-        limitParams.set("period", document.getElementById("obsession-period").value);
-        const leaderParams = new URLSearchParams({ period: document.getElementById("leader-period").value });
-        const [artists, tracks, albums, obsessions, streaks, periodLeaders, allRecap] =
-          await Promise.all([
-            request("top", artistParams),
-            request("top", trackParams),
-            request("top", albumParams),
-            request("obsessions", limitParams),
-            request("streaks", params),
-            request("period-leaders", leaderParams),
-            allRecapPromise
-          ]);
-        updateYearSelect(
-          "ranking-year",
-          [...new Set(allRecap.map(item => String(item.year)))],
-          { includeCurrentScope: true }
-        );
-        return { artists, tracks, albums, obsessions, streaks, periodLeaders };
+        const obsessionParams = new URLSearchParams(params);
+        obsessionParams.set("limit", "20");
+        obsessionParams.set("period", document.getElementById("obsession-period").value);
+        const [artists, tracks, albums, obsessions] = await Promise.all([
+          request("top", artistParams),
+          request("top", trackParams),
+          request("top", albumParams),
+          request("obsessions", obsessionParams)
+        ]);
+        return { artists, tracks, albums, obsessions };
+      }
+      if (tabId === "panel-reports") {
+        const allParams = new URLSearchParams({ range: "all" });
+        const leaderParams = new URLSearchParams({
+          period: document.getElementById("leader-period").value
+        });
+        const [recap, overallSummary, comparisons, milestones, marathons, quality,
+          inactiveArtists, lifecycle, periodLeaders] = await Promise.all([
+          request("recap", allParams),
+          request("summary", allParams),
+          request("comparisons", allParams),
+          request("milestones", allParams),
+          withParams("marathons", allParams, { limit: "20" }),
+          request("data-quality", allParams),
+          withParams("inactive-artists", allParams, { limit: "50" }),
+          withParams("artist-lifecycle", allParams, { limit: "100" }),
+          request("period-leaders", leaderParams)
+        ]);
+        return {
+          recap, overallSummary, comparisons, milestones, marathons,
+          quality, inactiveArtists, lifecycle, periodLeaders
+        };
       }
       if (tabId === "panel-explore") {
-        const [newArtists, collabs, recent, lifecycle] = await Promise.all([
+        const [newArtists, collabs, enrichment] = await Promise.all([
           request("new-artists", params),
           withParams("collabs", params, { limit: "20" }),
-          withParams("recent", params, { limit: "20" }),
-          withParams("artist-lifecycle", new URLSearchParams(), { limit: "100" })
+          request("enrichment", params)
         ]);
-        return { newArtists, collabs, recent, lifecycle };
-      }
-      if (tabId === "panel-insights") {
-        const [sessions, comparisons, milestones, marathons, quality, inactiveArtists, overallSummary, enrichment] =
-          await Promise.all([
-            request("sessions", params),
-            request("comparisons", new URLSearchParams()),
-            request("milestones", new URLSearchParams()),
-            withParams("marathons", params, { limit: "20" }),
-            request("data-quality", new URLSearchParams()),
-            withParams("inactive-artists", new URLSearchParams(), { limit: "50" }),
-            request("summary", new URLSearchParams({ range: "all" })),
-            request("enrichment", params)
-          ]);
-        return { sessions, comparisons, milestones, marathons, quality, inactiveArtists, overallSummary, enrichment };
+        return { newArtists, collabs, enrichment };
       }
       return {};
     }
@@ -2024,19 +2150,11 @@
         track_overrides: settingsDraft.track_overrides.length,
         artist_aliases: settingsDraft.artist_aliases.length
       } : settingsData.draft_rule_counts;
-      const cards = [
-        ["Pendientes", pending],
-        ["Metadatos por revisar", settingsData.pending_enrichment_reviews || 0],
-        ["Correcciones puntuales", counts.track_overrides],
-        ["Alias", counts.artist_aliases],
-        ["Reglas activas", settingsData.active_version]
-      ];
-      document.getElementById("settings-summary").innerHTML = cards.map(([label, value]) => `
-        <article class="settings-stat">
-          <span>${escapeHtml(label)}</span>
-          <strong>${numberFormat.format(value)}</strong>
-        </article>
-      `).join("");
+      document.getElementById("settings-summary").textContent =
+        `${formatNumber(pending)} revisiones pendientes · ` +
+        `${formatNumber(settingsData.pending_enrichment_reviews || 0)} metadatos por revisar · ` +
+        `${formatNumber(counts.track_overrides)} correcciones · ` +
+        `${formatNumber(counts.artist_aliases)} alias · reglas v${settingsData.active_version}`;
     }
 
     function renderSettingsRuleLists() {
@@ -2122,7 +2240,7 @@
           return `
             <article class="settings-review-card">
               <div class="settings-review-copy">
-                <div class="settings-review-title">${escapeHtml(item.title)} <span>${numberFormat.format(item.play_count)} reproducciones</span></div>
+                <div class="settings-review-title">${escapeHtml(item.title)} <span>${formatNumber(item.play_count)} reproducciones</span></div>
                 <div class="settings-review-raw">${escapeHtml(item.raw_artist)} · ${escapeHtml(item.raw_title)}</div>
                 <div class="settings-credits">${credits || '<span class="settings-empty">Sin créditos normalizados</span>'}</div>
                 <p class="settings-review-reason">${escapeHtml(item.review_reason)}</p>
@@ -2141,7 +2259,7 @@
       const page = Math.floor(settingsReviewOffset / 25) + 1;
       const pages = Math.max(1, Math.ceil(settingsReviewTotal / 25));
       pager.innerHTML = `
-        <span>${numberFormat.format(settingsReviewTotal)} resultados · página ${page} de ${pages}</span>
+        <span>${formatNumber(settingsReviewTotal)} resultados · página ${page} de ${pages}</span>
         <div>
           <button class="secondary-button" type="button" data-settings-action="reviews-previous" ${settingsReviewOffset <= 0 ? "disabled" : ""}>Anterior</button>
           <button class="secondary-button" type="button" data-settings-action="reviews-next" ${settingsReviewOffset + 25 >= settingsReviewTotal ? "disabled" : ""}>Siguiente</button>
@@ -2231,7 +2349,7 @@
       const page = Math.floor(settingsEnrichmentReviewOffset / 25) + 1;
       const pages = Math.max(1, Math.ceil(settingsEnrichmentReviewTotal / 25));
       document.getElementById("settings-enrichment-review-pager").innerHTML = `
-        <span>${numberFormat.format(settingsEnrichmentReviewTotal)} resultados · página ${page} de ${pages}</span>
+        <span>${formatNumber(settingsEnrichmentReviewTotal)} resultados · página ${page} de ${pages}</span>
         <div>
           <button class="secondary-button" type="button" data-settings-action="enrichment-previous" ${settingsEnrichmentReviewOffset <= 0 ? "disabled" : ""}>Anterior</button>
           <button class="secondary-button" type="button" data-settings-action="enrichment-next" ${settingsEnrichmentReviewOffset + 25 >= settingsEnrichmentReviewTotal ? "disabled" : ""}>Siguiente</button>
@@ -2262,7 +2380,7 @@
         <article class="settings-search-result">
           <div>
             <strong>${escapeHtml(item.title)}</strong>
-            <span>${escapeHtml(item.raw_artist)} · ${escapeHtml(item.raw_title)} · ${numberFormat.format(item.play_count)} reproducciones</span>
+            <span>${escapeHtml(item.raw_artist)} · ${escapeHtml(item.raw_title)} · ${formatNumber(item.play_count)} reproducciones</span>
             <small>${item.artists.map(artist => escapeHtml(artist.name)).join(" · ")}</small>
           </div>
           <button class="secondary-button" type="button" data-settings-action="add-search-correction" data-index="${index}">Añadir corrección</button>
@@ -2290,6 +2408,8 @@
         renderSettings();
         await loadSettingsReviews();
         await loadSettingsEnrichmentReviews();
+        const quality = await request("data-quality", new URLSearchParams());
+        renderInsights({ quality });
         document.getElementById("settings-track-search-results").innerHTML =
           '<p class="settings-empty">Escribe parte del título o artista para buscar.</p>';
       } finally {
@@ -2303,35 +2423,33 @@
         return;
       }
       if (refresh) {
-        responseCache.clear();
-        responseCacheTimes.clear();
-        inFlightRequests.clear();
+        apiClient.clearCache();
       }
       const revision = ++dashboardRevision;
       hideGate();
       showError("");
       document.body.classList.add("is-loading");
-      let activeTab = "panel-rhythm";
-      loadStatus.textContent = "Cargando…";
-      loadStatus.title = "Cargando datos";
-      loadStatus.dataset.state = "loading";
+      let activeTab = "panel-summary";
+      setLoadStatus("Cargando…", "Cargando datos", "loading");
       try {
         const params = rangeParams();
         const pageSize = Number(document.getElementById("rank-page-size").value);
-        activeTab = document.querySelector('.section-nav [role="tab"][aria-selected="true"]')
-          ?.getAttribute("aria-controls") || "panel-rhythm";
+        activeTab = settingsMode
+          ? "panel-settings"
+          : document.querySelector('.section-nav [role="tab"][aria-selected="true"]')
+            ?.getAttribute("aria-controls") || "panel-summary";
+        const view = getViewByPanelId(activeTab);
         if (activeTab === "panel-settings") {
           if (settingsDirty && settingsDraft) {
             await loadSettingsReviews();
             await loadSettingsEnrichmentReviews();
             renderSettingsSummary();
           } else {
-            await loadSettingsPanel();
+            await view.load({ loadSettingsPanel });
           }
+          view?.render({ renderSettings });
           if (revision !== dashboardRevision) return;
-          loadStatus.textContent = "Ajustes actualizados";
-          loadStatus.title = "Configuración y revisiones actualizadas";
-          loadStatus.dataset.state = "ready";
+          setLoadStatus("Ajustes actualizados", "Configuración y revisiones actualizadas", "ready");
           document.body.classList.remove("is-loading");
           return;
         }
@@ -2340,17 +2458,24 @@
         if (snapshot) {
           try {
             renderSummary(snapshot.summary);
-            renderTabData(activeTab, snapshot.tabData, snapshot.summary);
+            if (view) {
+              view.render({ renderTabData, data: snapshot.tabData, summary: snapshot.summary });
+            } else {
+              renderTabData(activeTab, snapshot.tabData, snapshot.summary);
+            }
             document.body.classList.remove("is-loading");
-            loadStatus.textContent = "Datos guardados · actualizando…";
-            loadStatus.title = "Mostrando la última vista guardada mientras se actualizan los datos";
-            loadStatus.dataset.state = "loading";
+            setLoadStatus(
+              "Datos guardados · actualizando…",
+              "Mostrando la última vista guardada mientras se actualizan los datos",
+              "loading"
+            );
           } catch (error) {
             console.warn("No se pudo restaurar la última vista guardada.", error);
             clearDashboardSnapshot();
           }
         }
-        const tabDataPromise = loadTabData(activeTab, params, pageSize)
+        const tabDataPromise = (view?.load({ loadTabData, params, pageSize })
+          ?? loadTabData(activeTab, params, pageSize))
           .then(data => ({ data }), error => ({ error }));
         const summary = await request("summary", params);
         if (revision !== dashboardRevision) return;
@@ -2358,11 +2483,17 @@
         const tabResult = await tabDataPromise;
         if (revision !== dashboardRevision) return;
         if (tabResult.error) throw tabResult.error;
-        renderTabData(activeTab, tabResult.data, summary);
+        if (view) view.render({ renderTabData, data: tabResult.data, summary });
+        else renderTabData(activeTab, tabResult.data, summary);
+        if (
+          activeTab !== "panel-reports" &&
+          summary.total_plays != null &&
+          Number(summary.total_plays) === 0
+        ) {
+          showPanelEmpty(activeTab);
+        }
         saveDashboardSnapshot(activeTab, params, pageSize, summary, tabResult.data);
-        loadStatus.textContent = "Actualizado";
-        loadStatus.title = "Datos actualizados";
-        loadStatus.dataset.state = "ready";
+        setLoadStatus("Actualizado", "Datos actualizados", "ready");
         document.body.classList.remove("is-loading");
         setPanelBusy(activeTab, false);
         if (activeTab === "panel-reports") loadReportTab({ refresh });
@@ -2370,10 +2501,10 @@
         if (revision !== dashboardRevision) return;
         document.body.classList.remove("is-loading");
         setPanelBusy(activeTab, false);
-        showError(error instanceof Error ? error.message : "No se pudieron cargar los datos.");
-        loadStatus.textContent = "No actualizado";
-        loadStatus.title = "No se pudieron actualizar los datos";
-        loadStatus.dataset.state = "error";
+        const message = error instanceof Error ? error.message : "No se pudieron cargar los datos.";
+        showPanelError(activeTab, message);
+        showError(message);
+        setLoadStatus("No actualizado", "No se pudieron actualizar los datos", "error");
       }
     }
 
@@ -2476,11 +2607,11 @@
           `).join("")}</div>`
         : '<p class="settings-empty">No se detectan cambios en las pistas existentes.</p>';
       container.innerHTML = `
-        <div class="panel-header"><div><h3>Vista previa del borrador</h3><p>${numberFormat.format(result.total_tracks)} canciones revisadas</p></div><span class="settings-preview-badge">Borrador v${result.draft_version}</span></div>
+        <div class="panel-header"><div><h3>Vista previa del borrador</h3><p>${formatNumber(result.total_tracks)} canciones revisadas</p></div><span class="settings-preview-badge">Borrador v${result.draft_version}</span></div>
         <div class="settings-preview-stats">
-          <div><strong>${numberFormat.format(result.changed_tracks)}</strong><span>canciones que cambiarían</span></div>
-          <div><strong>${numberFormat.format(result.pending_reviews)}</strong><span>pendientes después de aplicar</span></div>
-          <div><strong>${numberFormat.format(result.unique_artists)}</strong><span>artistas normalizados</span></div>
+          <div><strong>${formatNumber(result.changed_tracks)}</strong><span>canciones que cambiarían</span></div>
+          <div><strong>${formatNumber(result.pending_reviews)}</strong><span>pendientes después de aplicar</span></div>
+          <div><strong>${formatNumber(result.unique_artists)}</strong><span>artistas normalizados</span></div>
         </div>
         ${examples}
         <p class="settings-warning">Aplicar reconstruirá los créditos normalizados del historial. Los datos crudos de artista y título no se modifican.</p>
@@ -2494,13 +2625,13 @@
       const result = await settingsFetch("/preview", { method: "POST", body: {} });
       settingsPreview = result;
       renderSettingsPreview(result);
-      setSettingsStatus(`Vista previa lista: ${numberFormat.format(result.changed_tracks)} canciones cambiarían.`, "draft");
+      setSettingsStatus(`Vista previa lista: ${formatNumber(result.changed_tracks)} canciones cambiarían.`, "draft");
     }
 
     async function applySettings() {
       if (!settingsPreview) return;
       const confirmed = window.confirm(
-        `Aplicar estas reglas a ${numberFormat.format(settingsPreview.total_tracks)} canciones?`
+        `Aplicar estas reglas a ${formatNumber(settingsPreview.total_tracks)} canciones?`
       );
       if (!confirmed) return;
       const result = await settingsFetch("/apply", {
@@ -2510,13 +2641,11 @@
           preview_token: settingsPreview.preview_token
         }
       });
-      responseCache.clear();
-      responseCacheTimes.clear();
-      inFlightRequests.clear();
+      apiClient.clearCache();
       clearDashboardSnapshot();
       await loadSettingsPanel();
       setSettingsStatus(
-        `Reglas aplicadas (v${result.active_version}); ${numberFormat.format(result.changed_tracks)} canciones actualizadas.`,
+        `Reglas aplicadas (v${result.active_version}); ${formatNumber(result.changed_tracks)} canciones actualizadas.`,
         "ready"
       );
     }
@@ -2600,7 +2729,7 @@
 
     function downloadSettings() {
       const payload = {
-        exported_at: new Date().toISOString(),
+ed_at: new Date().toISOString(),
         active_version: settingsData.active_version,
         draft_version: settingsData.draft_version,
         active_rules: settingsData.active_rules,
@@ -2735,7 +2864,6 @@
         ]);
         const years = [...new Set(yearRecap.map(item => String(item.year)))];
         const year = updateYearSelect("recap-year", years, { preferCurrent: true });
-        updateYearSelect("ranking-year", years, { includeCurrentScope: true });
         const yearParams = yearRangeParams(year);
         const currentYear = await request("summary", yearParams, { refresh });
         if (revision !== reportRevision) return;
@@ -2754,11 +2882,15 @@
         if (revision !== reportRevision) return;
         document.body.classList.remove("is-loading");
         setPanelBusy("panel-reports", false);
-        showError(error instanceof Error ? error.message : "No se pudieron cargar los informes.");
+        const message = error instanceof Error ? error.message : "No se pudieron cargar los informes.";
+        showPanelError("panel-reports", message);
+        showError(message);
       }
     }
 
     function activateTab(button, { focus = false, load = true } = {}) {
+      settingsMode = false;
+      document.body.classList.remove("settings-mode");
       const buttons = [...document.querySelectorAll('.section-nav [role="tab"]')];
       document.querySelectorAll(".tab-panel").forEach(panel => {
         panel.setAttribute("aria-busy", "false");
@@ -2770,21 +2902,22 @@
         document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
       }
       const panel = document.getElementById(button.getAttribute("aria-controls"));
-      const scope = panel.dataset.scope || "filtered";
+      const view = getViewByPanelId(panel.id);
+      document.getElementById("panel-settings").hidden = true;
+      document.getElementById("appbar").hidden = false;
+      const scope = view?.scope || panel.dataset.scope || "filtered";
       document.body.dataset.scope = scope;
       const scopeBadge = document.getElementById("scope-badge");
-      scopeBadge.textContent =
-        scope === "all"
-          ? "Todo el historial"
-          : scope === "mixed"
-            ? "Contenido filtrado y de todo el historial"
-            : "Sigue el filtro seleccionado";
+      document.querySelector(".filters").classList.toggle("is-all-scope", scope === "all");
+      scopeBadge.textContent = scope === "all"
+        ? "Todo el historial"
+        : "Sigue el filtro seleccionado";
       panel.classList.remove("active");
       requestAnimationFrame(() => {
         panel.classList.add("active");
         for (const chart of charts.values()) chart.resize();
       });
-      localStorage.setItem("mss-active-tab", button.id);
+      dashboardState.activeTabId = button.id;
       const tabKey = button.id.replace("tab-", "");
       if (location.hash !== `#${tabKey}`) {
         history.replaceState(null, "", `#${tabKey}`);
@@ -2793,13 +2926,43 @@
       if (apiKey && load) loadDashboard();
     }
 
+    function openSettings({ load = true, updateHash = true } = {}) {
+      if (!settingsMode) {
+        settingsReturnTab = document.querySelector('.section-nav [role="tab"][aria-selected="true"]')?.id
+          || "tab-summary";
+      }
+      settingsMode = true;
+      document.body.classList.add("settings-mode");
+      document.querySelectorAll(".tab-panel").forEach(panel => {
+        panel.hidden = true;
+        panel.classList.remove("active");
+      });
+      const settingsPanel = document.getElementById("panel-settings");
+      settingsPanel.hidden = false;
+      settingsPanel.classList.add("active");
+      document.getElementById("appbar").hidden = true;
+      document.getElementById("settings-back").focus({ preventScroll: true });
+      if (updateHash && location.hash !== "#settings") {
+        history.pushState(null, "", "#settings");
+      }
+      if (apiKey && load) loadDashboard();
+    }
+
+    function closeSettings({ load = true, updateHash = true } = {}) {
+      const target = document.getElementById(settingsReturnTab)
+        || document.getElementById("tab-summary");
+      activateTab(target, { load, focus: false });
+      if (updateHash && location.hash !== `#${target.id.replace("tab-", "")}`) {
+        history.replaceState(null, "", `#${target.id.replace("tab-", "")}`);
+      }
+    }
+
     document.getElementById("key-form").addEventListener("submit", event => {
       event.preventDefault();
       apiKey = keyInput.value.trim();
       if (!apiKey) return;
       clearDashboardSnapshot();
-      responseCache.clear();
-      responseCacheTimes.clear();
+      apiClient.clearCache();
       localStorage.setItem("mss-api-key", apiKey);
       loadDashboard();
       startNowPlayingPolling();
@@ -2812,11 +2975,21 @@
       apiKey = "";
       localStorage.removeItem("mss-api-key");
       clearDashboardSnapshot();
-      responseCache.clear();
-      responseCacheTimes.clear();
-      inFlightRequests.clear();
+      apiClient.clearCache();
       stopNowPlayingPolling();
       showGate();
+    });
+    document.getElementById("settings-button").addEventListener("click", () => openSettings());
+    document.getElementById("settings-back").addEventListener("click", () => closeSettings());
+    document.getElementById("now-playing-popover").addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        event.currentTarget.open = false;
+        document.getElementById("now-playing-pill").focus({ preventScroll: true });
+      }
+    });
+    document.addEventListener("pointerdown", event => {
+      const popover = document.getElementById("now-playing-popover");
+      if (popover.open && !popover.contains(event.target)) popover.open = false;
     });
     document.getElementById("settings-export").addEventListener("click", () => {
       try {
@@ -3054,10 +3227,6 @@
       Object.assign(rankOffsets, { artist: 0, track: 0, album: 0 });
       loadDashboard();
     });
-    document.getElementById("ranking-year").addEventListener("change", () => {
-      Object.assign(rankOffsets, { artist: 0, track: 0, album: 0 });
-      loadDashboard();
-    });
     document.getElementById("leader-period").addEventListener("change", () => loadDashboard());
     document.getElementById("obsession-period").addEventListener("change", () => loadDashboard());
     document.getElementById("calendar-year").addEventListener("change", () => {
@@ -3073,7 +3242,7 @@
     document.getElementById("retry-load").addEventListener("click", () => loadDashboard({ refresh: true }));
     document.getElementById("share-recap").addEventListener("click", async () => {
       const title = document.getElementById("current-year-title").textContent;
-      const lines = [...document.querySelectorAll("#current-year-summary .report-stat")]
+      const lines = [...document.querySelectorAll("#current-year-summary .stat-card")]
         .map(card => `${card.querySelector("span").textContent}: ${card.querySelector("strong").textContent}`);
       const text = `${title}\n${lines.join("\n")}`;
       try {
@@ -3090,21 +3259,10 @@
         showError(error instanceof Error ? error.message : "No se pudo compartir el recap.");
       }
     });
-    const tabButtons = [...document.querySelectorAll('.section-nav [role="tab"]')];
-    for (const button of tabButtons) {
-      button.addEventListener("click", () => activateTab(button));
-      button.addEventListener("keydown", event => {
-        const currentIndex = tabButtons.indexOf(button);
-        let nextIndex = currentIndex;
-        if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabButtons.length;
-        else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + tabButtons.length) % tabButtons.length;
-        else if (event.key === "Home") nextIndex = 0;
-        else if (event.key === "End") nextIndex = tabButtons.length - 1;
-        else return;
-        event.preventDefault();
-        activateTab(tabButtons[nextIndex], { focus: true });
-      });
-    }
+    const tabButtons = attachRovingTabNavigation(
+      document.querySelector(".section-nav"),
+      (button, options) => activateTab(button, options)
+    );
     const rankingTabButtons = [...document.querySelectorAll('.rank-tabs [role="tab"]')];
     function activateRankingTab(button, { focus = false } = {}) {
       for (const item of rankingTabButtons) {
@@ -3129,6 +3287,41 @@
         activateRankingTab(rankingTabButtons[nextIndex], { focus: true });
       });
     }
+    const historyTabButtons = [...document.querySelectorAll('.history-segments [role="tab"]')];
+    function activateHistoryTab(button, { focus = false } = {}) {
+      for (const item of historyTabButtons) {
+        const selected = item === button;
+        item.setAttribute("aria-selected", String(selected));
+        item.tabIndex = selected ? 0 : -1;
+        document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
+      }
+      dashboardState.historyTabId = button.id;
+      if (focus) button.focus({ preventScroll: true });
+    }
+    for (const button of historyTabButtons) {
+      button.addEventListener("click", () => activateHistoryTab(button));
+      button.addEventListener("keydown", event => {
+        const index = historyTabButtons.indexOf(button);
+        let nextIndex = index;
+        if (event.key === "ArrowRight") nextIndex = (index + 1) % historyTabButtons.length;
+        else if (event.key === "ArrowLeft") nextIndex = (index - 1 + historyTabButtons.length) % historyTabButtons.length;
+        else if (event.key === "Home") nextIndex = 0;
+        else if (event.key === "End") nextIndex = historyTabButtons.length - 1;
+        else return;
+        event.preventDefault();
+        activateHistoryTab(historyTabButtons[nextIndex], { focus: true });
+      });
+    }
+    document.querySelectorAll(".rank-page-size button").forEach(button => {
+      button.addEventListener("click", () => {
+        const pageSize = document.getElementById("rank-page-size");
+        pageSize.value = button.dataset.pageSize;
+        document.querySelectorAll(".rank-page-size button").forEach(option => {
+          option.setAttribute("aria-pressed", String(option === button));
+        });
+        pageSize.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    });
 
     setTheme(
       localStorage.getItem("mss-theme")
@@ -3138,12 +3331,20 @@
       const key = location.hash.slice(1);
       return tabButtons.find(button => button.id === `tab-${key}`) || null;
     }
-    const savedTab = document.getElementById(localStorage.getItem("mss-active-tab") || "");
+    const savedTab = document.getElementById(dashboardState.activeTabId);
     const initialTab = tabFromHash() || (tabButtons.includes(savedTab) ? savedTab : tabButtons[0]);
+    prepareDashboardLayout();
     activateTab(initialTab, { load: false });
+    const savedHistoryTab = document.getElementById(dashboardState.historyTabId);
+    if (historyTabButtons.includes(savedHistoryTab)) activateHistoryTab(savedHistoryTab);
+    if (location.hash === "#settings") openSettings({ load: false, updateHash: false });
     window.addEventListener("hashchange", () => {
       const hashTab = tabFromHash();
-      if (hashTab) activateTab(hashTab);
+      if (location.hash === "#settings") {
+        openSettings({ updateHash: false });
+      } else if (hashTab) {
+        activateTab(hashTab);
+      }
     });
     if (apiKey) {
       loadDashboard();

@@ -54,6 +54,117 @@ def _wait_for_server(url: str, server_thread: threading.Thread) -> None:
     raise RuntimeError("The local dashboard server did not start.")
 
 
+def _design_audit(page) -> dict[str, Any]:
+    return page.evaluate(
+        """() => {
+          const visible = element => {
+            const rect = element.getBoundingClientRect();
+            const style = getComputedStyle(element);
+            return rect.width > 0 && rect.height > 0
+              && style.visibility !== "hidden" && style.display !== "none"
+              && element.offsetParent !== null;
+          };
+          const isScreenReaderOnly = element => Boolean(element.closest(".sr-only, .sr-only-mobile"));
+          const result = {
+            clipped: [],
+            small: [],
+            tiny: [],
+            overlaps: [],
+            hscroll: document.documentElement.scrollWidth
+              - document.documentElement.clientWidth
+          };
+          const elements = [...document.querySelectorAll("main *")]
+            .filter(element => visible(element) && !isScreenReaderOnly(element));
+          const mobile = innerWidth < 720;
+          for (const element of elements) {
+            const style = getComputedStyle(element);
+            const rect = element.getBoundingClientRect();
+            const hasText = [...element.childNodes].some(node =>
+              node.nodeType === Node.TEXT_NODE && node.textContent.trim()
+            );
+            if (hasText && /hidden|clip/.test(style.overflowX)
+              && element.scrollWidth > element.clientWidth + 2
+              && style.textOverflow !== "ellipsis") {
+              result.clipped.push(`${element.className} ${element.textContent.trim().slice(0, 30)}`);
+            }
+            if (hasText && parseFloat(style.fontSize) < 12) {
+              result.tiny.push(`${style.fontSize} ${element.textContent.trim().slice(0, 24)}`);
+            }
+            if (mobile && /^(BUTTON|INPUT|SELECT|SUMMARY)$/.test(element.tagName)
+              && rect.height < 44) {
+            result.small.push(
+              `${element.tagName} ${rect.height.toFixed(2)}px ${element.id || element.className || ""}`
+            );
+            }
+          }
+          for (const box of document.querySelectorAll("td, .stat-card, .favorite, .rank-row, .panel-header")) {
+            if (!visible(box)) continue;
+            const rects = [];
+            const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+              if (!walker.currentNode.textContent.trim()) continue;
+              if (walker.currentNode.parentElement?.closest(".sr-only, .sr-only-mobile")) continue;
+              const range = document.createRange();
+              range.selectNodeContents(walker.currentNode);
+              for (const rect of range.getClientRects()) {
+                const visibleRect = {
+                  left: rect.left,
+                  right: rect.right,
+                  top: rect.top,
+                  bottom: rect.bottom
+                };
+                for (
+                  let ancestor = walker.currentNode.parentElement;
+                  ancestor && ancestor !== box;
+                  ancestor = ancestor.parentElement
+                ) {
+                  const style = getComputedStyle(ancestor);
+                  const bounds = ancestor.getBoundingClientRect();
+                  if (/hidden|clip/.test(style.overflowX)) {
+                    visibleRect.left = Math.max(visibleRect.left, bounds.left);
+                    visibleRect.right = Math.min(visibleRect.right, bounds.right);
+                  }
+                  if (/hidden|clip/.test(style.overflowY)) {
+                    visibleRect.top = Math.max(visibleRect.top, bounds.top);
+                    visibleRect.bottom = Math.min(visibleRect.bottom, bounds.bottom);
+                  }
+                }
+                if (
+                  visibleRect.right - visibleRect.left > 2
+                  && visibleRect.bottom - visibleRect.top > 2
+                ) {
+                  rects.push({
+                    rect: visibleRect,
+                    node: walker.currentNode,
+                    text: walker.currentNode.textContent.trim()
+                  });
+                }
+              }
+            }
+            for (let first = 0; first < rects.length; first += 1) {
+              for (let second = first + 1; second < rects.length; second += 1) {
+                if (rects[first].node === rects[second].node) continue;
+                const left = rects[first].rect;
+                const right = rects[second].rect;
+                const overlapX = Math.min(left.right, right.right) - Math.max(left.left, right.left);
+                const overlapY = Math.min(left.bottom, right.bottom) - Math.max(left.top, right.top);
+                if (overlapX > 3 && overlapY > 3) {
+                  result.overlaps.push(
+                    `${box.className} ${JSON.stringify([rects[first].text, rects[second].text])}`
+                  );
+                  break;
+                }
+              }
+            }
+          }
+          for (const key of ["clipped", "tiny", "small", "overlaps"]) {
+            result[key] = [...new Set(result[key])].slice(0, 10);
+          }
+          return result;
+        }"""
+    )
+
+
 def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
     if state["hold"]:
         state["held_routes"].append(route)
@@ -61,6 +172,13 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
     parsed_url = urlsplit(route.request.url)
     path = parsed_url.path.removeprefix("/api/")
     query = parse_qs(parsed_url.query)
+    if state.get("fail_path") == path:
+        route.fulfill(
+            status=503,
+            content_type="application/json",
+            json={"detail": "Fallo simulado para probar el estado del panel."},
+        )
+        return
     if path == "now-playing":
         state["now_playing_calls"] = state.get("now_playing_calls", 0) + 1
         if state.get("now_playing_error"):
@@ -74,7 +192,7 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
             status=200,
             content_type="application/json",
             json={
-                "playing": True,
+                "playing": state.get("now_playing_playing", True),
                 "artist": "Test Artist",
                 "track": "Test Song",
                 "album": "Test Album",
@@ -200,16 +318,28 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
     if path == "top":
         entity = query.get("entity", [""])[0]
         long_artist = "Artista Internacional De Nombre Extraordinariamente Largo"
+        requested_limit = min(int(query.get("limit", ["20"])[0]), 20)
         if entity == "artist":
-            rows = [{"name": long_artist, "plays": 146, "rank_value": 146,
-                     "active_days": 42, "tracks": 18, "albums": 7}]
+            rows = [
+                {"name": f"{long_artist} {index + 1}", "plays": 146 - index,
+                 "rank_value": 146 - index, "active_days": 42, "tracks": 18,
+                 "albums": 7}
+                for index in range(requested_limit)
+            ]
         elif entity == "track":
-            rows = [{"title": "Una canción con un título lo bastante largo para probar el diseño",
-                     "artists": [long_artist], "plays": 38, "rank_value": 38,
-                     "active_days": 19}]
+            rows = [
+                {"title": f"Una canción con un título lo bastante largo para probar el diseño {index + 1}",
+                 "artists": [long_artist], "plays": 38 - index, "rank_value": 38 - index,
+                 "active_days": 19}
+                for index in range(requested_limit)
+            ]
         else:
-            rows = [{"album": "Un álbum con un nombre largo para comprobar el ajuste",
-                     "artists": [long_artist], "plays": 74, "rank_value": 74, "tracks": 12}]
+            rows = [
+                {"album": f"Un álbum con un nombre largo para comprobar el ajuste {index + 1}",
+                 "artists": [long_artist], "plays": 74 - index, "rank_value": 74 - index,
+                 "tracks": 12}
+                for index in range(requested_limit)
+            ]
         route.fulfill(status=200, content_type="application/json", json=rows)
         return
     if path == "obsessions":
@@ -367,6 +497,41 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
             },
         )
         return
+    if path == "settings":
+        empty_rules = {
+            "known_artists": [],
+            "artist_overrides": [],
+            "track_overrides": [],
+            "artist_aliases": [],
+            "title_noise": [],
+        }
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={
+                "pending_reviews": 0,
+                "pending_enrichment_reviews": 0,
+                "draft_version": 1,
+                "active_version": 1,
+                "draft_rules": empty_rules,
+                "active_rules": empty_rules,
+                "draft_rule_counts": {
+                    "known_artists": 0,
+                    "artist_overrides": 0,
+                    "track_overrides": 0,
+                    "artist_aliases": 0,
+                    "title_noise": 0,
+                },
+            },
+        )
+        return
+    if path in {"settings/reviews", "settings/enrichment-reviews"}:
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={"items": [], "total": 0},
+        )
+        return
     if path == "inactive-artists":
         route.fulfill(
             status=200,
@@ -392,6 +557,8 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
                 "decades": [{"decade": 2020, "plays": 492, "tracks": 184}],
                 "genres": [{"tag": "indie pop", "plays": 134, "tracks": 42, "source_count": 8}],
                 "areas": [{"area": "Bogotá", "plays": 257, "artists": 6}],
+                "countries": [{"country": "Colombia", "plays": 387, "artists": 8}],
+                "artist_tags": [{"tag": "alternative", "plays": 201, "artists": 7}],
                 "release_types": [{"release_type": "album", "plays": 640, "tracks": 203}],
             },
         )
@@ -463,13 +630,14 @@ def main() -> None:
                 page = browser.new_page()
                 page.add_init_script(
                     "localStorage.setItem('mss-api-key', 'visual-smoke-key');"
-                    "localStorage.setItem('mss-active-tab', 'tab-rhythm');"
+                    "localStorage.setItem('mss-active-tab', 'tab-summary');"
                 )
                 mock_state: dict[str, Any] = {
                     "hold": False,
                     "held_routes": [],
                     "total_plays": 1234,
                     "now_playing_calls": 0,
+                    "now_playing_playing": True,
                 }
                 page.route(
                     "**/api/**",
@@ -480,18 +648,23 @@ def main() -> None:
                 page.on("pageerror", lambda error: page_errors.append(str(error)))
 
                 tabs = (
+                    "tab-summary",
                     "tab-rhythm",
                     "tab-rankings",
                     "tab-reports",
                     "tab-explore",
-                    "tab-insights",
                 )
-                for label, width, height in (
+                viewports = (
                     ("desktop", 1440, 900),
-                    ("mobile", 393, 873),
-                ):
-                    if label == "mobile":
-                        mock_state["total_plays"] = 1234
+                    ("desktop-wide", 1280, 720),
+                    ("tablet", 820, 1180),
+                    ("mobile", 390, 844),
+                    ("mobile-small", 360, 740),
+                )
+                appbar_tops: dict[str, int] = {}
+                for label, width, height in viewports:
+                    is_mobile = width < 720
+                    mock_state["total_plays"] = 1234
                     page.set_viewport_size({"width": width, "height": height})
                     page.goto(url, wait_until="domcontentloaded")
                     page.wait_for_function(
@@ -508,6 +681,10 @@ def main() -> None:
                           return chart && chart.data.datasets[0].data.some(value => value > 0);
                         }"""
                     )
+                    page.locator("#tab-rhythm").click()
+                    page.wait_for_function(
+                        "document.querySelectorAll('#listening-heatmap .heat-cell').length > 0"
+                    )
                     heatmap_levels = page.evaluate(
                         """() => new Set(
                           [...document.querySelectorAll("#listening-heatmap .heat-cell")]
@@ -520,6 +697,10 @@ def main() -> None:
                         )
                     if page.locator("#records-grid .record-card").count() != 4:
                         raise AssertionError("The four non-duplicated listening records should render.")
+                    page.locator("#tab-summary").click()
+                    page.wait_for_function(
+                        "document.querySelector('#hero-plays').textContent === '1.234'"
+                    )
                     if page.evaluate("window.scrollY") != 0:
                         raise AssertionError(
                             f"The dashboard scrolled while loading at {label}."
@@ -530,8 +711,28 @@ def main() -> None:
                         raise AssertionError("The dashboard should show five primary metrics.")
                     if page.locator("#custom-range").count() != 1:
                         raise AssertionError("Custom date filters should use one popover.")
+                    if is_mobile:
+                        mobile_chart = page.evaluate(
+                            """() => ({
+                              summaryHeight: document.querySelector(
+                                ".chart-data-details summary"
+                              ).getBoundingClientRect().height,
+                              xTickLimit: Chart.getChart("timeline-chart")
+                                .options.scales.x.ticks.maxTicksLimit
+                            })"""
+                        )
+                        if mobile_chart["summaryHeight"] < 44:
+                            raise AssertionError(
+                                f"Chart data disclosures are too small to tap: {mobile_chart}."
+                            )
+                        if mobile_chart["xTickLimit"] != 4:
+                            raise AssertionError(
+                                f"Mobile charts should show at most four X labels: {mobile_chart}."
+                            )
                     custom_range = page.locator("#custom-range")
-                    custom_range.locator("summary").click()
+                    custom_range.locator("summary").evaluate(
+                        "(summary) => { summary.click(); summary.focus(); }"
+                    )
                     if not page.locator("#from-date").is_visible():
                         raise AssertionError("The custom date popover did not open.")
                     page.keyboard.press("Escape")
@@ -549,8 +750,8 @@ def main() -> None:
                                 .getBoundingClientRect().height,
                               nowPlayingHeight: document.querySelector(".now-playing-card")
                                 .getBoundingClientRect().height,
-                              filterPosition: getComputedStyle(
-                                document.querySelector(".filters")
+                              appbarPosition: getComputedStyle(
+                                document.querySelector(".appbar")
                               ).position,
                               primaryMetricColumns: getComputedStyle(
                                 document.querySelector(
@@ -563,7 +764,7 @@ def main() -> None:
                             first_screen["tabsTop"] > 450
                             or first_screen["heroHeight"] > 140
                             or first_screen["nowPlayingHeight"] > 64
-                            or first_screen["filterPosition"] != "sticky"
+                            or first_screen["appbarPosition"] != "sticky"
                             or first_screen["primaryMetricColumns"] != 5
                         ):
                             raise AssertionError(
@@ -594,6 +795,10 @@ def main() -> None:
                         mock_state["total_plays"] = 4567
                         page.reload(wait_until="domcontentloaded")
                         page.wait_for_timeout(100)
+                        loading_state = page.locator("#panel-summary .panel-state--loading")
+                        loading_state.wait_for(state="visible")
+                        if loading_state.locator(".panel-skeleton i").count() != 3:
+                            raise AssertionError("Panel loading state did not render its skeleton.")
                         cached_text = page.locator("#hero-plays").text_content()
                         if cached_text != "1.234":
                             raise AssertionError(
@@ -607,11 +812,21 @@ def main() -> None:
                         page.wait_for_function(
                             "document.querySelector('#hero-plays').textContent === '4.567'"
                         )
+                        if page.locator("#panel-summary .panel-state--loading").count():
+                            raise AssertionError("The loading state remained after refreshing.")
                     for tab_id in tabs:
                         tab = page.locator(f"#{tab_id}")
                         tab.click()
                         tab.wait_for(state="visible")
+                        if tab_id == "tab-explore":
+                            page.wait_for_function(
+                                """() => {
+                                  const chart = window.Chart.getChart("enrichment-genres-chart");
+                                  return chart && chart.data.datasets[0].data.some(value => value > 0);
+                                }"""
+                            )
                         if tab_id == "tab-reports":
+                            page.locator("#history-tab-reports").click()
                             load_more = page.locator("#load-more-reports")
                             load_more.wait_for(state="visible", timeout=10_000)
                             load_more.evaluate("(button) => button.click()")
@@ -620,15 +835,14 @@ def main() -> None:
                                 ".textContent.includes('122 periodos cargados')"
                             )
                         page.wait_for_timeout(100)
+                        page.evaluate("window.scrollTo(0, 0)")
+                        page.wait_for_timeout(50)
                         layout = page.evaluate(
                             """() => {
                               const nav = document.querySelector(".section-nav").getBoundingClientRect();
                               const chips = document.querySelector(".period-chips");
-                              const chipsRect = chips.getBoundingClientRect();
-                              const quickPeriodsVisible = [...chips.children].every((chip) => {
-                                const rect = chip.getBoundingClientRect();
-                                return rect.left >= chipsRect.left && rect.right <= chipsRect.right;
-                              });
+                              const chipHeights = [...chips.children]
+                                .map(chip => chip.getBoundingClientRect().height);
                               const tabButtonMinHeight = Math.min(
                                 ...[...document.querySelectorAll(".tab-button")]
                                   .map((button) => button.getBoundingClientRect().height)
@@ -638,7 +852,13 @@ def main() -> None:
                               scrollWidth: document.documentElement.scrollWidth,
                               navTop: nav.top,
                               navBottom: nav.bottom,
-                              quickPeriodsVisible,
+                              appbarTop: document.querySelector(".appbar").getBoundingClientRect().top,
+                              scope: document.body.dataset.scope,
+                              scopeBadgeVisible: getComputedStyle(
+                                document.querySelector(".scope-badge")
+                              ).display !== "none",
+                              chipRowHeight: Math.max(...chipHeights),
+                              chipCount: chips.children.length,
                               tabButtonMinHeight
                               };
                             }"""
@@ -647,20 +867,70 @@ def main() -> None:
                             raise AssertionError(
                                 f"Horizontal overflow at {label} {width}px: {layout}"
                             )
-                        if label == "mobile" and (
+                        audit = _design_audit(page)
+                        audit_failures = {
+                            key: audit[key]
+                            for key in ("clipped", "small", "tiny", "overlaps")
+                            if audit[key]
+                        }
+                        if audit["hscroll"] > 0 or audit_failures:
+                            raise AssertionError(
+                                f"Design audit failed at {label} {width}px on {tab_id}: "
+                                f"{audit}"
+                            )
+                        if is_mobile and (
                             layout["navTop"] < height - 120
                             or layout["navBottom"] > height
                         ):
                             raise AssertionError(
                                 f"Mobile navigation is not anchored to the bottom: {layout}"
                             )
-                        if label == "mobile" and (
-                            not layout["quickPeriodsVisible"]
-                            or layout["tabButtonMinHeight"] < 44
+                        if is_mobile and (
+                            layout["tabButtonMinHeight"] < 44
+                            or (
+                                layout["scope"] == "all"
+                                and not layout["scopeBadgeVisible"]
+                            )
+                            or (
+                                layout["scope"] != "all"
+                                and (
+                                    layout["chipCount"] != 6
+                                    or layout["chipRowHeight"] < 34
+                                )
+                            )
                         ):
                             raise AssertionError(
                                 f"Mobile controls are clipped or too small to tap: {layout}"
                             )
+                        if is_mobile and tab_id == "tab-rankings":
+                            rank_list = page.locator("#top-artists-table .rank-list")
+                            rank_metrics = rank_list.evaluate(
+                                """list => ({
+                                  rows: list.children.length,
+                                  height: list.getBoundingClientRect().height,
+                                  maxRowHeight: Math.max(...[...list.children]
+                                    .map(row => row.getBoundingClientRect().height))
+                                })"""
+                            )
+                            rank_link_height = page.locator(
+                                "#top-artists-table .entity-link"
+                            ).first.evaluate(
+                                "element => element.getBoundingClientRect().height"
+                            )
+                            if rank_link_height < 44:
+                                raise AssertionError(
+                                    "Ranking names must have a 44px touch target; "
+                                    f"measured {rank_link_height}px."
+                                )
+                            if (
+                                rank_metrics["rows"] != 20
+                                or rank_metrics["height"] > 1100
+                                or rank_metrics["maxRowHeight"] > 56
+                            ):
+                                raise AssertionError(
+                                    "Mobile top-20 rankings must fit within 1,100px "
+                                    f"with rows no taller than 56px: {rank_metrics}."
+                                )
                         if custom_range.evaluate("(details) => details.open"):
                             raise AssertionError(
                                 f"The custom date popover reopened unexpectedly at {label}."
@@ -668,10 +938,44 @@ def main() -> None:
                         page.screenshot(
                             path=str(output_dir / f"{label}-{tab_id.removeprefix('tab-')}.png"),
                         )
+                        if width >= 720:
+                            current_top = layout["appbarTop"]
+                            expected_top = appbar_tops.setdefault(label, current_top)
+                            if current_top != expected_top:
+                                raise AssertionError(
+                                    "The application bar moved vertically between tabs: "
+                                    f"{expected_top}px vs {current_top}px at {width}px."
+                                )
+
+                    page.locator("#settings-button").click()
+                    page.locator("#panel-settings").wait_for(state="visible")
+                    if page.locator(".appbar").is_visible():
+                        raise AssertionError("The application bar should be replaced by the settings toolbar.")
+                    if page.locator("#panel-settings .settings-toolbar").count() != 1:
+                        raise AssertionError("Settings should show its own action toolbar.")
+                    page.locator("#settings-tab-quality").click()
+                    if not page.locator("#settings-view-quality").is_visible():
+                        raise AssertionError("The settings quality view did not open.")
+                    page.locator("#settings-back").click()
+                    page.locator("#panel-settings").wait_for(state="hidden")
+                    if not page.locator(".appbar").is_visible():
+                        raise AssertionError("The application bar did not return after leaving settings.")
+                    mock_state["now_playing_playing"] = False
+                    page.wait_for_function(
+                        """() => document.querySelector("#now-playing-card").hidden
+                          && document.querySelector("#now-playing-popover").hidden""",
+                        timeout=5_000,
+                    )
+                    mock_state["now_playing_playing"] = True
+                    page.wait_for_function(
+                        """() => !document.querySelector("#now-playing-card").hidden
+                          && !document.querySelector("#now-playing-popover").hidden""",
+                        timeout=5_000,
+                    )
 
                 page.set_viewport_size({"width": 1440, "height": 900})
                 page.locator("#tab-rankings").click()
-                page.locator("#top-artists-table .entity-link").wait_for(state="visible")
+                page.locator("#top-artists-table .entity-link").first.wait_for(state="visible")
                 for theme in ("dark", "light"):
                     if page.locator("html").get_attribute("data-theme") != theme:
                         page.locator("#theme-button").click()
@@ -690,8 +994,10 @@ def main() -> None:
                     ) < 4.5:
                         raise AssertionError(f"Record text contrast is below 4.5:1 in {theme} mode.")
                     page.locator("#tab-rankings").click()
-                    page.locator("#top-artists-table .entity-link").wait_for(state="visible")
-                    page.locator("#custom-range-toggle").click()
+                    page.locator("#top-artists-table .entity-link").first.wait_for(state="visible")
+                    page.locator("#custom-range-toggle").evaluate(
+                        "(summary) => { summary.click(); summary.focus(); }"
+                    )
                     page.keyboard.press("Escape")
                     contrast_samples = page.evaluate(
                         """() => {
@@ -780,6 +1086,24 @@ def main() -> None:
                         raise AssertionError(f"Focus ring contrast is below 3:1 in {theme} mode.")
                     page.locator("#custom-range-toggle").evaluate("(summary) => summary.blur()")
 
+                page.locator("#tab-rhythm").click()
+                page.wait_for_function(
+                    "document.querySelector('#load-status').textContent === 'Actualizado'"
+                )
+                mock_state["fail_path"] = "summary"
+                page.locator("#refresh-button").click()
+                error_state = page.locator("#panel-rhythm .panel-state--error")
+                error_state.wait_for(state="visible")
+                if not error_state.get_attribute("role") == "alert":
+                    raise AssertionError("Panel errors must be announced to assistive technology.")
+                mock_state.pop("fail_path")
+                error_state.get_by_role("button", name="Reintentar").click()
+                page.wait_for_function(
+                    "document.querySelector('#load-status').textContent === 'Actualizado'"
+                )
+                if page.locator("#panel-rhythm .panel-state--error").count():
+                    raise AssertionError("The error state remained after a successful retry.")
+
                 if page_errors:
                     raise AssertionError(
                         "Uncaught browser errors: " + "; ".join(page_errors)
@@ -809,18 +1133,18 @@ def main() -> None:
                 if poll_state["now_playing_calls"] != 1:
                     raise AssertionError("Now playing should load once when the dashboard opens.")
                 poll_page.wait_for_timeout(50)
-                poll_page.clock.fast_forward(9_000)
+                poll_page.clock.fast_forward(900)
                 if poll_state["now_playing_calls"] != 1:
                     raise AssertionError(
-                        "Now playing refreshed before ten seconds elapsed: "
+                        "Now playing refreshed before one second elapsed: "
                         f"{poll_state['now_playing_calls']} requests."
                     )
                 with poll_page.expect_request("**/api/now-playing*"):
-                    poll_page.clock.fast_forward(1_000)
+                    poll_page.clock.fast_forward(100)
                 poll_page.wait_for_timeout(20)
                 if poll_state["now_playing_calls"] != 2:
                     raise AssertionError(
-                        "Now playing did not refresh after ten seconds: "
+                        "Now playing did not refresh after one second: "
                         f"{poll_state['now_playing_calls']} requests."
                     )
                 poll_page.evaluate(
@@ -861,18 +1185,18 @@ def main() -> None:
                     ".textContent === 'No se pudo actualizar'"
                 )
                 for failure_number, delay in enumerate(
-                    (20_000, 40_000, 60_000, 60_000),
+                    (2_000, 4_000, 6_000, 6_000),
                     start=1,
                 ):
                     expected_calls = 3 + failure_number
-                    poll_page.clock.fast_forward(delay - 1_000)
+                    poll_page.clock.fast_forward(delay - 100)
                     if poll_state["now_playing_calls"] != expected_calls:
                         raise AssertionError(
                             "Now playing retried before its backoff elapsed: "
                             f"{poll_state['now_playing_calls']} requests."
                         )
                     with poll_page.expect_request("**/api/now-playing*"):
-                        poll_page.clock.fast_forward(1_000)
+                        poll_page.clock.fast_forward(100)
                     poll_page.wait_for_timeout(20)
                     if poll_state["now_playing_calls"] != expected_calls + 1:
                         raise AssertionError(
@@ -890,7 +1214,7 @@ def main() -> None:
         server_thread.join(timeout=10)
         if server_thread.is_alive():
             raise RuntimeError("The local dashboard server did not stop.")
-    print(f"Saved {len(tabs) * 2 + 2} screenshots to {output_dir}")
+    print(f"Saved {len(tabs) * len(viewports) + len(viewports)} screenshots to {output_dir}")
 
 
 if __name__ == "__main__":

@@ -30,6 +30,18 @@ from core.stats_sql import (
     resolve_date_range,
 )
 
+PUBLIC_DIR = Path(__file__).resolve().parents[1] / "public"
+
+
+def _dashboard_module_source(client: TestClient) -> str:
+    sources = []
+    for path in sorted((PUBLIC_DIR / "js").rglob("*.js")):
+        asset_path = path.relative_to(PUBLIC_DIR).as_posix()
+        response = client.get(f"/{asset_path}")
+        assert response.status_code == 200
+        sources.append(response.text)
+    return "\n".join(sources)
+
 
 class RecordingCursor:
     def execute(self, query: str, params: tuple[object, ...]) -> None:
@@ -676,11 +688,12 @@ def test_dashboard_phase1_visual_fixes(monkeypatch) -> None:
 
         styles = client.get("/styles.v1.css")
         script = client.get("/app.v1.js")
+        modules = _dashboard_module_source(client)
 
-    html = response.text + styles.text + script.text
+    html = response.text + styles.text + script.text + modules
     assert '.heat-cell[data-level="4"]' in html
     assert 'td { overflow-wrap: anywhere; vertical-align: middle; }' in html
-    assert '.entity-link { appearance: none; border: 0; min-height: 0;' in html
+    assert ".entity-link { display: flex; align-items: center; width: 100%; appearance: none; border: 0; min-height: 44px;" in html
     assert 'useGrouping: "always"' in html
     assert '--muted: #56665d;' in html
     assert 'var(--overlay)' in html
@@ -697,11 +710,16 @@ def test_dashboard_phase2_navigation_and_scope(monkeypatch) -> None:
 
         styles = client.get("/styles.v1.css")
         script = client.get("/app.v1.js")
+        modules = _dashboard_module_source(client)
 
-    html = response.text + styles.text + script.text
+    html = response.text + styles.text + script.text + modules
     assert 'class="period-chip"' in html
     assert 'data-scope="all"' in html
-    assert 'data-scope="mixed"' in html
+    assert 'data-scope="filtered"' in html
+    assert 'data-scope="mixed"' not in html
+    assert 'id="settings-button"' in html
+    assert 'id="tab-summary"' in html
+    assert 'id="tab-insights"' not in html
     assert 'function tabFromHash()' in html
     assert 'history.replaceState(null, "", `#${tabKey}`)' in html
     assert 'document.body.dataset.scope = scope;' in html
@@ -721,12 +739,13 @@ def test_dashboard_phase3_chart_rankings_and_report_controls(monkeypatch) -> Non
 
         styles = client.get("/styles.v1.css")
         script = client.get("/app.v1.js")
+        modules = _dashboard_module_source(client)
 
-    html = response.text + styles.text + script.text
+    html = response.text + styles.text + script.text + modules
     assert 'id="timeline-metric"' in html
     assert "function formatPeriodLabel(value, unit)" in html
     assert 'role="tablist" aria-label="Tipo de ranking"' in html
-    assert 'id="ranking-year"' in html
+    assert 'id="ranking-year"' not in html
     assert 'id="recap-year"' in html
     assert "history-details-grid" in html
     assert 'id="retry-load"' in html
@@ -736,6 +755,13 @@ def test_dashboard_phase3_chart_rankings_and_report_controls(monkeypatch) -> Non
     assert "document.querySelectorAll('.section-nav [role=\"tab\"]')" in html
     assert "document.querySelector('.section-nav [role=\"tab\"][aria-selected=\"true\"]')" in html
     assert ".rank-table { max-height:" not in html
+    assert "function renderRankList(" in html
+    assert 'list.className = "rank-list"' in html
+    assert 'card.className = "stat-card"' in html
+    assert "function showPanelEmpty(panelId)" in html
+    assert "function showPanelError(panelId, message)" in html
+    assert "panel-skeleton" in html
+    assert ".rank-row { grid-template-columns: 2.5ch minmax(0, 1fr) 8ch" in html
 
 
 def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
@@ -746,9 +772,10 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
 
         styles = client.get("/styles.v1.css")
         script = client.get("/app.v1.js")
+        modules = _dashboard_module_source(client)
 
-    html = response.text + styles.text + script.text
-    assert html.count('class="tab-icon"') == 6
+    html = response.text + styles.text + script.text + modules
+    assert html.count('class="tab-icon"') == 5
     assert ".table-wrap tbody tr { display: grid;" in html
     assert "height: 100dvh" in html
     assert "grid-template-rows: repeat(7, 14px)" in html
@@ -759,17 +786,26 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
     assert "animation-iteration-count: 1 !important" in html
     assert "setPanelBusy(activeTab, true)" in html
     assert 'gate.addEventListener("keydown"' in html
-    assert 'document.getElementById("dashboard-main").inert = true;' in html
+    assert "setDashboardInert(true);" in html
+    assert "max-width: var(--content-max)" in styles.text
+    assert "Tu año en scrobbles" not in response.text
+    assert "scrobble" not in response.text.casefold()
+    assert 'id="first-play"' not in response.text
+    assert 'id="enrichment-genres-chart"' in response.text
+    assert "function renderEnrichmentChart(" in modules
+    assert "enrichment-genres-table" not in html
+    assert 'data-history-panel="artists"' in response.text
+    assert 'key: "first_period"' not in modules
 
 
 def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/styles.v1.css")
-        script = client.get("/app.v1.js")
+        styles = client.get("/css/main.css?v=6.0")
+        script = client.get("/js/main.js?v=6.0")
 
-    assert 'href="/styles.v1.css?v=5.4"' in response.text
-    assert 'src="/app.v1.js?v=5.5"' in response.text
+    assert 'href="/css/main.css?v=6.0"' in response.text
+    assert 'src="/js/main.js?v=6.0"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -782,25 +818,26 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
         response = client.get("/")
         styles = client.get("/styles.v1.css")
         script = client.get("/app.v1.js")
+        modules = _dashboard_module_source(client)
 
-    html = response.text + styles.text + script.text
+    html = response.text + styles.text + script.text + modules
     assert 'id="now-playing-card"' in html
     assert 'id="now-playing-track"' in html
     assert 'id="now-playing-artist"' in html
     assert 'request("now-playing"' in html
-    assert "NOW_PLAYING_INTERVAL_MS = 10_000" in html
+    assert "NOW_PLAYING_INTERVAL_MS = 1_000" in html
     assert "setInterval(() => void loadNowPlaying(), 1000)" not in html
 
 
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/styles.v1.css?v=5.4")
-        script = client.get("/app.v1.js?v=5.5")
+        styles = client.get("/css/main.css?v=6.0")
+        script = client.get("/js/main.js?v=6.0")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/styles.v1.css?v=5.4"' in response.text
-    assert 'src="/app.v1.js?v=5.5"' in response.text
+    assert 'href="/css/main.css?v=6.0"' in response.text
+    assert 'src="/js/main.js?v=6.0"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
@@ -817,6 +854,26 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
         / "vendor"
         / "CHARTJS-LICENSE.md"
     ).is_file()
+
+
+def test_dashboard_css_modules_are_served() -> None:
+    with TestClient(app) as client:
+        main_css = client.get("/css/main.css?v=6.0")
+        css_modules = [
+            client.get(f"/css/{name}?v=6.0")
+            for name in (
+                "tokens.css",
+                "base.css",
+                "layout.css",
+                "components.css",
+                "tabs.css",
+            )
+        ]
+
+    assert main_css.status_code == 200
+    assert all(response.status_code == 200 for response in css_modules)
+    assert all(response.headers["content-type"].startswith("text/css") for response in css_modules)
+    assert '@import url("/css/tokens.css?v=6.0")' in main_css.text
 
 
 def test_vercel_uses_rewrites_and_versioned_asset_cache_headers() -> None:
@@ -850,6 +907,12 @@ def test_vercel_uses_rewrites_and_versioned_asset_cache_headers() -> None:
             "value": "public, max-age=31536000, immutable",
         }
     ]
+    module_headers = next(
+        rule["headers"]
+        for rule in config["headers"]
+        if rule["source"] == r"/(js|css)/.*"
+    )
+    assert module_headers == asset_headers
 
 
 def test_health_is_public_and_database_errors_are_generic(monkeypatch) -> None:

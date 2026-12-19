@@ -24,6 +24,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from core.config import load_env_file
+from core.musicbrainz_queue import ensure_musicbrainz_worker_schema
 
 LISTENBRAINZ_API = "https://api.listenbrainz.org"
 USER_AGENT = "mss-listenbrainz-enrichment/1.0"
@@ -269,6 +270,7 @@ def _ensure_schema(cursor: psycopg.Cursor) -> None:
     cursor.execute(
         "alter table public.metadata_enrichment_reviews enable row level security"
     )
+    ensure_musicbrainz_worker_schema(cursor)
 
 
 def _build_export_enrichment(

@@ -52,6 +52,41 @@ registros marcados sin resultados, añade `--retry-no-match`. Un fallo HTTP o de
 red detiene el proceso sin registrar falsamente el caso como “sin resultados”;
 vuelve a ejecutar el comando para continuar.
 
+## Worker automático
+
+Para mantener el enriquecimiento activo sin bloquear la app, ejecuta el worker
+como un proceso persistente separado (por ejemplo, un Background Worker). No
+intentes mantenerlo en `app.py`: Vercel ejecuta funciones efímeras.
+
+Antes de desplegar la versión de la app que encola escuchas nuevas, aplica una
+vez la migración idempotente al Supabase existente:
+
+```powershell
+py -3.13 scripts/migrate_musicbrainz_worker.py
+```
+
+La migración necesita `DATABASE_URL_ADMIN` o un `DATABASE_URL` con permisos para
+crear tablas e índices y habilitar RLS.
+
+Configura `DATABASE_URL` en el servicio del worker y usa este comando de inicio:
+
+```text
+python -u scripts/musicbrainz_worker.py
+```
+
+Al arrancar, el worker añade a la cola el catálogo pendiente. Las escuchas
+entrantes de Pano encolan canciones y artistas que necesiten enriquecimiento;
+además, se vuelve a explorar el catálogo periódicamente para detectar cambios
+hechos por otras vías. El proceso es reanudable: un reinicio no pierde las
+tareas pendientes.
+
+La cola es compartida y los trabajos se reclaman con leases para evitar
+duplicados. Un límite guardado en Postgres serializa las solicitudes MusicBrainz
+a través de varios procesos y del script manual. Los errores temporales se
+reintentan con espera exponencial; un fallo externo no se registra como
+`no_match`. Ajusta opcionalmente `MUSICBRAINZ_WORKER_IDLE_SECONDS` y
+`MUSICBRAINZ_WORKER_SCAN_SECONDS` para cambiar el sondeo de cola.
+
 ## Enriquecimiento por export de ListenBrainz
 
 El proceso previo sigue disponible cuando se desea cargar tags y perfiles

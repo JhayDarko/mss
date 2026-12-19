@@ -144,3 +144,29 @@ create table metadata_enrichment_reviews (
 create index metadata_enrichment_reviews_status_idx
     on metadata_enrichment_reviews(status, entity_type, created_at);
 alter table metadata_enrichment_reviews enable row level security;
+
+create table musicbrainz_enrichment_queue (
+    id bigserial primary key,
+    entity_type text not null check (entity_type in ('track', 'artist')),
+    entity_id bigint not null,
+    priority bigint not null default 0,
+    attempts integer not null default 0,
+    available_at timestamptz not null default now(),
+    locked_until timestamptz,
+    last_error text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    unique (entity_type, entity_id)
+);
+create index musicbrainz_queue_available_idx
+    on musicbrainz_enrichment_queue(available_at, created_at desc);
+alter table musicbrainz_enrichment_queue enable row level security;
+
+create table musicbrainz_request_state (
+    singleton_id smallint primary key default 1 check (singleton_id = 1),
+    last_request_at timestamptz not null
+);
+insert into musicbrainz_request_state (singleton_id, last_request_at)
+values (1, now() - interval '2 seconds')
+on conflict (singleton_id) do nothing;
+alter table musicbrainz_request_state enable row level security;

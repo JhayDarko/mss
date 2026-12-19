@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/styles.v1.css?v=5.4">
+  <link rel="stylesheet" href="/css/main.css?v=6.0">
 </head>
 <body>
   <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
@@ -43,7 +43,25 @@
         </div>
       </div>
       <div class="masthead-actions">
-        <span class="load-status" id="load-status" aria-live="polite"></span>
+        <span class="load-status-dot" id="load-status-dot" aria-hidden="true"></span>
+        <span class="load-status sr-only-mobile" id="load-status" aria-live="polite"></span>
+        <details class="now-playing-popover" id="now-playing-popover" hidden>
+          <summary class="now-pill" id="now-playing-pill" aria-label="Abrir reproducción actual">
+            <span class="now-pill-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="now-pill-text" id="now-playing-pill-text"></span>
+          </summary>
+          <div class="now-playing-popover-content">
+            <strong id="now-playing-pill-track"></strong>
+            <span id="now-playing-pill-artist"></span>
+            <span id="now-playing-pill-album"></span>
+            <span id="now-playing-pill-status" aria-live="polite">En reproducción</span>
+          </div>
+        </details>
+        <button class="icon-button subtle-button" id="settings-button" type="button" aria-label="Abrir ajustes" title="Ajustes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"></path>
+          </svg>
+        </button>
         <button class="icon-button subtle-button" id="theme-button" type="button" aria-label="Cambiar tema" title="Cambiar tema"></button>
         <button class="icon-button subtle-button" id="refresh-button" type="button" aria-label="Actualizar datos" title="Actualizar datos">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -57,6 +75,28 @@
         </button>
       </div>
     </header>
+
+    <div class="appbar" id="appbar"></div>
+    <div class="tab-panel summary-panel" id="panel-summary" data-scope="filtered" role="tabpanel" aria-labelledby="tab-summary" hidden>
+      <div id="summary-overview"></div>
+      <div class="layout summary-layout" id="summary-panels">
+        <div class="summary-rankings layout" id="summary-rankings">
+          <article class="panel col-4">
+            <div class="panel-header"><div><h3>Artistas favoritos</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings">Ver todo →</button></div>
+            <div class="table-wrap" id="summary-top-artists"></div>
+          </article>
+          <article class="panel col-4">
+            <div class="panel-header"><div><h3>Canciones favoritas</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings">Ver todo →</button></div>
+            <div class="table-wrap" id="summary-top-tracks"></div>
+          </article>
+          <article class="panel col-4">
+            <div class="panel-header"><div><h3>Álbumes favoritos</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings">Ver todo →</button></div>
+            <div class="table-wrap" id="summary-top-albums"></div>
+          </article>
+        </div>
+        <div id="summary-recent"></div>
+      </div>
+    </div>
 
     <section class="hero" id="overview">
       <div class="hero-copy">
@@ -77,11 +117,6 @@
           <div class="favorite-name" id="hero-track">—</div>
           <div class="favorite-count" id="hero-track-artists"></div>
         </div>
-        <div class="favorite">
-          <div class="favorite-label">Tu primer scrobble</div>
-          <div class="favorite-name" id="first-play">—</div>
-          <div class="favorite-count" id="last-play"></div>
-        </div>
       </div>
     </section>
 
@@ -94,7 +129,7 @@
       <div class="now-playing-copy">
         <div class="eyebrow">Ahora suena</div>
         <div class="now-playing-track" id="now-playing-track">No hay una canción reproduciéndose</div>
-        <div class="now-playing-artist" id="now-playing-artist">Pano Scrobbler enviará aquí la pista actual</div>
+        <div class="now-playing-artist" id="now-playing-artist">Pano enviará aquí la pista actual</div>
         <div class="now-playing-album" id="now-playing-album" hidden></div>
       </div>
       <div class="now-playing-status" id="now-playing-status" aria-live="polite">Sin reproducción</div>
@@ -121,6 +156,7 @@
             </div>
           </div>
           <button class="secondary-button" id="clear-date-filter" type="button">Limpiar fechas</button>
+          <div class="range-year-shortcuts" id="range-year-shortcuts" aria-label="Accesos rápidos por año"></div>
           <p class="filter-feedback" id="filter-feedback" aria-live="polite">Selecciona ambas fechas para aplicar un periodo personalizado.</p>
         </div>
       </details>
@@ -171,12 +207,11 @@
       </article>
     </section>
     <nav class="section-nav" role="tablist" aria-label="Secciones de estadísticas">
-      <button class="tab-button" id="tab-rhythm" role="tab" type="button" aria-controls="panel-rhythm" aria-selected="true"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"></path></svg><span>Hábitos</span></button>
+      <button class="tab-button" id="tab-summary" role="tab" type="button" aria-controls="panel-summary" aria-selected="true"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"></rect><path d="M7 15h2m3-5h2m3 3h2"></path></svg><span>Resumen</span></button>
+      <button class="tab-button" id="tab-rhythm" role="tab" type="button" aria-controls="panel-rhythm" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"></path></svg><span>Hábitos</span></button>
       <button class="tab-button" id="tab-rankings" role="tab" type="button" aria-controls="panel-rankings" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19V9m8 10V5m8 14v-7"></path></svg><span>Rankings</span></button>
       <button class="tab-button" id="tab-reports" role="tab" type="button" aria-controls="panel-reports" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4m8-4v4M8 11h8m-8 4h6"></path></svg><span>Historial</span></button>
       <button class="tab-button" id="tab-explore" role="tab" type="button" aria-controls="panel-explore" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Zm7 12 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"></path></svg><span>Descubrir</span></button>
-      <button class="tab-button" id="tab-insights" role="tab" type="button" aria-controls="panel-insights" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span>Avanzado</span></button>
-      <button class="tab-button" id="tab-settings" role="tab" type="button" aria-controls="panel-settings" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"></path></svg><span>Ajustes</span></button>
     </nav>
     <details class="more-metrics">
       <summary>Más métricas <span>(7)</span></summary>
@@ -223,7 +258,7 @@
     <section id="habits">
       <div class="section-heading">
         <div>
-          <div class="eyebrow">01 · RITMO Y COSTUMBRES</div>
+          <div class="eyebrow">RITMO Y COSTUMBRES</div>
           <h2>¿Cuándo suena tu música?</h2>
           <p>Compara días, horas y periodos para encontrar tus hábitos de escucha.</p>
         </div>
@@ -291,7 +326,7 @@
     <section id="records">
       <div class="section-heading">
         <div>
-          <div class="eyebrow">02 · MOMENTOS DESTACADOS</div>
+          <div class="eyebrow">MOMENTOS DESTACADOS</div>
           <h2>Tus récords de escucha</h2>
           <p>Los días y periodos con más actividad dentro del filtro seleccionado.</p>
         </div>
@@ -308,7 +343,7 @@
       </div>
       <article class="panel">
         <div class="panel-header">
-          <div><h3>Tu año en scrobbles</h3><p>Una celda por día; la intensidad representa reproducciones.</p></div>
+          <div><h3>Tu año en reproducciones</h3><p>Una celda por día; la intensidad representa reproducciones.</p></div>
           <select class="panel-control" id="calendar-year" aria-label="Año del calendario de actividad"></select>
         </div>
         <div class="report-summary-grid" id="calendar-summary"></div>
@@ -323,21 +358,18 @@
         <div class="heat-legend"><span>Menos</span><i class="heat-cell" data-level="0"></i><i class="heat-cell" data-level="1"></i><i class="heat-cell" data-level="2"></i><i class="heat-cell" data-level="3"></i><i class="heat-cell" data-level="4"></i><span>Más</span></div>
       </article>
     </section>
+    <div class="layout" id="habits-extra-grid"></div>
     </div>
 
     <div class="tab-panel" id="panel-rankings" data-scope="filtered" role="tabpanel" aria-labelledby="tab-rankings" hidden>
     <section id="rankings">
       <div class="section-heading">
         <div>
-          <div class="eyebrow">03 · TUS FAVORITOS</div>
+          <div class="eyebrow">TUS FAVORITOS</div>
           <h2>Rankings a tu manera</h2>
           <p>Recorre las listas completas por páginas y cambia la métrica o el tamaño de página cuando quieras.</p>
         </div>
         <div class="rank-options">
-          <label for="ranking-year">Año</label>
-          <select id="ranking-year" aria-label="Año de los rankings">
-            <option value="">Periodo seleccionado</option>
-          </select>
           <label for="rank-page-size">Filas por página</label>
           <select id="rank-page-size" aria-label="Filas por página en rankings">
             <option value="10">Top 10</option>
@@ -417,7 +449,7 @@
         </article>
         <article class="panel col-12">
           <div class="panel-header">
-            <div><h3>Constancia en el #1</h3><p>Semanas ISO completas o meses completos; el periodo en curso no cuenta. Empates: orden alfabético.</p></div>
+            <div><h3>Constancia en el #1</h3><p>Cuántas semanas ISO completas o meses lideró cada artista; el periodo en curso no cuenta.</p></div>
             <select class="panel-control" id="leader-period" aria-label="Periodo del ranking de líderes">
               <option value="week">Más semanas</option>
               <option value="month">Más meses</option>
@@ -430,10 +462,22 @@
     </div>
 
     <div class="tab-panel" id="panel-reports" data-scope="all" role="tabpanel" aria-labelledby="tab-reports" hidden>
+    <nav class="history-segments" role="tablist" aria-label="Secciones del historial">
+      <button type="button" role="tab" id="history-tab-recap" aria-controls="history-pane-recap" aria-selected="true">Recap anual</button>
+      <button type="button" role="tab" id="history-tab-reports" aria-controls="history-pane-reports" aria-selected="false" tabindex="-1">Informes</button>
+      <button type="button" role="tab" id="history-tab-milestones" aria-controls="history-pane-milestones" aria-selected="false" tabindex="-1">Hitos y récords</button>
+      <button type="button" role="tab" id="history-tab-artists" aria-controls="history-pane-artists" aria-selected="false" tabindex="-1">Artistas en el tiempo</button>
+    </nav>
+    <div class="history-content">
+      <div id="history-pane-recap" data-history-panel="recap" role="tabpanel" aria-labelledby="history-tab-recap"></div>
+      <div id="history-pane-reports" data-history-panel="reports" role="tabpanel" aria-labelledby="history-tab-reports" hidden></div>
+      <div id="history-pane-milestones" data-history-panel="milestones" role="tabpanel" aria-labelledby="history-tab-milestones" hidden></div>
+      <div id="history-pane-artists" data-history-panel="artists" role="tabpanel" aria-labelledby="history-tab-artists" hidden></div>
+    </div>
     <section id="year-recap">
       <div class="section-heading">
         <div>
-          <div class="eyebrow">04 · TU RECAP</div>
+          <div class="eyebrow">TU RECAP</div>
           <h2>Recap de este año y de los anteriores</h2>
           <p>Tu recap anual y los informes semanales, mensuales, trimestrales y anuales de todo el historial.</p>
         </div>
@@ -473,7 +517,7 @@
         <span class="report-meta" id="report-history-count" aria-live="polite"></span>
       </div>
       <article class="panel" style="margin-bottom:14px">
-        <div class="panel-header"><div><h3>Quién dominó cada periodo</h3><p id="period-leaders-chart-caption">Tendencia de los 52 periodos más recientes; la tabla conserva el historial completo.</p></div></div>
+        <div class="panel-header"><div><h3 id="period-leaders-chart-title">Quién dominó cada periodo</h3><p id="period-leaders-chart-caption">Tendencia de los 52 periodos más recientes; la tabla conserva el historial completo.</p></div></div>
         <div class="chart-frame compact"><canvas id="period-leaders-chart" aria-label="Artista dominante a lo largo del tiempo"></canvas></div>
       </article>
       <article class="panel report-history-wrap">
@@ -484,9 +528,8 @@
     <section id="overall-report">
       <div class="section-heading">
         <div>
-          <div class="eyebrow">INFORME GENERAL</div>
-          <h2>Todo tu historial, de un vistazo</h2>
-          <p>La vista completa no depende del periodo seleccionado arriba.</p>
+          <h2>Tu historia musical</h2>
+          <p>Totales y primeras y últimas escuchas de todo tu historial.</p>
         </div>
       </div>
       <div class="panel">
@@ -499,7 +542,7 @@
     <section id="discovery">
       <div class="section-heading">
         <div>
-          <div class="eyebrow">05 · CURIOSIDAD MUSICAL</div>
+          <div class="eyebrow">CURIOSIDAD MUSICAL</div>
           <h2>Artistas que fueron llegando</h2>
           <p>Primeras escuchas registradas por mes y el tamaño de tu universo musical.</p>
         </div>
@@ -529,7 +572,7 @@
     <section id="community">
       <div class="section-heading">
         <div>
-          <div class="eyebrow">06 · EN COMPAÑÍA</div>
+          <div class="eyebrow">EN COMPAÑÍA</div>
           <h2>La música también se comparte</h2>
           <p>Featurings y parejas de artistas que aparecen más veces en tus escuchas.</p>
         </div>
@@ -549,7 +592,7 @@
         </article>
         <article class="panel col-6">
           <div class="panel-header">
-            <div><h3>Artistas más conectados</h3><p>Número de colaboradores distintos en tus scrobbles.</p></div>
+            <div><h3>Artistas más conectados</h3><p>Número de colaboradores distintos en tus reproducciones.</p></div>
           </div>
           <div class="table-wrap" id="connected-table"></div>
         </article>
@@ -562,11 +605,21 @@
       </div>
     </section>
 
+    <section id="catalog">
+      <div class="section-heading">
+        <div>
+          <h2>Catálogo</h2>
+          <p>Metadatos confirmados del catálogo enriquecido.</p>
+        </div>
+      </div>
+      <div class="layout" id="catalog-layout"></div>
+    </section>
+
     <section id="recent">
       <div class="section-heading">
         <div>
-          <div class="eyebrow">07 · AHORA SUENA</div>
-          <h2>Lo último que escuchaste</h2>
+          <div class="eyebrow">ÚLTIMAS ESCUCHAS</div>
+          <h2>Últimas escuchas</h2>
           <p>Las reproducciones más recientes de tu historial normalizado.</p>
         </div>
       </div>
@@ -576,18 +629,18 @@
     </section>
     </div>
 
-    <div class="tab-panel" id="panel-insights" data-scope="mixed" role="tabpanel" aria-labelledby="tab-insights" hidden>
+    <div class="tab-panel" id="panel-insights" data-scope="filtered" role="tabpanel" aria-label="Contenido redistribuido en otras secciones" hidden>
       <section>
         <div class="section-heading">
           <div>
-            <div class="eyebrow">08 · PATRONES Y DESCUBRIMIENTOS</div>
+            <div class="eyebrow">PATRONES Y DESCUBRIMIENTOS</div>
             <h2>Más allá de los rankings</h2>
-            <p>Sesiones, comparativas, hitos y calidad, calculados solo con tus scrobbles normalizados.</p>
+            <p>Sesiones, comparativas, hitos y calidad, calculados con tus reproducciones normalizadas.</p>
           </div>
         </div>
         <div class="layout insights-layout">
           <article class="panel col-6">
-            <div class="panel-header"><div><h3>Tus sesiones</h3><p>Una sesión continúa mientras entre scrobbles pasen menos de 30 minutos; la duración no es tiempo real escuchado.</p></div></div>
+            <div class="panel-header"><div><h3>Tus sesiones</h3><p>Una sesión continúa mientras entre reproducciones pasen menos de 30 minutos; la duración no es tiempo real escuchado.</p></div></div>
             <div class="report-summary-grid" id="sessions-summary"></div>
             <div class="chart-frame short"><canvas id="session-start-chart" aria-label="Sesiones según la hora de inicio"></canvas></div>
           </article>
@@ -601,7 +654,7 @@
             <div class="table-wrap" id="artists-to-100-table"></div>
           </article>
           <article class="panel col-6">
-            <div class="panel-header"><div><h3>Maratones de artista</h3><p>Rachas de scrobbles consecutivos que incluyen al mismo artista.</p></div></div>
+            <div class="panel-header"><div><h3>Maratones de artista</h3><p>Rachas de reproducciones consecutivas que incluyen al mismo artista.</p></div></div>
             <div class="table-wrap" id="marathons-table"></div>
           </article>
           <article class="panel col-6">
@@ -620,30 +673,37 @@
           </article>
           <article class="panel col-6">
             <div class="panel-header"><div><h3>Décadas y lanzamiento</h3><p>Reproducciones por década de lanzamiento enriquecida.</p></div></div>
-            <div class="table-wrap" id="enrichment-decades-table"></div>
+            <div class="chart-frame compact"><canvas id="enrichment-decades-chart"></canvas></div>
           </article>
           <article class="panel col-6">
             <div class="panel-header"><div><h3>Géneros escuchados</h3><p>Tags y géneros validados por el catálogo.</p></div></div>
-            <div class="table-wrap" id="enrichment-genres-table"></div>
+            <div class="chart-frame compact"><canvas id="enrichment-genres-chart"></canvas></div>
           </article>
           <article class="panel col-6">
-            <div class="panel-header"><div><h3>Origen y perfiles de artistas</h3><p>Área, país y tags asociados a los artistas escuchados.</p></div></div>
-            <div class="table-wrap" id="enrichment-areas-table"></div>
-            <div class="table-wrap" id="enrichment-countries-table" style="margin-top:12px"></div>
-            <div class="table-wrap" id="enrichment-artist-tags-table" style="margin-top:12px"></div>
+            <div class="panel-header"><div><h3>Áreas de origen</h3><p>Reproducciones agrupadas por área de los artistas enriquecidos.</p></div></div>
+            <div class="chart-frame compact"><canvas id="enrichment-areas-chart"></canvas></div>
+          </article>
+          <article class="panel col-6">
+            <div class="panel-header"><div><h3>Países de origen</h3><p>Reproducciones agrupadas por país de los artistas enriquecidos.</p></div></div>
+            <div class="chart-frame compact"><canvas id="enrichment-countries-chart"></canvas></div>
+          </article>
+          <article class="panel col-6">
+            <div class="panel-header"><div><h3>Perfiles de artistas</h3><p>Tags asociados a los artistas del catálogo.</p></div></div>
+            <div class="chart-frame compact"><canvas id="enrichment-artist-tags-chart"></canvas></div>
           </article>
           <article class="panel col-6">
             <div class="panel-header"><div><h3>Tipos de lanzamiento</h3><p>Formato de los lanzamientos enriquecidos.</p></div></div>
-            <div class="table-wrap" id="enrichment-types-table"></div>
+            <div class="chart-frame compact"><canvas id="enrichment-types-chart"></canvas></div>
           </article>
         </div>
       </section>
     </div>
 
-    <div class="tab-panel settings-panel" id="panel-settings" data-scope="all" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <div class="tab-panel settings-panel" id="panel-settings" data-scope="all" hidden>
       <section>
         <div class="section-heading">
           <div>
+            <button class="settings-back" id="settings-back" type="button">← Volver a estadísticas</button>
             <div class="eyebrow">AJUSTES · NORMALIZACIÓN</div>
             <h2>Revisión y reglas musicales</h2>
             <p>Edita créditos, alias y reglas. Los cambios se guardan como borrador; la vista previa muestra el impacto antes de aplicarlos al historial.</p>
@@ -665,6 +725,7 @@
           <button type="button" role="tab" id="settings-tab-corrections" class="settings-section-tab" data-settings-view="corrections" aria-controls="settings-view-corrections" aria-selected="false" tabindex="-1">Correcciones puntuales</button>
           <button type="button" role="tab" id="settings-tab-aliases" class="settings-section-tab" data-settings-view="aliases" aria-controls="settings-view-aliases" aria-selected="false" tabindex="-1">Alias</button>
           <button type="button" role="tab" id="settings-tab-rules" class="settings-section-tab" data-settings-view="rules" aria-controls="settings-view-rules" aria-selected="false" tabindex="-1">Reglas globales</button>
+          <button type="button" role="tab" id="settings-tab-quality" class="settings-section-tab" data-settings-view="quality" aria-controls="settings-view-quality" aria-selected="false" tabindex="-1">Calidad</button>
         </div>
 
         <div class="settings-view" id="settings-view-reviews" role="tabpanel" aria-labelledby="settings-tab-reviews" data-settings-panel="reviews">
@@ -754,6 +815,7 @@
             <button class="secondary-button settings-add-button" type="button" data-settings-action="add-title-noise">Añadir patrón</button>
           </article>
         </div>
+        <div class="settings-view" id="settings-view-quality" role="tabpanel" aria-labelledby="settings-tab-quality" data-settings-panel="quality" hidden></div>
       </section>
     </div>
 
@@ -785,6 +847,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script defer src="/app.v1.js?v=5.5"></script>
+  <script type="module" src="/js/main.js?v=6.0"></script>
 </body>
 </html>

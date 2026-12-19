@@ -1,0 +1,83 @@
+    :root {
+      color-scheme: dark;
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 24px;
+      --space-6: 32px;
+      --space-7: 48px;
+      --space-8: 64px;
+      --fs-xs: .75rem;
+      --fs-sm: .8125rem;
+      --fs-base: .9375rem;
+      --fs-md: 1.0625rem;
+      --fs-lg: 1.375rem;
+      --fs-xl: 1.875rem;
+      --fs-display: clamp(2.25rem, 4vw, 3.25rem);
+      --lh-tight: 1.1;
+      --lh-base: 1.45;
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
+      --radius-pill: 999px;
+      --z-sticky: 20;
+      --z-popover: 30;
+      --z-nav-mobile: 35;
+      --z-modal: 50;
+      --z-gate: 60;
+      --z-content: 1;
+      --content-max: 1280px;
+      --gutter: clamp(16px, 3.5vw, 40px);
+      --touch-min: 44px;
+      --chart-h: 280px;
+      --chart-h-mobile: 220px;
+      --forest: #080a09;
+      --pine: #111412;
+      --pine-raised: #171b18;
+      --emerald: #22a66f;
+      --mint: #a7bbb0;
+      --sage: #d1d9d4;
+      --ivory: #f2f0e8;
+      --moss: #7d8d84;
+      --gold: #d9b66b;
+      --link: var(--mint);
+      --gold-ink: var(--gold);
+      --focus: var(--gold);
+      --emerald-ink: var(--emerald);
+      --bg: var(--forest);
+      --surface: var(--pine);
+      --surface-raised: var(--pine-raised);
+      --text: var(--ivory);
+      --muted: var(--mint);
+      --border: rgb(214 234 221 / 16%);
+      --grid: rgb(214 234 221 / 12%);
+      --shadow: 0 0 0 transparent;
+      font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: var(--ivory);
+      --surface: #fffdf7;
+      --surface-raised: #e4e9e5;
+      --text: var(--forest);
+      --muted: #56665d;
+      --link: #0b1f17;
+      --gold-ink: #7a5c0f;
+      --focus: #7a5c0f;
+      --emerald-ink: #12704a;
+      --border: rgb(11 31 23 / 14%);
+      --grid: rgb(11 31 23 / 11%);
+      --shadow: 0 16px 42px rgb(11 31 23 / 8%);
+      --overlay: rgb(11 31 23 / 55%);
+      --tooltip-bg: #0b1f17;
+      --tooltip-fg: #f2f0e8;
+    }
+
+    :root {
+      --overlay: rgb(0 0 0 / 80%);
+      --tooltip-bg: #1b201d;
+      --tooltip-fg: #f2f0e8;
+    }
+

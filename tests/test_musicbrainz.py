@@ -10,6 +10,7 @@ from core.musicbrainz import (
     _key,
     _phrase,
     artist_candidate,
+    configure_request_rate_limiter,
     recording_candidate,
     select_unambiguous_artist,
     select_unambiguous_recording,
@@ -226,6 +227,66 @@ def test_musicbrainz_retries_transient_service_errors(monkeypatch) -> None:
     assert sleeps == [2.0, 1.1]
 
 
+def test_musicbrainz_retries_transient_network_timeouts(monkeypatch) -> None:
+    sleeps: list[float] = []
+    calls = 0
+
+    class Response:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b'{"recordings":[]}'
+
+    def fake_urlopen(request: object, timeout: int) -> Response:
+        nonlocal calls
+        del request, timeout
+        calls += 1
+        if calls == 1:
+            raise TimeoutError("request timed out")
+        return Response()
+
+    monkeypatch.setattr(musicbrainz, "_last_request_at", 0.0)
+    monkeypatch.setattr(musicbrainz.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(musicbrainz.time, "sleep", sleeps.append)
+    monkeypatch.setattr(musicbrainz.urllib.request, "urlopen", fake_urlopen)
+
+    assert musicbrainz.search_recordings("Song", ["Artist"]) == []
+    assert calls == 2
+    assert sleeps == [5.0, 1.1]
+
+
+def test_configured_database_rate_limiter_runs_before_each_request(monkeypatch) -> None:
+    calls: list[None] = []
+
+    class Response:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b'{"recordings":[]}'
+
+    monkeypatch.setattr(
+        musicbrainz.urllib.request,
+        "urlopen",
+        lambda request, timeout: Response(),
+    )
+    configure_request_rate_limiter(lambda: calls.append(None))
+
+    try:
+        assert musicbrainz.search_recordings("Song", ["Artist"]) == []
+    finally:
+        configure_request_rate_limiter(None)
+
+    assert calls == [None]
+
+
 def test_console_output_escapes_characters_unavailable_in_windows_code_page(
     monkeypatch,
 ) -> None:
@@ -237,4 +298,4 @@ def test_console_output_escapes_characters_unavailable_in_windows_code_page(
     print("Rēnin", file=stream)
     stream.flush()
 
-    assert stream.buffer.getvalue() == b"R\\u0113nin\r\n"
+    assert stream.buffer.getvalue().splitlines() == [b"R\\u0113nin"]

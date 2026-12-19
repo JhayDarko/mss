@@ -8,6 +8,7 @@ from typing import Any
 
 import psycopg
 
+from core.musicbrainz_queue import enqueue_artist, enqueue_track
 from core.normalize import (
     Rules,
     load_rules,
@@ -164,6 +165,7 @@ def ingest_live_listens(
             "delete from public.track_artists where track_id = %s",
             (track_id,),
         )
+        artist_ids: list[int] = []
         for artist_name, role, position in normalized.artists:
             artist_key = name_key(artist_name)
             cursor.execute(
@@ -181,6 +183,7 @@ def ingest_live_listens(
             artist_row = cursor.fetchone()
             if artist_row is None:
                 continue
+            artist_id = int(artist_row["id"])
             cursor.execute(
                 """
                 insert into public.track_artists (
@@ -191,8 +194,13 @@ def ingest_live_listens(
                 set role = excluded.role,
                     position = excluded.position
                 """,
-                (track_id, int(artist_row["id"]), role, position),
+                (track_id, artist_id, role, position),
             )
+            artist_ids.append(artist_id)
+
+        enqueue_track(cursor, track_id)
+        for artist_id in artist_ids:
+            enqueue_artist(cursor, artist_id)
 
         played_at = datetime.fromtimestamp(listen.listened_at, tz=UTC)
         cursor.execute(

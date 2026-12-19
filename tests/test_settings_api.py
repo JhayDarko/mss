@@ -158,10 +158,11 @@ def test_accept_enrichment_candidate_persists_selected_recording(monkeypatch) ->
 
     assert response.status_code == 200
     assert response.json() == {"status": "accepted"}
-    assert len(cursor.statements) == 3
+    assert len(cursor.statements) == 4
     assert "insert into public.track_enrichment" in cursor.statements[1][0]
     assert "update public.metadata_enrichment_reviews" in cursor.statements[2][0]
     assert cursor.statements[2][1] == ("accepted", "recording-mbid", 14)
+    assert "insert into public.musicbrainz_enrichment_queue" in cursor.statements[3][0]
 
 
 def test_accept_enrichment_candidate_rejects_invalid_index(monkeypatch) -> None:

@@ -19,6 +19,7 @@ from psycopg.rows import dict_row
 
 from core.config import load_env_file
 from core.ingest import ingest_live_listens, parse_listen_payload
+from core.musicbrainz_queue import enqueue_artist, enqueue_track
 from core.normalize import normalize_track, song_fingerprint
 from core.rebuild import apply_database_rebuild, prepare_database_rebuild
 from core.rule_documents import (
@@ -200,7 +201,25 @@ def dashboard_styles() -> FileResponse:
 
 @app.get("/app.v1.js", include_in_schema=False)
 def dashboard_script() -> FileResponse:
-    return FileResponse(PROJECT_ROOT / "public" / "app.v1.js")
+    return FileResponse(PROJECT_ROOT / "public" / "js" / "main.js")
+
+
+@app.get("/js/{asset_path:path}", include_in_schema=False)
+def dashboard_js_asset(asset_path: str) -> FileResponse:
+    asset_root = (PROJECT_ROOT / "public" / "js").resolve()
+    asset_path = (asset_root / asset_path).resolve()
+    if asset_root not in asset_path.parents or asset_path.suffix != ".js" or not asset_path.is_file():
+        raise HTTPException(status_code=404, detail="Asset not found")
+    return FileResponse(asset_path, media_type="text/javascript")
+
+
+@app.get("/css/{asset_path:path}", include_in_schema=False)
+def dashboard_css_asset(asset_path: str) -> FileResponse:
+    asset_root = (PROJECT_ROOT / "public" / "css").resolve()
+    asset_path = (asset_root / asset_path).resolve()
+    if asset_root not in asset_path.parents or asset_path.suffix != ".css" or not asset_path.is_file():
+        raise HTTPException(status_code=404, detail="Asset not found")
+    return FileResponse(asset_path, media_type="text/css")
 
 
 @app.get("/vendor/chart.umd.min.js", include_in_schema=False)
@@ -1001,6 +1020,12 @@ def resolve_enrichment_review(
                 review_id,
             ),
         )
+        if action == "accept":
+            entity_id = int(review["entity_id"])
+            if review["entity_type"] == "track":
+                enqueue_track(cursor, entity_id)
+            else:
+                enqueue_artist(cursor, entity_id)
         return {"status": "accepted" if action == "accept" else "dismissed"}
 
     return _write_database(resolve)

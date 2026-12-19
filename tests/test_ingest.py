@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import app
-from core.ingest import parse_listen_payload
+from core.ingest import LiveListen, ingest_live_listens, parse_listen_payload
 
 
 def _capture_database_writes(monkeypatch):
@@ -76,6 +76,54 @@ def test_parse_playing_now_payload_does_not_require_timestamp() -> None:
     )
 
     assert listens == []
+
+
+def test_live_ingest_queues_missing_track_and_artist_metadata() -> None:
+    class IngestCursor:
+        def __init__(self) -> None:
+            self.statements: list[tuple[str, tuple[object, ...]]] = []
+            self.rowcount = 0
+            self._next_id_result: dict[str, int] | None = None
+
+        def execute(
+            self,
+            query: str,
+            params: tuple[object, ...] = (),
+        ) -> None:
+            self.statements.append((query, params))
+            normalized_query = " ".join(query.lower().split())
+            if "select name, name_key from public.artists" in normalized_query:
+                self.rowcount = 0
+            elif "select id from public.tracks" in normalized_query:
+                self._next_id_result = {"id": 23}
+            elif "select id from public.artists" in normalized_query:
+                self._next_id_result = {"id": 41}
+            elif "insert into public.plays" in normalized_query:
+                self.rowcount = 1
+            else:
+                self.rowcount = 0
+
+        def fetchall(self) -> list[dict[str, object]]:
+            return []
+
+        def fetchone(self) -> dict[str, int] | None:
+            return self._next_id_result
+
+    cursor = IngestCursor()
+    summary = ingest_live_listens(
+        cursor,
+        [LiveListen("Duki", None, "Song", 1700000000)],
+    )
+
+    assert summary.accepted == 1
+    queued = [
+        (query.lower(), params)
+        for query, params in cursor.statements
+        if "insert into public.musicbrainz_enrichment_queue" in query.lower()
+    ]
+    assert len(queued) == 2
+    assert any("'track'" in query and params == (1000, 23) for query, params in queued)
+    assert any("'artist'" in query and params == (1000, 41) for query, params in queued)
 
 
 def test_validate_token_requires_pano_token(monkeypatch) -> None:
