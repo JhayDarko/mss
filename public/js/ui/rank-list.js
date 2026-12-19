@@ -3,7 +3,7 @@ import {
   formatNumber,
   metricLabel,
   metricValue
-} from "../format.js?v=6.1";
+} from "../format.js?v=6.2";
 
 export function renderRankList(
   containerId,

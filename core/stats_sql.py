@@ -5,8 +5,9 @@ from __future__ import annotations
 import calendar
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
+from math import cos, radians
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -14,14 +15,15 @@ from psycopg import Cursor
 
 from core.normalize import Rules, name_key, primary_artist_sources
 
-RangePreset = Literal["today", "week", "7d", "30d", "month", "year", "all"]
+RangePreset = Literal["today", "week", "7d", "30d", "365d", "month", "year", "all"]
 Entity = Literal["artist", "track", "album"]
 ArtistRole = Literal["all", "primary", "featuring"]
 TimelineUnit = Literal["day", "week", "month", "year"]
 Metric = Literal["plays", "active_days", "tracks", "albums"]
-ReportPeriod = Literal["week", "month", "quarter", "year"]
+ReportPeriod = Literal["week", "month", "quarter", "year", "season"]
+SeasonSystem = Literal["anime", "astronomical_south"]
 LeaderPeriod = Literal["week", "month"]
-ObsessionsPeriod = Literal["day", "week"]
+ObsessionsPeriod = Literal["day", "week", "month", "year"]
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,8 @@ def resolve_date_range(
         first_day = local_today - timedelta(days=6)
     elif preset == "30d":
         first_day = local_today - timedelta(days=29)
+    elif preset == "365d":
+        first_day = local_today - timedelta(days=364)
     elif preset == "week":
         first_day = local_today - timedelta(days=local_today.isoweekday() - 1)
     elif preset == "month":
@@ -100,6 +104,201 @@ def resolve_date_range(
             local_today + timedelta(days=1), time.min, tzinfo=timezone
         ),
     )
+
+
+def _delta_t_seconds(year: int) -> float:
+    if year < 1920:
+        t = year - 1900
+        return (
+            -2.79
+            + 1.494119 * t
+            - 0.0598939 * t**2
+            + 0.0061966 * t**3
+            - 0.000197 * t**4
+        )
+    if year < 1941:
+        t = year - 1920
+        return 21.20 + 0.84493 * t - 0.0761 * t**2 + 0.0020936 * t**3
+    if year < 1961:
+        t = year - 1950
+        return 29.07 + 0.407 * t - t**2 / 233 + t**3 / 2547
+    if year < 1986:
+        t = year - 1975
+        return 45.45 + 1.067 * t - t**2 / 260 - t**3 / 718
+    if year < 2005:
+        t = year - 2000
+        return (
+            63.86
+            + 0.3345 * t
+            - 0.060374 * t**2
+            + 0.0017275 * t**3
+            + 0.000651814 * t**4
+            + 0.00002373599 * t**5
+        )
+    if year < 2050:
+        t = year - 2000
+        return 62.92 + 0.32217 * t + 0.005589 * t**2
+    if year < 2150:
+        t = (year - 1820) / 100
+        return -20 + 32 * t**2 - 0.5628 * (2150 - year)
+    t = (year - 1820) / 100
+    return -20 + 32 * t**2
+
+
+def _astronomical_season_event(year: int, event: int) -> datetime:
+    # Meeus's seasonal-event approximation is corrected from dynamical time to UTC.
+    if year >= 2000:
+        t = (year - 2000) / 1000
+        coefficients = (
+            (2451623.80984, 365242.37404, 0.05169, -0.00411, -0.00057),
+            (2451716.56767, 365241.62603, 0.00325, 0.00888, -0.00030),
+            (2451810.21715, 365242.01767, -0.11575, 0.00337, 0.00078),
+            (2451900.05952, 365242.74049, -0.06223, -0.00823, 0.00032),
+        )
+    else:
+        t = year / 1000
+        coefficients = (
+            (1721139.29189, 365242.13740, 0.06134, 0.00111, -0.00071),
+            (1721233.25401, 365241.72562, -0.05323, 0.00907, 0.00025),
+            (1721325.70455, 365242.49558, -0.11677, -0.00297, 0.00074),
+            (1721414.39987, 365242.88257, -0.00769, -0.00933, -0.00006),
+        )
+
+    a0, a1, a2, a3, a4 = coefficients[event]
+    jde0 = a0 + a1 * t + a2 * t**2 + a3 * t**3 + a4 * t**4
+    century = (jde0 - 2451545) / 36525
+    amplitudes = (
+        485,
+        203,
+        199,
+        182,
+        156,
+        136,
+        77,
+        74,
+        70,
+        58,
+        52,
+        50,
+        45,
+        44,
+        29,
+        18,
+        17,
+        16,
+        14,
+        12,
+        12,
+        12,
+        9,
+        8,
+    )
+    phases = (
+        324.96,
+        337.23,
+        342.08,
+        27.85,
+        73.14,
+        171.31,
+        222.54,
+        296.72,
+        243.58,
+        119.81,
+        297.17,
+        21.02,
+        247.54,
+        325.15,
+        60.93,
+        155.12,
+        288.79,
+        198.04,
+        199.76,
+        95.39,
+        287.11,
+        320.81,
+        227.73,
+        15.45,
+    )
+    rates = (
+        1934.136,
+        32964.467,
+        20.186,
+        445267.112,
+        45036.886,
+        22518.443,
+        65928.934,
+        3034.906,
+        9037.513,
+        33718.147,
+        150.678,
+        2281.226,
+        29929.562,
+        31555.956,
+        4443.417,
+        67555.328,
+        4562.452,
+        62894.029,
+        31436.921,
+        14577.848,
+        31931.756,
+        34777.259,
+        1222.114,
+        16859.074,
+    )
+    periodic_sum = sum(
+        amplitude * cos(radians(phase + rate * century))
+        for amplitude, phase, rate in zip(amplitudes, phases, rates, strict=True)
+    )
+    w = 35999.373 * century - 2.47
+    delta_lambda = 1 + 0.0334 * cos(radians(w)) + 0.0007 * cos(radians(2 * w))
+    jde = jde0 + 0.00001 * periodic_sum / delta_lambda
+    julian_date_utc = jde - _delta_t_seconds(year) / 86400
+    timestamp = (julian_date_utc - 2440587.5) * 86400
+    return datetime.fromtimestamp(timestamp, tz=UTC)
+
+
+def _season_windows(
+    min_year: int,
+    max_year: int,
+    timezone_name: str,
+    season_system: SeasonSystem,
+) -> list[tuple[datetime, datetime, date, str]]:
+    timezone = ZoneInfo(timezone_name)
+    windows: list[tuple[datetime, datetime, date, str]] = []
+    if season_system == "anime":
+        season_names = ("Invierno", "Primavera", "Verano", "Otoño")
+        for year in range(min_year, max_year + 1):
+            for month_index, name in enumerate(season_names):
+                month = 1 + month_index * 3
+                start = datetime(year, month, 1, tzinfo=timezone)
+                end = (
+                    datetime(year, month + 3, 1, tzinfo=timezone)
+                    if month < 10
+                    else datetime(year + 1, 1, 1, tzinfo=timezone)
+                )
+                windows.append((start, end, start.date(), f"{name} {year}"))
+        return windows
+
+    for year in range(min_year, max_year + 2):
+        boundaries = (
+            _astronomical_season_event(year - 1, 3),
+            _astronomical_season_event(year, 0),
+            _astronomical_season_event(year, 1),
+            _astronomical_season_event(year, 2),
+            _astronomical_season_event(year, 3),
+        )
+        labels = (
+            f"Verano {year - 1}/{str(year)[-2:]}",
+            f"Otoño {year}",
+            f"Invierno {year}",
+            f"Primavera {year}",
+        )
+        for index in range(4):
+            start = boundaries[index]
+            end = boundaries[index + 1]
+            start_day = start.astimezone(timezone).date()
+            windows.append((start, end, start_day, labels[index]))
+    return windows
 
 
 def get_comparison_ranges(
@@ -803,19 +1002,64 @@ def get_period_reports(
     period: ReportPeriod,
     limit: int,
     offset: int = 0,
+    season_system: SeasonSystem = "anime",
 ) -> list[dict[str, Any]]:
     base, params = _base_ctes(None)
-    cursor.execute(
-        base
-        + """
+    if period == "season":
+        cursor.execute(
+            """
+select min(extract(year from timezone(%s, played_at)))::int as min_year,
+       max(extract(year from timezone(%s, played_at)))::int as max_year
+from public.plays
+""",
+            (timezone_name, timezone_name),
+        )
+        year_bounds = cursor.fetchone()
+        if not year_bounds or year_bounds["min_year"] is None:
+            return []
+        windows = _season_windows(
+            int(year_bounds["min_year"]),
+            int(year_bounds["max_year"]),
+            timezone_name,
+            season_system,
+        )
+        values_sql = ", ".join(
+            ["(%s::timestamptz, %s::timestamptz, %s::date, %s::text)"]
+            * len(windows)
+        )
+        window_params = tuple(value for window in windows for value in window)
+        period_cte = f"""
+, season_windows(start_at, end_at, period_start, period_label) as (
+    values {values_sql}
+),
+period_plays as (
+    select p.id, p.played_at, p.track_id,
+           timezone(%s, p.played_at)::date as local_day,
+           sw.period_start, sw.period_label
+    from filtered_plays as p
+    join season_windows as sw
+      on p.played_at >= sw.start_at and p.played_at < sw.end_at
+)
+"""
+        query_params = (*params, *window_params, timezone_name, limit, offset)
+    else:
+        period_cte = """
 , period_plays as (
     select p.id, p.played_at, p.track_id,
            timezone(%s, p.played_at)::date as local_day,
-           date_trunc(%s, timezone(%s, p.played_at))::date as period_start
+           date_trunc(%s, timezone(%s, p.played_at))::date as period_start,
+           null::text as period_label
     from filtered_plays as p
-),
+)
+"""
+        query_params = (*params, timezone_name, period, timezone_name, limit, offset)
+
+    cursor.execute(
+        base
+        + period_cte
+        + """
 period_stats as (
-    select pp.period_start,
+    select pp.period_start, pp.period_label,
            count(distinct pp.id) as plays,
            count(distinct pp.local_day) as active_days,
            count(distinct ta.artist_id) as artists,
@@ -824,7 +1068,7 @@ period_stats as (
     from period_plays as pp
     join track_groups as t on t.track_id = pp.track_id
     left join public.track_artists as ta on ta.track_id = pp.track_id
-    group by pp.period_start
+    group by pp.period_start, pp.period_label
 ),
 artist_ranks as (
     select pp.period_start, a.name, count(distinct pp.id) as plays,
@@ -859,7 +1103,8 @@ album_ranks as (
     where t.album is not null and btrim(t.album) <> ''
     group by pp.period_start, lower(btrim(t.album))
 )
-select ps.period_start, ps.plays, ps.active_days, ps.artists, ps.tracks,
+select ps.period_start, ps.period_label, ps.plays, ps.active_days,
+       ps.artists, ps.tracks,
        ps.albums, ar.name as top_artist, ar.plays as top_artist_plays,
        tr.title as top_track, tr.artists as top_track_artists,
        tr.plays as top_track_plays,
@@ -875,7 +1120,7 @@ order by ps.period_start desc
 limit %s
 offset %s
 """,
-        (*params, timezone_name, period, timezone_name, limit, offset),
+        query_params,
     )
     return list(cursor.fetchall())
 

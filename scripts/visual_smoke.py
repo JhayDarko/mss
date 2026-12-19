@@ -564,7 +564,11 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
         )
         return
     if path == "report-history":
-        offset = int(parse_qs(urlsplit(route.request.url).query).get("offset", ["0"])[0])
+        query = parse_qs(urlsplit(route.request.url).query)
+        state.setdefault("report_queries", []).append(query)
+        offset = int(query.get("offset", ["0"])[0])
+        period = query.get("period", ["month"])[0]
+        season_system = query.get("season_system", ["anime"])[0]
         start = date.today().replace(day=1)
         if offset == 0:
             page_size = 120
@@ -577,9 +581,19 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
             month_offset = offset + index
             year = start.year - month_offset // 12
             month = (start.month - month_offset - 1) % 12 + 1
+            period_start = date(year, month, 1)
+            period_label = None
+            if period == "season":
+                period_start = date(year, 1, 1)
+                period_label = (
+                    "Verano 2025/26"
+                    if season_system == "astronomical_south"
+                    else "Invierno 2026"
+                )
             rows.append(
                 {
-                    "period_start": date(year, month, 1).isoformat(),
+                    "period_start": period_start.isoformat(),
+                    "period_label": period_label,
                     "plays": 0,
                     "active_days": 0,
                     "artists": 0,
@@ -1015,6 +1029,38 @@ def main() -> None:
                                 "document.querySelector('#report-history-count')"
                                 ".textContent.includes('122 periodos cargados')"
                             )
+                            report_requests: list[str] = []
+                            page.on(
+                                "request",
+                                lambda request, queries=report_requests: queries.append(
+                                    request.url
+                                )
+                                if "report-history" in request.url
+                                else None,
+                            )
+                            page.locator("#report-period").select_option("season")
+                            page.wait_for_function(
+                                "document.querySelector('#report-history-count')"
+                                ".textContent.includes('120 periodos cargados')"
+                            )
+                            if not page.locator("#report-season-system-group").is_visible():
+                                raise AssertionError("Season reports must expose their definition selector.")
+                            page.locator("#report-season-system").select_option(
+                                "astronomical_south"
+                            )
+                            page.wait_for_function(
+                                "document.querySelector('#report-history-table')"
+                                ".textContent.includes('Verano 2025/26')"
+                            )
+                            load_more.evaluate("(button) => button.click()")
+                            page.wait_for_function(
+                                "document.querySelector('#report-history-count')"
+                                ".textContent.includes('122 periodos cargados')"
+                            )
+                            if not report_requests or "season_system=astronomical_south" not in report_requests[-1]:
+                                raise AssertionError(
+                                    "Season system must be preserved when loading more report history."
+                                )
                         page.wait_for_timeout(100)
                         page.evaluate("window.scrollTo(0, 0)")
                         page.wait_for_timeout(50)
@@ -1075,7 +1121,7 @@ def main() -> None:
                             or (
                                 layout["scope"] != "all"
                                 and (
-                                    layout["chipCount"] != 6
+                                    layout["chipCount"] != 8
                                     or layout["chipRowHeight"] < 34
                                 )
                             )

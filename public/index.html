@@ -138,10 +138,12 @@
     <section class="filters" aria-label="Filtros de estadísticas">
       <div class="period-chips" aria-label="Periodo rápido">
         <button class="period-chip" type="button" data-range="today" aria-pressed="false">Hoy</button>
+        <button class="period-chip" type="button" data-range="week" aria-pressed="false">Esta semana</button>
         <button class="period-chip" type="button" data-range="7d" aria-pressed="false">7 días</button>
         <button class="period-chip" type="button" data-range="30d" aria-pressed="false">30 días</button>
         <button class="period-chip" type="button" data-range="month" aria-pressed="false">Este mes</button>
         <button class="period-chip" type="button" data-range="year" aria-pressed="false">Este año</button>
+        <button class="period-chip" type="button" data-range="365d" aria-pressed="false">365 días</button>
         <button class="period-chip" type="button" data-range="all" aria-pressed="true">Siempre</button>
       </div>
       <details class="custom-range" id="custom-range">
@@ -168,6 +170,7 @@
           <option value="week">Esta semana</option>
           <option value="7d">Últimos 7 días</option>
           <option value="30d">Últimos 30 días</option>
+          <option value="365d">Últimos 365 días</option>
           <option value="month">Este mes</option>
           <option value="year">Este año</option>
         </select>
@@ -436,6 +439,8 @@
             <select class="panel-control" id="obsession-period" aria-label="Periodo de obsesiones">
               <option value="day">Por día</option>
               <option value="week">Por semana</option>
+              <option value="month">Por mes</option>
+              <option value="year">Por año</option>
             </select>
           </div>
           <div class="table-wrap" id="obsessions-table"></div>
@@ -501,7 +506,7 @@
         <div>
           <div class="eyebrow">INFORMES · HISTORIAL</div>
           <h2>Tu música, periodo a periodo</h2>
-          <p>Informes ISO semanales (lunes a domingo), mensuales, trimestrales y anuales calculados desde todo el historial.</p>
+          <p>Informes ISO semanales (lunes a domingo), mensuales, trimestrales, anuales y por estación, calculados desde todo el historial.</p>
         </div>
       </div>
       <div class="report-toolbar">
@@ -512,6 +517,14 @@
             <option value="month">Mensual</option>
             <option value="quarter">Trimestral</option>
             <option value="year">Anual</option>
+            <option value="season">Estacional</option>
+          </select>
+        </div>
+        <div class="filter-group" id="report-season-system-group" hidden>
+          <label for="report-season-system">Definición de estación</label>
+          <select id="report-season-system">
+            <option value="anime">Temporadas de anime</option>
+            <option value="astronomical_south">Astronómicas · hemisferio sur</option>
           </select>
         </div>
         <span class="report-meta" id="report-history-count" aria-live="polite"></span>
@@ -847,6 +860,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script type="module" src="/js/main.js?v=6.1"></script>
+  <script type="module" src="/js/main.js?v=6.2"></script>
 </body>
 </html>

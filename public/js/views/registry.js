@@ -1,9 +1,9 @@
-import summary from "./summary.js?v=6.1";
-import habits from "./habits.js?v=6.1";
-import rankings from "./rankings.js?v=6.1";
-import history from "./history.js?v=6.1";
-import discover from "./discover.js?v=6.1";
-import settings from "./settings.js?v=6.1";
+import summary from "./summary.js?v=6.2";
+import habits from "./habits.js?v=6.2";
+import rankings from "./rankings.js?v=6.2";
+import history from "./history.js?v=6.2";
+import discover from "./discover.js?v=6.2";
+import settings from "./settings.js?v=6.2";
 
 export const views = [summary, habits, rankings, history, discover, settings];
 const viewsByPanelId = new Map(views.map(view => [view.panelId, view]));

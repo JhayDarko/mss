@@ -35,6 +35,7 @@ from core.stats_sql import (
     ObsessionsPeriod,
     RangePreset,
     ReportPeriod,
+    SeasonSystem,
     TimelineUnit,
     get_activity,
     get_album_profile,
@@ -1425,6 +1426,7 @@ def recap(
 @app.get("/api/report-history", dependencies=[Depends(require_api_key)])
 def report_history(
     period: ReportPeriod,
+    season_system: SeasonSystem = "anime",
     limit: Annotated[int, Query(ge=1, le=120)] = 120,
     offset: Annotated[int, Query(ge=0, le=10000)] = 0,
 ) -> list[dict[str, Any]]:
@@ -1435,6 +1437,7 @@ def report_history(
             period,
             limit,
             offset,
+            season_system,
         )
     )
 

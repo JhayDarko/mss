@@ -1,4 +1,4 @@
-import { createApiClient } from "./api.js?v=6.1";
+import { createApiClient } from "./api.js?v=6.2";
 import {
   formatArtists,
   formatDate,
@@ -9,21 +9,21 @@ import {
   formatNumber,
   metricLabel,
   metricValue
-} from "./format.js?v=6.1";
-import { drawChart as drawChartModule } from "./charts.js?v=6.1";
-import { dashboardState } from "./state.js?v=6.1";
+} from "./format.js?v=6.2";
+import { drawChart as drawChartModule } from "./charts.js?v=6.2";
+import { dashboardState } from "./state.js?v=6.2";
 import {
   renderEmptyState as renderEmptyStateUi,
   setPanelBusy as setPanelBusyUi,
   showPanelEmpty as showPanelEmptyUi,
   showPanelError as showPanelErrorUi
-} from "./ui/states.js?v=6.1";
-import { renderRankList as renderRankListUi } from "./ui/rank-list.js?v=6.1";
-import { renderStatCards as renderStatCardsUi } from "./ui/stat-card.js?v=6.1";
-import { setDashboardInert } from "./ui/dialog.js?v=6.1";
-import { attachRovingTabNavigation } from "./ui/tabs.js?v=6.1";
-import { getRangeParams } from "./ui/period.js?v=6.1";
-import { getViewByPanelId } from "./views/registry.js?v=6.1";
+} from "./ui/states.js?v=6.2";
+import { renderRankList as renderRankListUi } from "./ui/rank-list.js?v=6.2";
+import { renderStatCards as renderStatCardsUi } from "./ui/stat-card.js?v=6.2";
+import { setDashboardInert } from "./ui/dialog.js?v=6.2";
+import { attachRovingTabNavigation } from "./ui/tabs.js?v=6.2";
+import { getRangeParams } from "./ui/period.js?v=6.2";
+import { getViewByPanelId } from "./views/registry.js?v=6.2";
 
     const gate = document.getElementById("key-gate");
     const keyInput = document.getElementById("api-key");
@@ -53,6 +53,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.1";
     let reportRevision = 0;
     let reportHistoryRows = [];
     let reportHistoryPeriod = "";
+    let reportHistorySeasonSystem = "anime";
     let reportHistoryHasMore = false;
     let lastRenderedTab = null;
     let gateReturnFocus = null;
@@ -1395,7 +1396,8 @@ import { getViewByPanelId } from "./views/registry.js?v=6.1";
       ]);
     }
 
-    function formatReportPeriod(value, period) {
+    function formatReportPeriod(value, period, seasonLabel = null) {
+      if (period === "season") return seasonLabel || "Estación";
       if (!value) return "—";
       const parsed = new Date(`${String(value).slice(0, 10)}T12:00:00`);
       if (Number.isNaN(parsed.getTime())) return String(value);
@@ -1443,7 +1445,11 @@ import { getViewByPanelId } from "./views/registry.js?v=6.1";
           const toggle = document.createElement("button");
           toggle.type = "button";
           toggle.className = "entity-link";
-          toggle.textContent = formatReportPeriod(rowData.period_start, period);
+          toggle.textContent = formatReportPeriod(
+            rowData.period_start,
+            period,
+            rowData.period_label,
+          );
           toggle.setAttribute("aria-expanded", "false");
           periodCell.dataset.label = "Periodo";
           periodCell.append(toggle);
@@ -1543,16 +1549,19 @@ import { getViewByPanelId } from "./views/registry.js?v=6.1";
       if (button.disabled) return;
       const revision = reportRevision;
       const period = reportHistoryPeriod;
+      const seasonSystem = reportHistorySeasonSystem;
       const offset = reportHistoryRows.length;
       button.disabled = true;
       button.textContent = "Cargando…";
       showError("");
       try {
-        const page = await request("report-history", new URLSearchParams({
+        const pageParams = new URLSearchParams({
           period,
           limit: String(reportHistoryPageSize),
           offset: String(offset)
-        }));
+        });
+        if (period === "season") pageParams.set("season_system", seasonSystem);
+        const page = await request("report-history", pageParams);
         if (revision !== reportRevision) return;
         if (!Array.isArray(page)) {
           throw new Error("La respuesta del historial no tiene un formato válido.");
@@ -1583,7 +1592,9 @@ import { getViewByPanelId } from "./views/registry.js?v=6.1";
       drawChart("period-leaders-chart", {
         type: "line",
         data: {
-          labels: chronological.map(row => formatReportPeriod(row.period_start, period)),
+          labels: chronological.map(row =>
+            formatReportPeriod(row.period_start, period, row.period_label),
+          ),
           datasets: [{
             label: "Reproducciones del artista líder",
             data: chronological.map(row => row.top_artist_plays),
@@ -1938,14 +1949,47 @@ import { getViewByPanelId } from "./views/registry.js?v=6.1";
         renderInsights({ sessions: data.sessions, marathons: data.marathons }, summary);
       } else if (tabId === "panel-rankings") {
         renderTopTables(data);
-        const weekly = document.getElementById("obsession-period").value === "week";
-        document.getElementById("obsessions-title").textContent =
-          weekly ? "Obsesiones de una semana" : "Obsesiones de un día";
-        document.getElementById("obsessions-caption").textContent = weekly
-          ? "Canciones con más repeticiones dentro de una semana ISO."
-          : "Canciones con más repeticiones en un mismo día.";
+        const obsessionPeriod = document.getElementById("obsession-period").value;
+        const obsessionLabels = {
+          day: {
+            title: "Obsesiones de un día",
+            caption: "Canciones con más repeticiones en un mismo día.",
+            column: "Día"
+          },
+          week: {
+            title: "Obsesiones semanales",
+            caption: "Canciones con más repeticiones dentro de cada semana ISO.",
+            column: "Inicio de semana"
+          },
+          month: {
+            title: "Obsesiones mensuales",
+            caption: "Canciones con más repeticiones dentro de cada mes.",
+            column: "Mes"
+          },
+          year: {
+            title: "Obsesiones anuales",
+            caption: "Canciones con más repeticiones dentro de cada año.",
+            column: "Año"
+          }
+        };
+        const obsessionInfo = obsessionLabels[obsessionPeriod];
+        document.getElementById("obsessions-title").textContent = obsessionInfo.title;
+        document.getElementById("obsessions-caption").textContent = obsessionInfo.caption;
         renderPaginatedTable("obsessions-table", data.obsessions, [
-          { label: weekly ? "Inicio de semana" : "Día", key: "day", format: formatDate },
+          {
+            label: obsessionInfo.column,
+            key: "day",
+            format: value => {
+              if (obsessionPeriod === "year") return String(value).slice(0, 4);
+              if (obsessionPeriod === "month") {
+                return new Intl.DateTimeFormat("es-ES", {
+                  month: "long",
+                  year: "numeric"
+                }).format(new Date(`${String(value).slice(0, 10)}T12:00:00`));
+              }
+              return formatDate(value);
+            }
+          },
           { label: "Canción · artistas", key: "title", format: (value, row) => `${value} — ${formatArtists(row.artists)}` },
           { label: "Repeticiones", key: "plays", numeric: true, format: formatNumber }
         ]);
@@ -2846,6 +2890,8 @@ ed_at: new Date().toISOString(),
       if (!apiKey) return;
       const revision = ++reportRevision;
       const period = document.getElementById("report-period").value;
+      const seasonSystem = document.getElementById("report-season-system").value;
+      document.getElementById("report-season-system-group").hidden = period !== "season";
       document.body.classList.add("is-loading");
       setPanelBusy("panel-reports", true);
       showError("");
@@ -2856,6 +2902,7 @@ ed_at: new Date().toISOString(),
         limit: String(reportHistoryPageSize),
         offset: "0"
       });
+      if (period === "season") reportParams.set("season_system", seasonSystem);
       try {
         const [yearRecap, overall, history] = await Promise.all([
           request("recap", allParams, { refresh }),
@@ -2873,6 +2920,7 @@ ed_at: new Date().toISOString(),
         tablePageOffsets.set("report-history-table", 0);
         reportHistoryRows = history;
         reportHistoryPeriod = period;
+        reportHistorySeasonSystem = seasonSystem;
         reportHistoryHasMore = history.length === reportHistoryPageSize;
         renderReportHistory(reportHistoryRows, period, reportHistoryHasMore);
         document.body.classList.remove("is-loading");
@@ -3235,6 +3283,10 @@ ed_at: new Date().toISOString(),
       }
     });
     document.getElementById("report-period").addEventListener("change", () => {
+      tablePageOffsets.set("report-history-table", 0);
+      loadReportTab();
+    });
+    document.getElementById("report-season-system").addEventListener("change", () => {
       tablePageOffsets.set("report-history-table", 0);
       loadReportTab();
     });
