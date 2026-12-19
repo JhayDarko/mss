@@ -694,6 +694,22 @@ def main() -> None:
                             f"got {recent_width_ratio:.2%}."
                         )
                     if label == "desktop":
+                        summary_row_coverage = page.evaluate(
+                            """() => {
+                              const layout = document.querySelector("#summary-panels").getBoundingClientRect();
+                              const width = selector => document.querySelector(selector)
+                                .closest(".panel").getBoundingClientRect().width;
+                              return {
+                                chartAndArtists: (width("#timeline-chart") + width("#summary-top-artists")) / layout.width,
+                                tracksAndAlbums: (width("#summary-top-tracks") + width("#summary-top-albums")) / layout.width
+                              };
+                            }"""
+                        )
+                        if any(ratio < 0.95 for ratio in summary_row_coverage.values()):
+                            raise AssertionError(
+                                "Summary cards should fill both rows; "
+                                f"got {summary_row_coverage}."
+                            )
                         for ranking_target in (
                             "rank-tab-artists",
                             "rank-tab-tracks",
@@ -740,6 +756,25 @@ def main() -> None:
                         raise AssertionError(
                             f"The heatmap does not distinguish all intensity levels: {heatmap_levels}."
                         )
+                    if label == "desktop":
+                        habit_row_coverage = page.evaluate(
+                            """() => {
+                              const layout = document.querySelector("#habits > .layout").getBoundingClientRect();
+                              const width = selector => document.querySelector(selector)
+                                .closest(".panel").getBoundingClientRect().width;
+                              const extra = document.querySelector("#habits-extra-grid");
+                              return {
+                                hourAndWeekday: (width("#hour-chart") + width("#weekday-chart")) / layout.width,
+                                heatmapAndComparison: (width("#listening-heatmap") + width("#weekday-comparison")) / layout.width,
+                                finalExtra: extra.lastElementChild.getBoundingClientRect().width / extra.getBoundingClientRect().width
+                              };
+                            }"""
+                        )
+                        if any(ratio < 0.95 for ratio in habit_row_coverage.values()):
+                            raise AssertionError(
+                                "Habit cards should fill their rows; "
+                                f"got {habit_row_coverage}."
+                            )
                     if page.locator("#records-grid .record-card").count() != 4:
                         raise AssertionError("The four non-duplicated listening records should render.")
                     page.locator("#tab-summary").click()
@@ -870,6 +905,20 @@ def main() -> None:
                                   return chart && chart.data.datasets[0].data.some(value => value > 0);
                                 }"""
                             )
+                            if label == "desktop":
+                                catalog_last_panel_ratio = page.evaluate(
+                                    """() => {
+                                      const layout = document.querySelector("#catalog-layout").getBoundingClientRect();
+                                      const lastPanel = document.querySelector("#catalog-layout").lastElementChild
+                                        .getBoundingClientRect();
+                                      return lastPanel.width / layout.width;
+                                    }"""
+                                )
+                                if catalog_last_panel_ratio < 0.95:
+                                    raise AssertionError(
+                                        "The final catalog panel should fill the remaining row; "
+                                        f"got {catalog_last_panel_ratio:.2%}."
+                                    )
                             discovery_width_ratio = page.locator(
                                 "#new-artists-table"
                             ).evaluate(

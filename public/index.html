@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/css/main.css?v=6.1">
+  <link rel="stylesheet" href="/css/main.css?v=6.2">
 </head>
 <body>
   <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
@@ -85,11 +85,11 @@
             <div class="panel-header"><div><h3>Artistas favoritos</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings" data-ranking-target="rank-tab-artists">Ver todo →</button></div>
             <div class="table-wrap" id="summary-top-artists"></div>
           </article>
-          <article class="panel col-4">
+          <article class="panel col-6">
             <div class="panel-header"><div><h3>Canciones favoritas</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings" data-ranking-target="rank-tab-tracks">Ver todo →</button></div>
             <div class="table-wrap" id="summary-top-tracks"></div>
           </article>
-          <article class="panel col-4">
+          <article class="panel col-6">
             <div class="panel-header"><div><h3>Álbumes favoritos</h3></div><button class="summary-more-link" type="button" data-tab-target="tab-rankings" data-ranking-target="rank-tab-albums">Ver todo →</button></div>
             <div class="table-wrap" id="summary-top-albums"></div>
           </article>
@@ -285,19 +285,19 @@
           </div>
           <div class="chart-frame"><canvas id="timeline-chart" aria-label="Evolución de reproducciones"></canvas></div>
         </article>
-        <article class="panel col-4">
+        <article class="panel col-6">
           <div class="panel-header">
             <div><h3 id="hour-chart-title">Tu hora favorita</h3><p>Distribución de reproducciones durante el día.</p></div>
           </div>
           <div class="chart-frame"><canvas id="hour-chart" aria-label="Reproducciones por hora"></canvas></div>
         </article>
-        <article class="panel col-5">
+        <article class="panel col-6">
           <div class="panel-header">
             <div><h3 id="weekday-chart-title">Tu semana musical</h3><p>Reproducciones por día, de lunes a domingo.</p></div>
           </div>
           <div class="chart-frame compact"><canvas id="weekday-chart" aria-label="Reproducciones por día de la semana"></canvas></div>
         </article>
-        <article class="panel col-7">
+        <article class="panel col-8">
           <div class="panel-header">
             <div><h3>Mapa de escucha</h3><p>Hora local y día de la semana. Cada celda representa una hora.</p></div>
           </div>
