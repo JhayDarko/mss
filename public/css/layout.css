@@ -181,8 +181,10 @@
     .metric-card.highlight { border-color: rgb(23 178 106 / 40%); }
     .metric-card.gold .metric-value, .gold-text { color: var(--gold-ink); }
 
-    .layout { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: start; gap: var(--space-4); }
+    .layout { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: stretch; gap: var(--space-4); }
     .summary-layout > #summary-recent, .ranking-layout > .panel { grid-column: 1 / -1; }
-    #habits-extra-grid > .panel:last-child,
-    #catalog-layout > .panel:last-child { grid-column: 1 / -1; }
-    .ranking-layout { align-items: stretch; }
+    #habits-extra-grid > .panel:last-child { grid-column: 1 / -1; }
+    #catalog-layout > .panel:first-child { grid-column: 1 / -1; }
+    .tab-panel > section + section { margin-top: var(--space-6); }
+    #habits-extra-grid { margin-top: var(--space-6); }
+    #rankings > .ranking-layout { margin-top: var(--space-4); }

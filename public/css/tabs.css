@@ -7,6 +7,9 @@
     @media (min-width: 720px) and (max-width: 1023px) {
       .hero { grid-template-columns: 1fr; }
     }
+    @media (min-width: 681px) {
+      #habits .chart-frame.compact { height: 300px; }
+    }
     @media (min-width: 1100px) {
       .overview-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     }
@@ -41,7 +44,7 @@
       .overview-grid:not(.overview-grid--secondary) .metric-card:nth-child(5) { grid-column: 1 / -1; }
       .metric-card { min-height: 100px; padding: var(--space-3); border-radius: var(--radius-md); }
       .metric-value { font-size: var(--fs-xl); }
-      .layout { gap: var(--space-3); }
+      .layout { gap: var(--space-4); }
       .col-12, .col-8, .col-7, .col-6, .col-5, .col-4 { grid-column: span 12; }
       .panel { padding: var(--space-4); border-radius: var(--radius-md); }
       .panel-header { align-items: start; }

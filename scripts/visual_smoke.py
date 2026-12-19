@@ -699,13 +699,22 @@ def main() -> None:
                               const layout = document.querySelector("#summary-panels").getBoundingClientRect();
                               const width = selector => document.querySelector(selector)
                                 .closest(".panel").getBoundingClientRect().width;
+                              const bottom = selector => document.querySelector(selector)
+                                .closest(".panel").getBoundingClientRect().bottom;
                               return {
                                 chartAndArtists: (width("#timeline-chart") + width("#summary-top-artists")) / layout.width,
-                                tracksAndAlbums: (width("#summary-top-tracks") + width("#summary-top-albums")) / layout.width
+                                tracksAndAlbums: (width("#summary-top-tracks") + width("#summary-top-albums")) / layout.width,
+                                chartRowAlignment: Math.abs(bottom("#timeline-chart") - bottom("#summary-top-artists")),
+                                rankingRowAlignment: Math.abs(bottom("#summary-top-tracks") - bottom("#summary-top-albums"))
                               };
                             }"""
                         )
-                        if any(ratio < 0.95 for ratio in summary_row_coverage.values()):
+                        if (
+                            summary_row_coverage["chartAndArtists"] < 0.95
+                            or summary_row_coverage["tracksAndAlbums"] < 0.95
+                            or summary_row_coverage["chartRowAlignment"] > 2
+                            or summary_row_coverage["rankingRowAlignment"] > 2
+                        ):
                             raise AssertionError(
                                 "Summary cards should fill both rows; "
                                 f"got {summary_row_coverage}."
@@ -728,6 +737,7 @@ def main() -> None:
                                 }""",
                                 arg=ranking_target,
                             )
+                        page.wait_for_timeout(350)
                         ranking_panel_width_ratio = page.evaluate(
                             """() => {
                               const layout = document.querySelector(".ranking-layout").getBoundingClientRect();
@@ -740,6 +750,18 @@ def main() -> None:
                             raise AssertionError(
                                 "The remaining ranking panel should use the full row; "
                                 f"got {ranking_panel_width_ratio:.2%}."
+                            )
+                        ranking_section_gap = page.evaluate(
+                            """() => {
+                              const panel = document.querySelector("#rankings > article").getBoundingClientRect();
+                              const nextLayout = document.querySelector("#rankings > .ranking-layout").getBoundingClientRect();
+                              return nextLayout.top - panel.bottom;
+                            }"""
+                        )
+                        if ranking_section_gap < 16:
+                            raise AssertionError(
+                                "The ranking sections need a visible gap; "
+                                f"got {ranking_section_gap:.0f}px."
                             )
                         page.locator("#tab-summary").click()
                     page.locator("#tab-rhythm").click()
@@ -762,17 +784,41 @@ def main() -> None:
                               const layout = document.querySelector("#habits > .layout").getBoundingClientRect();
                               const width = selector => document.querySelector(selector)
                                 .closest(".panel").getBoundingClientRect().width;
+                              const bottom = selector => document.querySelector(selector)
+                                .closest(".panel").getBoundingClientRect().bottom;
                               const extra = document.querySelector("#habits-extra-grid");
+                              const calendar = document.querySelector("#activity-calendar-section").getBoundingClientRect();
+                              const extraRect = extra.getBoundingClientRect();
                               return {
                                 hourAndWeekday: (width("#hour-chart") + width("#weekday-chart")) / layout.width,
                                 heatmapAndComparison: (width("#listening-heatmap") + width("#weekday-comparison")) / layout.width,
-                                finalExtra: extra.lastElementChild.getBoundingClientRect().width / extra.getBoundingClientRect().width
+                                hourAndWeekdayAlignment: Math.abs(bottom("#hour-chart") - bottom("#weekday-chart")),
+                                heatmapAndComparisonAlignment: Math.abs(bottom("#listening-heatmap") - bottom("#weekday-comparison")),
+                                extraRowAlignment: Math.abs(
+                                  extra.querySelector(".panel").getBoundingClientRect().bottom
+                                  - extra.querySelectorAll(".panel")[1].getBoundingClientRect().bottom
+                                ),
+                                finalExtra: extra.lastElementChild.getBoundingClientRect().width / extraRect.width,
+                                calendarGap: extraRect.top - calendar.bottom
                               };
                             }"""
                         )
-                        if any(ratio < 0.95 for ratio in habit_row_coverage.values()):
+                        if (
+                            habit_row_coverage["hourAndWeekday"] < 0.95
+                            or habit_row_coverage["heatmapAndComparison"] < 0.95
+                            or habit_row_coverage["finalExtra"] < 0.95
+                            or habit_row_coverage["calendarGap"] < 16
+                            or any(
+                                habit_row_coverage[key] > 2
+                                for key in (
+                                    "hourAndWeekdayAlignment",
+                                    "heatmapAndComparisonAlignment",
+                                    "extraRowAlignment",
+                                )
+                            )
+                        ):
                             raise AssertionError(
-                                "Habit cards should fill their rows; "
+                                "Habit cards should align, use their row width, and keep section spacing; "
                                 f"got {habit_row_coverage}."
                             )
                     if page.locator("#records-grid .record-card").count() != 4:
@@ -906,18 +952,48 @@ def main() -> None:
                                 }"""
                             )
                             if label == "desktop":
-                                catalog_last_panel_ratio = page.evaluate(
+                                catalog_layout_coverage = page.evaluate(
                                     """() => {
                                       const layout = document.querySelector("#catalog-layout").getBoundingClientRect();
-                                      const lastPanel = document.querySelector("#catalog-layout").lastElementChild
-                                        .getBoundingClientRect();
-                                      return lastPanel.width / layout.width;
+                                      const panels = [...document.querySelectorAll("#catalog-layout > .panel")];
+                                      const bounds = panels.map(panel => panel.getBoundingClientRect());
+                                      return {
+                                        duration: bounds[0].width / layout.width,
+                                        chartRows: [1, 3, 5].map(index =>
+                                          (bounds[index].width + bounds[index + 1].width) / layout.width
+                                        ),
+                                        chartRowAlignment: [1, 3, 5].map(index =>
+                                          Math.abs(bounds[index].bottom - bounds[index + 1].bottom)
+                                        )
+                                      };
                                     }"""
                                 )
-                                if catalog_last_panel_ratio < 0.95:
+                                if (
+                                    catalog_layout_coverage["duration"] < 0.95
+                                    or any(ratio < 0.95 for ratio in catalog_layout_coverage["chartRows"])
+                                    or any(delta > 2 for delta in catalog_layout_coverage["chartRowAlignment"])
+                                ):
                                     raise AssertionError(
-                                        "The final catalog panel should fill the remaining row; "
-                                        f"got {catalog_last_panel_ratio:.2%}."
+                                        "Catalog panels should fill and align their rows; "
+                                        f"got {catalog_layout_coverage}."
+                                    )
+                                section_gaps = page.evaluate(
+                                    """() => {
+                                      const gap = (first, next) => {
+                                        const a = document.querySelector(first).getBoundingClientRect();
+                                        const b = document.querySelector(next).getBoundingClientRect();
+                                        return b.top - a.bottom;
+                                      };
+                                      return {
+                                        discoveryToCommunity: gap("#discovery", "#community"),
+                                        communityToCatalog: gap("#community", "#catalog")
+                                      };
+                                    }"""
+                                )
+                                if any(gap < 16 for gap in section_gaps.values()):
+                                    raise AssertionError(
+                                        "Explore sections need consistent separation; "
+                                        f"got {section_gaps}."
                                     )
                             discovery_width_ratio = page.locator(
                                 "#new-artists-table"
