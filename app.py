@@ -133,6 +133,8 @@ def _cache_context(request: Request) -> dict[str, Any] | None:
     except ZoneInfoNotFoundError:
         today = datetime.now(UTC).date()
     params: dict[str, Any] = dict(request.query_params)
+    if endpoint == "obsessions":
+        params["_cache_revision"] = "historical-windows-v1"
     if any(key in params for key in ("range", "from", "to")):
         try:
             bounds = resolve_date_range(

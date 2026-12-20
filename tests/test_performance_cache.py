@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import json
+from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import app as application
 from fastapi.testclient import TestClient
@@ -153,6 +157,40 @@ def test_cache_key_resolves_ranges_and_marks_closed_history(monkeypatch) -> None
     assert first["version_field"] == "history_version"
     assert first["cache_key"] == reordered["cache_key"]
     assert first["cache_key"] != different["cache_key"]
+
+
+def test_obsessions_cache_key_invalidates_previous_window_payloads(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("APP_TIMEZONE", "UTC")
+    request = Request({
+        "type": "http",
+        "method": "GET",
+        "path": "/api/obsessions",
+        "query_string": b"period=7d&limit=20",
+        "headers": [],
+        "scheme": "http",
+        "server": ("test", 80),
+        "client": ("test", 100),
+    })
+
+    context = application._cache_context(request)
+    assert context is not None
+    today = datetime.now(ZoneInfo("UTC")).date()
+    legacy_key = "obsessions:" + hashlib.sha256(
+        json.dumps(
+            {
+                "endpoint": "obsessions",
+                "params": {"period": "7d", "limit": "20"},
+                "timezone": "UTC",
+                "today": today.isoformat(),
+            },
+            sort_keys=True,
+            default=str,
+        ).encode("utf-8")
+    ).hexdigest()
+
+    assert context["cache_key"] != legacy_key
 
 
 def test_api_etag_returns_private_304_on_a_cached_match(monkeypatch) -> None:

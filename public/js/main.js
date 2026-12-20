@@ -2015,19 +2015,19 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         const obsessionLabels = {
           day: {
             title: "Obsesiones de hoy",
-            caption: "Canciones con más repeticiones desde el inicio del día de hoy."
+            caption: "Canciones con más reproducciones durante el día de hoy."
           },
           "7d": {
-            title: "Obsesiones de los últimos 7 días",
-            caption: "Repeticiones acumuladas en los últimos 7 días, sin depender de la semana calendario."
+            title: "Obsesiones · mejor tramo de 7 días",
+            caption: "Mayor número de reproducciones de cada canción en cualquier tramo histórico de 7 días."
           },
           "30d": {
-            title: "Obsesiones de los últimos 30 días",
-            caption: "Repeticiones acumuladas en los últimos 30 días, sin depender del mes calendario."
+            title: "Obsesiones · mejor tramo de 30 días",
+            caption: "Mayor número de reproducciones de cada canción en cualquier tramo histórico de 30 días."
           },
           "365d": {
-            title: "Obsesiones de los últimos 365 días",
-            caption: "Repeticiones acumuladas en los últimos 365 días, sin depender del año calendario."
+            title: "Obsesiones · mejor tramo de 365 días",
+            caption: "Mayor número de reproducciones de cada canción en cualquier tramo histórico de 365 días."
           }
         };
         const obsessionInfo = obsessionLabels[obsessionPeriod];
@@ -2035,7 +2035,12 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         document.getElementById("obsessions-caption").textContent = obsessionInfo.caption;
         renderPaginatedTable("obsessions-table", data.obsessions, [
           { label: "Canción · artistas", key: "title", format: (value, row) => `${value} — ${formatArtists(row.artists)}` },
-          { label: "Repeticiones", key: "plays", numeric: true, format: formatNumber }
+          { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber },
+          {
+            label: "Tramo",
+            key: "start_day",
+            format: (value, row) => `${formatDate(value)} — ${formatDate(row.end_day)}`
+          }
         ]);
       } else if (tabId === "panel-reports") {
         renderYearChart(data.recap);

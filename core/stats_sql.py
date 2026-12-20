@@ -1845,28 +1845,75 @@ def get_obsessions(
     *,
     today: date | None = None,
 ) -> list[dict[str, Any]]:
-    range_preset: RangePreset = "today" if period == "day" else period
-    date_range = resolve_date_range(
-        range_preset,
-        None,
-        None,
-        timezone_name,
-        today=today,
-    )
-    day_condition, day_params = _rollup_day_bounds(date_range)
-    cursor.execute(
-        f"""
+    if period == "day":
+        date_range = resolve_date_range(
+            "today",
+            None,
+            None,
+            timezone_name,
+            today=today,
+        )
+        _, day_params = _rollup_day_bounds(date_range)
+        cursor.execute(
+            """
 select min(d.title) as title,
        g.artist_names as artists,
-       sum(d.plays)::bigint as plays
+       sum(d.plays)::bigint as plays,
+       d.day as start_day,
+       d.day as end_day
 from public.daily_group as d
 join public.track_group as g on g.id = d.group_id
-{'where ' + day_condition.replace('day', 'd.day') if day_condition else ''}
-group by g.title_key, g.artist_keys, g.artist_names
+where d.day = %s
+group by d.day, g.title_key, g.artist_keys, g.artist_names
 order by plays desc, lower(min(d.title)), g.artist_keys
 limit %s
 """,
-        (*day_params, limit),
+            (day_params[0], limit),
+        )
+        return list(cursor.fetchall())
+
+    window_days: dict[ObsessionsPeriod, int] = {
+        "7d": 7,
+        "30d": 30,
+        "365d": 365,
+    }
+    days = window_days[period]
+    cursor.execute(
+        f"""
+with window_totals as (
+    select d.group_id,
+           d.day as end_day,
+           sum(d.plays) over (
+               partition by d.group_id
+               order by d.day::timestamp
+               range between interval '{days - 1} days' preceding
+                     and current row
+           )::bigint as plays
+    from public.daily_group as d
+),
+ranked_windows as (
+    select group_id,
+           end_day - {days - 1} as start_day,
+           end_day,
+           plays,
+           row_number() over (
+               partition by group_id
+               order by plays desc, end_day desc
+           ) as window_rank
+    from window_totals
+)
+select g.title,
+       g.artist_names as artists,
+       best.plays,
+       best.start_day,
+       best.end_day
+from ranked_windows as best
+join public.track_group as g on g.id = best.group_id
+where best.window_rank = 1
+order by best.plays desc, lower(g.title), g.artist_keys
+limit %s
+""",
+        (limit,),
     )
     return list(cursor.fetchall())
 

@@ -608,9 +608,8 @@ def test_southern_astronomical_summer_uses_solstice_and_equinox() -> None:
     ("period", "days"),
     [("7d", 7), ("30d", 30), ("365d", 365)],
 )
-def test_obsessions_use_a_rolling_local_date_window(period: str, days: int) -> None:
+def test_obsessions_find_best_historical_window(period: str, days: int) -> None:
     cursor = RecordingCursor()
-    today = date(2026, 12, 19)
 
     assert (
         get_obsessions(
@@ -618,19 +617,20 @@ def test_obsessions_use_a_rolling_local_date_window(period: str, days: int) -> N
             "America/Bogota",
             10,
             period,
-            today=today,
         )
         == []
     )
 
-    assert "public.daily_group as d" in cursor.query
-    assert "d.day >= %s" in cursor.query
-    assert "d.day < %s" in cursor.query
+    query = " ".join(cursor.query.lower().split())
+    assert "public.daily_group as d" in query
+    assert f"range between interval '{days - 1} days' preceding" in query
+    assert "row_number() over" in query
+    assert "partition by group_id order by plays desc, end_day desc" in query
+    assert f"end_day - {days - 1} as start_day" in query
+    assert "as start_day" in query
+    assert "as end_day" in query
     assert "date_trunc" not in cursor.query
-    assert "group by g.title_key, g.artist_keys, g.artist_names" in cursor.query
-    assert cursor.params[0] == today - timedelta(days=days - 1)
-    assert cursor.params[1] == today + timedelta(days=1)
-    assert cursor.params[2] == 10
+    assert cursor.params == (10,)
 
 
 def test_obsessions_today_aggregates_track_repeats_without_period_grouping() -> None:
@@ -645,8 +645,10 @@ def test_obsessions_today_aggregates_track_repeats_without_period_grouping() -> 
         today=today,
     )
 
-    assert cursor.params[0] == today
-    assert "date_trunc" not in cursor.query
+    assert cursor.params == (today, 10)
+    assert "as start_day" in cursor.query
+    assert "as end_day" in cursor.query
+    assert "public.daily_group as d" in cursor.query
     assert "select min(d.title) as title" in cursor.query
 
 
@@ -710,9 +712,9 @@ def test_dashboard_exposes_complete_range_and_season_controls() -> None:
     assert 'id="report-season-system"' not in response.text
     assert "temporadas de anime" not in response.text.lower()
     assert '<option value="day">Hoy</option>' in response.text
-    assert '<option value="7d">Últimos 7 días</option>' in response.text
-    assert '<option value="30d">Últimos 30 días</option>' in response.text
-    assert '<option value="365d">Últimos 365 días</option>' in response.text
+    assert '<option value="7d">Mejor tramo de 7 días</option>' in response.text
+    assert '<option value="30d">Mejor tramo de 30 días</option>' in response.text
+    assert '<option value="365d">Mejor tramo de 365 días</option>' in response.text
     chips = response.text.split('<div class="period-chips"', 1)[1].split("</div>", 1)[0]
     assert re.findall(r'data-range="([^"]+)"', chips) == [
         "today",
@@ -1083,10 +1085,10 @@ def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.3")
-        script = client.get("/js/main.js?v=6.8")
+        script = client.get("/js/main.js?v=6.9")
 
     assert 'href="/css/main.css?v=6.3"' in response.text
-    assert 'src="/js/main.js?v=6.8"' in response.text
+    assert 'src="/js/main.js?v=6.9"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -1114,11 +1116,11 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.3")
-        script = client.get("/js/main.js?v=6.8")
+        script = client.get("/js/main.js?v=6.9")
         chart = client.get("/vendor/chart.umd.min.js")
 
     assert 'href="/css/main.css?v=6.3"' in response.text
-    assert 'src="/js/main.js?v=6.8"' in response.text
+    assert 'src="/js/main.js?v=6.9"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
