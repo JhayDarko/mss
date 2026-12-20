@@ -1,9 +1,12 @@
 import {
-  formatArtists,
   formatNumber,
   metricLabel,
   metricValue
 } from "../format.js?v=6.2";
+import {
+  appendEntityLinks,
+  createEntityLink
+} from "./entity-links.js?v=6.3";
 
 export function renderRankList(
   containerId,
@@ -33,19 +36,26 @@ export function renderRankList(
     position.textContent = formatNumber(offset + index + 1);
     const nameCell = document.createElement("div");
     nameCell.className = "rank-name";
-    const nameButton = document.createElement("button");
-    nameButton.type = "button";
-    nameButton.className = "entity-link rank-title";
-    nameButton.textContent = String(name || "Sin nombre");
-    nameButton.title = nameButton.textContent;
-    nameButton.setAttribute("aria-label", `Abrir perfil de ${nameButton.textContent}`);
-    nameButton.addEventListener("click", () => openEntityProfile(profile, row, name));
-    nameCell.append(nameButton);
+    const nameButton = createEntityLink(
+      profile,
+      row,
+      name,
+      openEntityProfile
+    );
+    if (nameButton) {
+      nameButton.classList.add("rank-title");
+      nameCell.append(nameButton);
+    } else {
+      nameCell.textContent = "Sin nombre";
+    }
     const detail = document.createElement("span");
     detail.className = "rank-sub";
-    detail.textContent = entity === "artist"
-      ? `${formatNumber(row.tracks)} canciones · ${formatNumber(row.albums)} álbumes`
-      : formatArtists(row.artists);
+    if (entity === "artist") {
+      detail.textContent =
+        `${formatNumber(row.tracks)} canciones · ${formatNumber(row.albums)} álbumes`;
+    } else {
+      appendEntityLinks(detail, "artist", row.artists, row, openEntityProfile);
+    }
     nameCell.append(detail);
     const bar = document.createElement("div");
     bar.className = "rank-bar";

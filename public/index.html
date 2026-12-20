@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/css/main.css?v=6.3">
+  <link rel="stylesheet" href="/css/main.css?v=6.4">
 </head>
 <body>
   <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
@@ -51,9 +51,9 @@
             <span class="now-pill-text" id="now-playing-pill-text"></span>
           </summary>
           <div class="now-playing-popover-content">
-            <strong id="now-playing-pill-track"></strong>
-            <span id="now-playing-pill-artist"></span>
-            <span id="now-playing-pill-album"></span>
+            <button class="entity-link" id="now-playing-pill-track" type="button"></button>
+            <button class="entity-link" id="now-playing-pill-artist" type="button"></button>
+            <button class="entity-link" id="now-playing-pill-album" type="button"></button>
             <span id="now-playing-pill-status" aria-live="polite">En reproducción</span>
           </div>
         </details>
@@ -128,9 +128,9 @@
       </div>
       <div class="now-playing-copy">
         <div class="eyebrow">Ahora suena</div>
-        <div class="now-playing-track" id="now-playing-track">No hay una canción reproduciéndose</div>
-        <div class="now-playing-artist" id="now-playing-artist">Pano enviará aquí la pista actual</div>
-        <div class="now-playing-album" id="now-playing-album" hidden></div>
+        <button class="now-playing-track entity-link" id="now-playing-track" type="button">No hay una canción reproduciéndose</button>
+        <button class="now-playing-artist entity-link" id="now-playing-artist" type="button">Pano enviará aquí la pista actual</button>
+        <button class="now-playing-album entity-link" id="now-playing-album" type="button" hidden></button>
       </div>
       <div class="now-playing-status" id="now-playing-status" aria-live="polite">Sin reproducción</div>
     </section>
@@ -853,6 +853,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script type="module" src="/js/main.js?v=6.9"></script>
+  <script type="module" src="/js/main.js?v=6.11"></script>
 </body>
 </html>
