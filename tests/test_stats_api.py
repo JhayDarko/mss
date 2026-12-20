@@ -18,17 +18,20 @@ from core.normalize import load_rules
 from core.stats_sql import (
     get_artist_lifecycle,
     get_artist_marathons,
+    get_activity,
     get_comparison_ranges,
     get_data_quality,
     get_inactive_artists,
     get_obsessions,
     get_period_leader_wins,
     get_period_reports,
+    get_records,
     get_sessions,
     get_streaks,
     get_summary,
     get_timeline,
     get_top,
+    get_yearly_recap,
     resolve_date_range,
 )
 
@@ -46,12 +49,23 @@ def _dashboard_module_source(client: TestClient) -> str:
 
 
 class RecordingCursor:
-    def execute(self, query: str, params: tuple[object, ...]) -> None:
+    def __init__(self) -> None:
+        self.statements: list[tuple[str, tuple[object, ...]]] = []
+
+    def execute(
+        self,
+        query: str,
+        params: tuple[object, ...] = (),
+    ) -> None:
         self.query = query
         self.params = params
+        self.statements.append((query, params))
 
     def fetchall(self) -> list[dict[str, object]]:
         return []
+
+    def fetchone(self) -> None:
+        return None
 
 
 class ResultCursor:
@@ -149,14 +163,35 @@ def test_current_week_starts_on_friday_in_the_configured_timezone(
     assert bounds.end_exclusive.date() == today + timedelta(days=1)
 
 
-def test_weekly_report_groups_friday_through_thursday() -> None:
+def test_weekly_report_reads_precomputed_rollups() -> None:
     cursor = RecordingCursor()
 
     get_period_reports(cursor, "America/Bogota", "week", 20)
 
-    assert "date_trunc('week', timezone(%s, p.played_at) - interval '4 days')" in cursor.query
-    assert "interval '4 days')::date as period_start" in cursor.query
-    assert cursor.params == ("America/Bogota", "America/Bogota", 20, 0)
+    assert "from public.period_report" in cursor.query
+    assert "where pr.period = %s" in cursor.query
+    assert "order by pr.period_start desc" in cursor.query
+    assert cursor.params == ("week", 20, 0)
+
+
+def test_yearly_recap_reads_precomputed_period_reports() -> None:
+    cursor = RecordingCursor()
+
+    assert get_yearly_recap(cursor, None, "America/Bogota") == []
+
+    assert "from public.period_report as pr" in cursor.query
+    assert "where pr.period = 'year'" in cursor.query
+    assert cursor.params == ()
+
+
+def test_season_reports_keep_astronomical_date_windows() -> None:
+    cursor = ResultCursor([{"min_year": 2025, "max_year": 2025}, []])
+
+    assert get_period_reports(cursor, "America/Bogota", "season", 20) == []
+
+    query, params = cursor.statements[1]
+    assert "season_windows" in query
+    assert params[-2:] == (20, 0)
 
 
 def test_weekly_leader_streaks_use_friday_week_boundaries() -> None:
@@ -164,9 +199,11 @@ def test_weekly_leader_streaks_use_friday_week_boundaries() -> None:
 
     get_period_leader_wins(cursor, "America/Bogota", "week")
 
-    assert cursor.query.count("date_trunc('week'") == 2
-    assert "interval '4 days')" in cursor.query
-    assert cursor.params == ("America/Bogota", "America/Bogota")
+    assert "from public.period_report" in cursor.query
+    assert "period_start < %s" in cursor.query
+    assert cursor.params[0] == "week"
+    today = datetime.now(ZoneInfo("America/Bogota")).date()
+    assert cursor.params[1] == today - timedelta(days=(today.weekday() - 4) % 7)
 
 
 def test_weekly_timeline_uses_friday_week_boundaries() -> None:
@@ -174,8 +211,34 @@ def test_weekly_timeline_uses_friday_week_boundaries() -> None:
 
     get_timeline(cursor, None, "America/Bogota", "week")
 
-    assert "date_trunc('week', timezone(%s, p.played_at) - interval '4 days')" in cursor.query
-    assert cursor.params == ("America/Bogota",)
+    assert "date_trunc('week', d.day::timestamp - interval '4 days')" in cursor.query
+    assert "from public.daily_total as d" in cursor.query
+    assert cursor.params == ()
+
+
+def test_activity_and_records_read_from_daily_rollups() -> None:
+    cursor = RecordingCursor()
+
+    activity = get_activity(cursor, None, "America/Bogota")
+    assert activity == {
+        "by_hour": [],
+        "by_weekday": [],
+        "heatmap": [],
+        "weekday_comparison": [],
+    }
+    activity_queries = [query for query, _ in cursor.statements]
+    assert "public.daily_hour" in activity_queries[0]
+    assert "public.daily_total" in activity_queries[1]
+    assert "public.daily_hour" in activity_queries[2]
+    assert "public.daily_total" in activity_queries[3]
+
+    records_cursor = RecordingCursor()
+    get_records(records_cursor, None, "America/Bogota")
+    assert len(records_cursor.statements) == 6
+    assert all(
+        "public.daily_" in query
+        for query, _ in records_cursor.statements
+    )
 
 
 def test_365_day_range_includes_today_and_the_previous_364_days() -> None:
@@ -478,12 +541,12 @@ def test_report_history_supports_quarterly_periods() -> None:
     cursor = RecordingCursor()
 
     assert get_period_reports(cursor, "America/Bogota", "quarter", 20) == []
-    assert "date_trunc(%s" in cursor.query
     assert "when 1 then 'Invierno'" in cursor.query
     assert "when 10 then 'Otoño'" in cursor.query
-    assert ",\nperiod_stats as (" in cursor.query
+    assert "from public.period_report as pr" in cursor.query
+    assert "where pr.period = %s" in cursor.query
     assert "limit %s\noffset %s" in cursor.query
-    assert cursor.params == ("America/Bogota", "quarter", "America/Bogota", 20, 0)
+    assert cursor.params == ("quarter", 20, 0)
 
 
 def test_report_history_supports_server_side_offsets() -> None:
@@ -491,7 +554,7 @@ def test_report_history_supports_server_side_offsets() -> None:
 
     assert get_period_reports(cursor, "America/Bogota", "month", 120, 240) == []
 
-    assert cursor.params == ("America/Bogota", "month", "America/Bogota", 120, 240)
+    assert cursor.params == ("month", 120, 240)
 
 
 @pytest.mark.parametrize("period", ["week", "month", "year"])
@@ -500,7 +563,7 @@ def test_report_history_ctes_are_separated_for_database_parser(period: str) -> N
 
     get_period_reports(cursor, "America/Bogota", period, 20)
 
-    assert ",\nperiod_stats as (" in cursor.query
+    assert "from public.period_report as pr" in cursor.query
 
 
 def test_report_history_supports_astronomical_season_boundaries() -> None:
@@ -560,12 +623,13 @@ def test_obsessions_use_a_rolling_local_date_window(period: str, days: int) -> N
         == []
     )
 
-    assert "p.played_at >= %s" in cursor.query
-    assert "p.played_at < %s" in cursor.query
+    assert "public.daily_group as d" in cursor.query
+    assert "d.day >= %s" in cursor.query
+    assert "d.day < %s" in cursor.query
     assert "date_trunc" not in cursor.query
-    assert "group by t.title_key, t.artist_keys, t.artist_names" in cursor.query
-    assert cursor.params[0].date() == today - timedelta(days=days - 1)
-    assert cursor.params[1].date() == today + timedelta(days=1)
+    assert "group by g.title_key, g.artist_keys, g.artist_names" in cursor.query
+    assert cursor.params[0] == today - timedelta(days=days - 1)
+    assert cursor.params[1] == today + timedelta(days=1)
     assert cursor.params[2] == 10
 
 
@@ -581,9 +645,9 @@ def test_obsessions_today_aggregates_track_repeats_without_period_grouping() -> 
         today=today,
     )
 
-    assert cursor.params[0].date() == today
+    assert cursor.params[0] == today
     assert "date_trunc" not in cursor.query
-    assert "select min(t.title) as title" in cursor.query
+    assert "select min(d.title) as title" in cursor.query
 
 
 def test_report_history_accepts_astronomical_seasons(monkeypatch) -> None:
@@ -695,9 +759,8 @@ def test_sessions_use_the_configured_inactivity_gap_and_report_start_hours() -> 
     assert result["sessions"] == 2
     assert result["longest"]["span_seconds"] == 3600
     assert result["start_hours"] == [{"hour": 18, "sessions": 2}]
-    assert all("interval '1 minute'" in query for query, _ in cursor.statements)
-    assert all(params == (30,) for _, params in cursor.statements[:2])
-    assert cursor.statements[2][1] == (30, "America/Bogota")
+    assert all("public.play_session" in query for query, _ in cursor.statements)
+    assert cursor.statements[2][1] == ("America/Bogota",)
 
 
 def test_artist_returns_use_the_selected_thirty_day_gap() -> None:
@@ -705,8 +768,14 @@ def test_artist_returns_use_the_selected_thirty_day_gap() -> None:
 
     assert get_artist_lifecycle(cursor, "America/Bogota", 30) == []
 
+    assert "from public.daily_artist" in cursor.query
     assert "gap_days >= %s" in cursor.query
-    assert cursor.params == ("America/Bogota", 30, 30, "America/Bogota", 100)
+    assert cursor.params == (
+        30,
+        30,
+        datetime.now(ZoneInfo("America/Bogota")).date(),
+        100,
+    )
 
 
 def test_artist_marathons_are_runs_of_consecutive_scrobbles() -> None:
@@ -723,8 +792,9 @@ def test_inactive_artist_alert_uses_the_configured_local_day_threshold() -> None
 
     assert get_inactive_artists(cursor, "America/Bogota", 90, 50) == []
 
-    assert "last_day <= timezone(%s, now())::date - %s" in cursor.query
-    assert cursor.params == ("America/Bogota", "America/Bogota", "America/Bogota", 90, 50)
+    assert "alp.last_day <= %s::date - %s" in cursor.query
+    today = datetime.now(ZoneInfo("America/Bogota")).date()
+    assert cursor.params == (today, today, 90, 50)
 
 
 def test_album_ranking_includes_distinct_song_count() -> None:
@@ -732,7 +802,8 @@ def test_album_ranking_includes_distinct_song_count() -> None:
 
     assert get_top(cursor, None, "album") == []
 
-    assert "count(distinct (t.title_key, t.artist_keys)) as tracks" in cursor.query
+    assert "from public.total_album as totals" in cursor.query
+    assert "totals.tracks" in cursor.query
 
 
 def test_summary_reports_discovery_and_top_ten_concentration() -> None:
@@ -746,11 +817,11 @@ def test_summary_reports_discovery_and_top_ten_concentration() -> None:
                 "active_days": 10,
                 "first_play": None,
                 "last_play": None,
+                "_discovery_plays": 10,
+                "_top10_artist_plays": 80,
+                "_single_track_artists": 8,
+                "_median_plays_per_active_day": 10,
             },
-            {"discovery_plays": 10},
-            {"top10_artist_plays": 80},
-            {"single_track_artists": 8},
-            {"median_plays_per_active_day": 10},
             {"day": date(2026, 12, 10), "plays": 20},
             [{"name": "Artist", "plays": 20}],
             [{"title": "Song", "artists": ["Artist"], "plays": 10}],
@@ -1012,10 +1083,10 @@ def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.3")
-        script = client.get("/js/main.js?v=6.7")
+        script = client.get("/js/main.js?v=6.8")
 
     assert 'href="/css/main.css?v=6.3"' in response.text
-    assert 'src="/js/main.js?v=6.7"' in response.text
+    assert 'src="/js/main.js?v=6.8"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -1043,11 +1114,11 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.3")
-        script = client.get("/js/main.js?v=6.7")
+        script = client.get("/js/main.js?v=6.8")
         chart = client.get("/vendor/chart.umd.min.js")
 
     assert 'href="/css/main.css?v=6.3"' in response.text
-    assert 'src="/js/main.js?v=6.7"' in response.text
+    assert 'src="/js/main.js?v=6.8"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
@@ -1128,16 +1199,88 @@ def test_vercel_uses_rewrites_and_versioned_asset_cache_headers() -> None:
     }
 
 
-def test_health_is_public_and_database_errors_are_generic(monkeypatch) -> None:
-    monkeypatch.setenv("DATABASE_URL", "postgresql://private.example/secret")
-
-    def fail_connect(*args, **kwargs):
-        raise psycopg.OperationalError("private connection details")
-
-    monkeypatch.setattr("app.psycopg.connect", fail_connect)
-
+def test_health_includes_server_timing() -> None:
     with TestClient(app) as client:
         response = client.get("/api/health")
 
+    assert response.status_code == 200
+    assert "total;dur=" in response.headers["server-timing"]
+
+
+def test_gzip_compresses_large_responses() -> None:
+    with TestClient(app) as client:
+        response = client.get("/", headers={"Accept-Encoding": "gzip"})
+
+    assert response.status_code == 200
+    assert response.headers["content-encoding"] == "gzip"
+
+
+def test_health_is_public_and_database_errors_are_generic(monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://private.example/secret")
+    monkeypatch.setenv("APP_API_KEY", "test-key")
+
+    class FailingPool:
+        def connection(self):
+            raise psycopg.OperationalError("private connection details")
+
+    monkeypatch.setattr("app._get_database_pool", lambda: FailingPool())
+    with TestClient(app) as client:
+        response = client.get("/api/summary", headers={"X-API-Key": "test-key"})
+
     assert response.status_code == 503
     assert "private" not in response.text.casefold()
+
+
+@pytest.mark.parametrize(
+    ("view", "query", "expected_keys"),
+    [
+        ("summary", "?range=30d&by=week", {"summary", "timeline", "artists", "tracks", "albums", "recent"}),
+        ("habits", "?range=30d", {"summary", "activity", "records", "recap", "calendar", "streaks", "sessions", "marathons"}),
+        ("history", "?period=week&leader_period=month", {"summary", "recap", "overallSummary", "comparisons", "milestones", "marathons", "quality", "inactiveArtists", "lifecycle", "periodLeaders", "report"}),
+    ],
+)
+def test_bootstrap_view_batches_reads_into_one_database_operation(
+    monkeypatch, view, query, expected_keys
+) -> None:
+    import app as application
+
+    monkeypatch.setenv("APP_API_KEY", "test-key")
+    monkeypatch.setattr(application, "_timezone_name", lambda: "UTC")
+    monkeypatch.setattr(application, "load_active_rules", lambda cursor: {})
+    monkeypatch.setattr(application, "get_summary", lambda *args: {"total_plays": 1})
+    monkeypatch.setattr(application, "get_yearly_recap", lambda *args: [{"year": 2025}])
+    monkeypatch.setattr(application, "get_data_quality", lambda *args: {})
+    monkeypatch.setattr(application, "get_comparisons", lambda *args: {})
+    monkeypatch.setattr(application, "get_milestones", lambda *args: {})
+    for name in (
+        "get_timeline",
+        "get_top",
+        "get_recent",
+        "get_activity",
+        "get_records",
+        "get_streaks",
+        "get_sessions",
+        "get_artist_marathons",
+        "get_inactive_artists",
+        "get_artist_lifecycle",
+        "get_period_leader_wins",
+        "get_period_reports",
+    ):
+        monkeypatch.setattr(application, name, lambda *args, **kwargs: [])
+
+    calls = []
+
+    def run_query(operation):
+        calls.append(operation)
+        return operation(object())
+
+    monkeypatch.setattr(application, "_query_database", run_query)
+    with TestClient(app) as client:
+        response = client.get(
+            f"/api/bootstrap/{view}{query}",
+            headers={"X-API-Key": "test-key"},
+        )
+
+    assert response.status_code == 200
+    assert expected_keys <= response.json().keys()
+    assert len(calls) == 1

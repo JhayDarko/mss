@@ -24,6 +24,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from core.config import load_env_file
+from core.stats_meta import bump_stats_versions
 from core.musicbrainz_queue import ensure_musicbrainz_worker_schema
 
 LISTENBRAINZ_API = "https://api.listenbrainz.org"
@@ -752,6 +753,9 @@ def main(argv: list[str] | None = None) -> int:
                     track_id,
                     metadata,
                 )
+
+            if tracks:
+                bump_stats_versions(cursor, data=True)
 
     print(f"Pistas revisadas: {len(tracks)}")
     print(f"MBIDs encontrados: {len(mbids)}")

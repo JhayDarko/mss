@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -80,10 +82,11 @@ def test_parse_playing_now_payload_does_not_require_timestamp() -> None:
 
 def test_live_ingest_queues_missing_track_and_artist_metadata() -> None:
     class IngestCursor:
-        def __init__(self) -> None:
+        def __init__(self, *, inserted_play: bool = True) -> None:
             self.statements: list[tuple[str, tuple[object, ...]]] = []
             self.rowcount = 0
             self._next_id_result: dict[str, int] | None = None
+            self.inserted_play = inserted_play
 
         def execute(
             self,
@@ -99,7 +102,7 @@ def test_live_ingest_queues_missing_track_and_artist_metadata() -> None:
             elif "select id from public.artists" in normalized_query:
                 self._next_id_result = {"id": 41}
             elif "insert into public.plays" in normalized_query:
-                self.rowcount = 1
+                self.rowcount = int(self.inserted_play)
             else:
                 self.rowcount = 0
 
@@ -124,6 +127,27 @@ def test_live_ingest_queues_missing_track_and_artist_metadata() -> None:
     assert len(queued) == 2
     assert any("'track'" in query and params == (1000, 23) for query, params in queued)
     assert any("'artist'" in query and params == (1000, 41) for query, params in queued)
+    assert any("update public.stats_meta" in query.lower() for query, _ in cursor.statements)
+    assert any(
+        "select public.refresh_days" in query.lower()
+        and params == (date(2023, 11, 14), "America/Bogota")
+        for query, params in cursor.statements
+    )
+
+    duplicate_cursor = IngestCursor(inserted_play=False)
+    duplicate_summary = ingest_live_listens(
+        duplicate_cursor,
+        [LiveListen("Duki", None, "Song", 1700000000)],
+    )
+    assert duplicate_summary.accepted == 0
+    assert not any(
+        "update public.stats_meta" in query.lower()
+        for query, _ in duplicate_cursor.statements
+    )
+    assert not any(
+        "select public.refresh_days" in query.lower()
+        for query, _ in duplicate_cursor.statements
+    )
 
 
 def test_validate_token_requires_pano_token(monkeypatch) -> None:
@@ -250,9 +274,13 @@ def test_pano_log_retention_deletes_entries_older_than_30_days(
         rowcount = 7
 
         def execute(self, query: str, params: tuple[object, ...] = ()) -> None:
-            assert "delete from public.pano_ingest_log" in query.lower()
-            assert "received_at < now() - interval '30 days'" in query.lower()
             assert params == ()
+            normalized = " ".join(query.lower().split())
+            if "delete from public.pano_ingest_log" in normalized:
+                assert "received_at < now() - interval '30 days'" in normalized
+            else:
+                assert "delete from public.api_cache" in normalized
+                assert "computed_at < now() - interval '30 days'" in normalized
 
     monkeypatch.setattr(
         "app._write_database",

@@ -6,26 +6,35 @@ import hashlib
 import json
 import os
 import secrets
+import threading
+import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Any, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psycopg
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool, PoolTimeout
+from psycopg.types.json import Jsonb
 
 from core.config import load_env_file
 from core.ingest import ingest_live_listens, parse_listen_payload
 from core.musicbrainz_queue import enqueue_artist, enqueue_track
 from core.normalize import normalize_track, song_fingerprint
 from core.rebuild import apply_database_rebuild, prepare_database_rebuild
+from core.rollups import refresh_rollups
 from core.rule_documents import (
     load_active_rules,
     rules_from_document,
 )
+from core.stats_meta import bump_stats_versions
 from core.stats_sql import (
     ArtistRole,
     DateRange,
@@ -68,54 +77,271 @@ NOW_PLAYING_TTL = timedelta(minutes=10)
 load_env_file(PROJECT_ROOT / ".env")
 
 app = FastAPI(title="Last.fm Stats Lite", docs_url=None, redoc_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 Result = TypeVar("Result")
+_request_timings: ContextVar[dict[str, float] | None] = ContextVar(
+    "request_timings", default=None
+)
+_request_cache_context: ContextVar[dict[str, Any] | None] = ContextVar(
+    "request_cache_context", default=None
+)
+_cache_response_state: ContextVar[dict[str, Any] | None] = ContextVar(
+    "cache_response_state", default=None
+)
+_pool_lock = threading.Lock()
+_database_pool: ConnectionPool | None = None
+_database_pool_url: str | None = None
+_CACHEABLE_API_PATHS = {
+    "activity",
+    "artist-lifecycle",
+    "bootstrap/habits",
+    "bootstrap/history",
+    "bootstrap/summary",
+    "collabs",
+    "comparisons",
+    "data-quality",
+    "enrichment",
+    "inactive-artists",
+    "marathons",
+    "milestones",
+    "new-artists",
+    "obsessions",
+    "period-leaders",
+    "recent",
+    "recap",
+    "records",
+    "report-history",
+    "sessions",
+    "streaks",
+    "summary",
+    "timeline",
+    "top",
+}
+
+
+def _cache_context(request: Request) -> dict[str, Any] | None:
+    if request.method != "GET" or not request.url.path.startswith("/api/"):
+        return None
+    endpoint = request.url.path.removeprefix("/api/")
+    if endpoint not in _CACHEABLE_API_PATHS:
+        return None
+
+    timezone_name = _timezone_name()
+    try:
+        today = datetime.now(ZoneInfo(timezone_name)).date()
+    except ZoneInfoNotFoundError:
+        today = datetime.now(UTC).date()
+    params: dict[str, Any] = dict(request.query_params)
+    if any(key in params for key in ("range", "from", "to")):
+        try:
+            bounds = resolve_date_range(
+                params.get("range", "all"),
+                date.fromisoformat(params["from"]) if params.get("from") else None,
+                date.fromisoformat(params["to"]) if params.get("to") else None,
+                timezone_name,
+            )
+        except (ValueError, ZoneInfoNotFoundError):
+            bounds = None
+        if bounds is not None:
+            today = datetime.now(ZoneInfo(timezone_name)).date()
+            params.pop("range", None)
+            params.pop("from", None)
+            params.pop("to", None)
+            params["resolved_range"] = [
+                bounds.start.isoformat(),
+                bounds.end_exclusive.isoformat(),
+            ]
+
+    canonical = {
+        "endpoint": endpoint,
+        "params": params,
+        "timezone": timezone_name,
+        "today": today.isoformat(),
+    }
+    bounds_values = params.get("resolved_range")
+    historical = bool(
+        bounds_values
+        and datetime.fromisoformat(bounds_values[1]).date() <= today
+    )
+    raw_key = json.dumps(canonical, sort_keys=True, default=str)
+    digest = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+    return {
+        "cache_key": f"{endpoint}:{digest}",
+        "scope": "history" if historical else "data",
+        "version_field": "history_version" if historical else "data_version",
+        "if_none_match": request.headers.get("if-none-match", ""),
+    }
+
+
+@app.middleware("http")
+async def add_server_timing(request: Request, call_next):
+    started = time.perf_counter()
+    timings = {"connect": 0.0, "query": 0.0}
+    timing_token = _request_timings.set(timings)
+    cache_token = _request_cache_context.set(_cache_context(request))
+    cache_state: dict[str, Any] = {}
+    cache_state_token = _cache_response_state.set(cache_state)
+    try:
+        response = await call_next(request)
+        if cache_state.get("etag"):
+            headers = {
+                "ETag": cache_state["etag"],
+                "Cache-Control": "private, no-cache",
+            }
+            if cache_state["not_modified"]:
+                response = Response(status_code=304, headers=headers)
+            else:
+                response.headers.update(headers)
+        total_ms = (time.perf_counter() - started) * 1000
+        response.headers["Server-Timing"] = (
+            f"connect;dur={timings['connect']:.2f}, "
+            f"query;dur={timings['query']:.2f}, total;dur={total_ms:.2f}"
+        )
+        return response
+    finally:
+        _cache_response_state.reset(cache_state_token)
+        _request_cache_context.reset(cache_token)
+        _request_timings.reset(timing_token)
+
+
+def _record_timing(name: str, started: float) -> None:
+    timings = _request_timings.get()
+    if timings is not None:
+        timings[name] += (time.perf_counter() - started) * 1000
+
+
+def _cached_query(cursor: Any, operation: Callable[[Any], Result]) -> Result:
+    context = _request_cache_context.get()
+    if context is None:
+        return operation(cursor)
+
+    cursor.execute(
+        """
+        select data_version, history_version
+        from public.stats_meta
+        where id = 1
+        """
+    )
+    meta = cursor.fetchone()
+    if meta is None:
+        raise HTTPException(status_code=503, detail="Servicio no disponible.")
+    version = int(meta[context["version_field"]])
+    etag = f'W/"{context["scope"]}-{version}-{context["cache_key"].split(":", 1)[1]}"'
+    state = _cache_response_state.get()
+    if state is not None:
+        state.update(etag=etag, not_modified=False)
+
+    if "*" in context["if_none_match"].split(",") or etag in {
+        value.strip() for value in context["if_none_match"].split(",")
+    }:
+        if state is not None:
+            state["not_modified"] = True
+        return Response(
+            status_code=304,
+            headers={
+                "ETag": etag,
+                "Cache-Control": "private, no-cache",
+            },
+        )
+
+    cursor.execute(
+        """
+        select payload
+        from public.api_cache
+        where cache_key = %s and scope = %s and version = %s
+        """,
+        (context["cache_key"], context["scope"], version),
+    )
+    hit = cursor.fetchone()
+    if hit is not None:
+        return hit["payload"]
+
+    payload = jsonable_encoder(operation(cursor))
+    cursor.execute(
+        """
+        insert into public.api_cache (cache_key, scope, version, payload)
+        values (%s, %s, %s, %s)
+        on conflict (cache_key) do update
+        set scope = excluded.scope,
+            version = excluded.version,
+            payload = excluded.payload,
+            computed_at = now()
+        """,
+        (context["cache_key"], context["scope"], version, Jsonb(payload)),
+    )
+    return payload
+
+
+def _get_database_pool() -> ConnectionPool:
+    global _database_pool, _database_pool_url
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise HTTPException(status_code=503, detail="Servicio no disponible.")
+    if _database_pool is not None and _database_pool_url == database_url:
+        return _database_pool
+
+    with _pool_lock:
+        if _database_pool is None or _database_pool_url != database_url:
+            if _database_pool is not None:
+                _database_pool.close()
+            _database_pool = ConnectionPool(
+                conninfo=database_url,
+                min_size=0,
+                max_size=3,
+                open=False,
+                kwargs={
+                    "sslmode": "require",
+                    "connect_timeout": 10,
+                    "prepare_threshold": None,
+                    "row_factory": dict_row,
+                },
+            )
+            _database_pool.open(wait=False)
+            _database_pool_url = database_url
+    return _database_pool
+
+
+def _run_database_operation(
+    operation: Callable[[Any], Result],
+    *,
+    use_cache: bool,
+) -> Result:
+    try:
+        pool = _get_database_pool()
+        connect_started = time.perf_counter()
+        connected = False
+        try:
+            with pool.connection() as connection:
+                _record_timing("connect", connect_started)
+                connected = True
+                query_started = time.perf_counter()
+                try:
+                    with connection.cursor() as cursor:
+                        result = (
+                            _cached_query(cursor, operation)
+                            if use_cache
+                            else operation(cursor)
+                        )
+                finally:
+                    _record_timing("query", query_started)
+                return result
+        finally:
+            if not connected:
+                _record_timing("connect", connect_started)
+    except (psycopg.Error, PoolTimeout):
+        raise HTTPException(
+            status_code=503,
+            detail="Servicio no disponible.",
+        ) from None
 
 
 def _query_database(operation: Callable[[Any], Result]) -> Result:
-    database_url = os.environ.get("DATABASE_URL")
-    if not database_url:
-        raise HTTPException(status_code=503, detail="Servicio no disponible.")
-
-    try:
-        with (
-            psycopg.connect(
-                database_url,
-                sslmode="require",
-                connect_timeout=10,
-                prepare_threshold=None,
-            ) as connection,
-            connection.cursor(row_factory=dict_row) as cursor,
-        ):
-            return operation(cursor)
-    except psycopg.Error:
-        raise HTTPException(
-            status_code=503,
-            detail="Servicio no disponible.",
-        ) from None
+    return _run_database_operation(operation, use_cache=True)
 
 
 def _write_database(operation: Callable[[Any], Result]) -> Result:
-    database_url = os.environ.get("DATABASE_URL")
-    if not database_url:
-        raise HTTPException(status_code=503, detail="Servicio no disponible.")
-
-    try:
-        with (
-            psycopg.connect(
-                database_url,
-                sslmode="require",
-                connect_timeout=10,
-                prepare_threshold=None,
-            ) as connection,
-            connection.cursor(row_factory=dict_row) as cursor,
-        ):
-            return operation(cursor)
-    except psycopg.Error:
-        raise HTTPException(
-            status_code=503,
-            detail="Servicio no disponible.",
-        ) from None
+    return _run_database_operation(operation, use_cache=False)
 
 
 def require_api_key(
@@ -363,6 +589,7 @@ def pano_submit_listens(
             cursor,
             listens,
             rules=load_active_rules(cursor),
+            timezone_name=_timezone_name(),
         )
         log_request(
             cursor,
@@ -412,7 +639,14 @@ def cleanup_pano_ingest_log(
             where received_at < now() - interval '30 days'
             """
         )
-        return {"deleted": max(cursor.rowcount, 0)}
+        deleted = max(cursor.rowcount, 0)
+        cursor.execute(
+            """
+            delete from public.api_cache
+            where computed_at < now() - interval '30 days'
+            """
+        )
+        return {"deleted": deleted}
 
     return _write_database(delete_expired_logs)
 
@@ -705,6 +939,97 @@ def data_quality() -> dict[str, Any]:
     return _query_database(
         lambda cursor: get_data_quality(cursor, load_active_rules(cursor))
     )
+
+
+@app.get("/api/bootstrap/{view}", dependencies=[Depends(require_api_key)])
+def bootstrap_view(
+    view: Literal["summary", "habits", "history"],
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+    by: TimelineUnit = "month",
+    period: ReportPeriod = "week",
+    leader_period: LeaderPeriod = "week",
+    year: Annotated[int | None, Query(ge=1900, le=2200)] = None,
+) -> dict[str, Any]:
+    timezone_name = _timezone_name()
+
+    def query(cursor: Any) -> dict[str, Any]:
+        if view == "summary":
+            return {
+                "summary": get_summary(cursor, date_range, timezone_name),
+                "timeline": get_timeline(cursor, date_range, timezone_name, by),
+                "artists": get_top(
+                    cursor, date_range, "artist", role="all",
+                    timezone_name=timezone_name, limit=5,
+                ),
+                "tracks": get_top(
+                    cursor, date_range, "track",
+                    timezone_name=timezone_name, limit=5,
+                ),
+                "albums": get_top(
+                    cursor, date_range, "album",
+                    timezone_name=timezone_name, limit=5,
+                ),
+                "recent": get_recent(cursor, date_range, limit=5),
+            }
+        if view == "habits":
+            calendar_range = date_range
+            return {
+                "summary": get_summary(cursor, date_range, timezone_name),
+                "activity": get_activity(cursor, date_range, timezone_name),
+                "records": get_records(cursor, date_range, timezone_name),
+                "recap": get_yearly_recap(cursor, date_range, timezone_name),
+                "calendar": get_timeline(
+                    cursor, calendar_range, timezone_name, "day"
+                ),
+                "streaks": get_streaks(cursor, date_range, timezone_name),
+                "sessions": get_sessions(cursor, date_range, timezone_name),
+                "marathons": get_artist_marathons(cursor, date_range, 20),
+            }
+
+        all_range = None
+        year_recap = get_yearly_recap(cursor, all_range, timezone_name)
+        available_years = [int(item["year"]) for item in year_recap]
+        current_year = datetime.now(ZoneInfo(timezone_name)).year
+        selected_year = year or (
+            current_year if current_year in available_years
+            else max(available_years, default=current_year)
+        )
+        selected_year_range = resolve_date_range(
+            "all",
+            date(selected_year, 1, 1),
+            date(selected_year, 12, 31),
+            timezone_name,
+        )
+        assert selected_year_range is not None
+        overall_summary = get_summary(cursor, all_range, timezone_name)
+        return {
+            "summary": overall_summary,
+            "recap": year_recap,
+            "overallSummary": overall_summary,
+            "comparisons": get_comparisons(cursor, timezone_name),
+            "milestones": get_milestones(cursor),
+            "marathons": get_artist_marathons(cursor, all_range, 20),
+            "quality": get_data_quality(cursor, load_active_rules(cursor)),
+            "inactiveArtists": get_inactive_artists(cursor, timezone_name, 90, 50),
+            "lifecycle": get_artist_lifecycle(cursor, timezone_name, 30, 100),
+            "periodLeaders": get_period_leader_wins(
+                cursor, timezone_name, leader_period
+            ),
+            "report": {
+                "period": period,
+                "history": get_period_reports(
+                    cursor, timezone_name, period, 120, 0
+                ),
+                "currentYear": selected_year,
+                "currentYearSummary": get_summary(
+                    cursor, selected_year_range, timezone_name
+                ),
+            },
+        }
+
+    if view == "history":
+        date_range = None
+    return _query_database(query)
 
 
 def _settings_preview_token(version: int, document: dict[str, Any]) -> str:
@@ -1020,6 +1345,7 @@ def resolve_enrichment_review(
                 review_id,
             ),
         )
+        bump_stats_versions(cursor, data=True, history=True)
         if action == "accept":
             entity_id = int(review["entity_id"])
             if review["entity_type"] == "track":
@@ -1318,6 +1644,7 @@ def apply_settings(payload: dict[str, Any]) -> dict[str, int]:
             raise HTTPException(status_code=422, detail=str(error)) from None
         prepared = prepare_database_rebuild(cursor, rules)
         apply_database_rebuild(cursor, prepared)
+        refresh_rollups(cursor, _timezone_name())
         if prepared.changed_track_ids:
             cursor.execute(
                 """
@@ -1337,6 +1664,7 @@ def apply_settings(payload: dict[str, Any]) -> dict[str, int]:
             """,
             (active_version,),
         )
+        bump_stats_versions(cursor, data=True, history=True)
         return {
             "active_version": active_version,
             "changed_tracks": len(prepared.changed_track_ids),
@@ -1381,6 +1709,7 @@ def accept_settings_review(
                 status_code=404,
                 detail="La pista pendiente no existe o ya fue corregida.",
             )
+        bump_stats_versions(cursor, data=True)
         return {"status": "accepted"}
 
     return _write_database(accept)

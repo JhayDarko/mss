@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from os import environ
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import psycopg
 
@@ -15,6 +17,8 @@ from core.normalize import (
     name_key,
     normalize_track,
 )
+from core.rollups import refresh_days
+from core.stats_meta import bump_stats_versions
 
 
 @dataclass(frozen=True)
@@ -101,10 +105,15 @@ def ingest_live_listens(
     listens: list[LiveListen],
     *,
     rules: Rules | None = None,
+    timezone_name: str | None = None,
 ) -> IngestSummary:
     active_rules = _rules_with_database_variants(cursor, rules or load_rules())
+    local_timezone = ZoneInfo(
+        timezone_name or environ.get("APP_TIMEZONE", "America/Bogota")
+    )
     accepted = 0
     duplicate_plays = 0
+    earliest_affected_day: date | None = None
 
     for listen in listens:
         normalized = normalize_track(
@@ -213,8 +222,17 @@ def ingest_live_listens(
         )
         if cursor.rowcount:
             accepted += 1
+            local_day = played_at.astimezone(local_timezone).date()
+            if earliest_affected_day is None or local_day < earliest_affected_day:
+                earliest_affected_day = local_day
         else:
             duplicate_plays += 1
+
+    if accepted:
+        if earliest_affected_day is None:
+            raise RuntimeError("Inserted listens did not produce an affected day.")
+        refresh_days(cursor, earliest_affected_day, local_timezone.key)
+        bump_stats_versions(cursor, data=True)
 
     return IngestSummary(
         received=len(listens),

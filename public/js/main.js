@@ -1,4 +1,4 @@
-import { createApiClient } from "./api.js?v=6.2";
+import { createApiClient } from "./api.js?v=6.3";
 import {
   formatArtists,
   formatDate,
@@ -61,6 +61,10 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     let nowPlayingFailures = 0;
     let nowPlayingRevision = 0;
     let nowPlayingRequestPending = false;
+    let dashboardHasStaleData = false;
+    let dashboardRevalidationFailed = false;
+    let dashboardPrefetchScheduled = false;
+    let revalidationReloadTimer = null;
     let settingsData = null;
     let settingsDraft = null;
     let settingsPreview = null;
@@ -79,9 +83,55 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     let settingsMode = false;
     const apiClient = createApiClient({
       getApiKey: () => apiKey,
-      onUnauthorized: () => invalidateKey()
+      onUnauthorized: () => invalidateKey(),
+      onStale: ({ url }) => {
+        if (isActiveApiUrl(url)) {
+          dashboardHasStaleData = true;
+          dashboardRevalidationFailed = false;
+        }
+      },
+      onRevalidated: ({ changed, url }) => {
+        if (!isActiveApiUrl(url)) return;
+        dashboardHasStaleData = changed;
+        dashboardRevalidationFailed = false;
+        if (changed) {
+          clearTimeout(revalidationReloadTimer);
+          revalidationReloadTimer = setTimeout(
+            () => loadDashboard({ refresh: true }),
+            80,
+          );
+        } else {
+          setLoadStatus("Actualizado", "Datos revalidados", "ready");
+        }
+      },
+      onRevalidationError: (error, { url }) => {
+        if (!isActiveApiUrl(url)) return;
+        dashboardRevalidationFailed = true;
+        console.warn("No se pudieron revalidar datos guardados.", error);
+        setLoadStatus(
+          "Datos guardados",
+          "No se pudieron actualizar; se muestran los últimos datos disponibles",
+          "error",
+        );
+      }
     });
     const request = apiClient.request;
+
+    function isActiveApiUrl(url) {
+      const activeTab = document.querySelector(
+        '.section-nav [role="tab"][aria-selected="true"]',
+      );
+      const panelId = activeTab?.getAttribute("aria-controls");
+      const path = new URL(url, location.href).pathname;
+      const pathsByPanel = {
+        "panel-summary": ["/api/bootstrap/summary"],
+        "panel-rhythm": ["/api/bootstrap/habits"],
+        "panel-rankings": ["/api/top", "/api/obsessions"],
+        "panel-reports": ["/api/bootstrap/history", "/api/report-history", "/api/summary"],
+        "panel-explore": ["/api/new-artists", "/api/collabs", "/api/enrichment"]
+      };
+      return (pathsByPanel[panelId] || []).some(item => path === item);
+    }
 
     function themeName() {
       return document.documentElement.dataset.theme || "dark";
@@ -214,7 +264,8 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       apiKey = "";
       localStorage.removeItem("mss-api-key");
       clearDashboardSnapshot();
-      apiClient.clearCache();
+      apiClient.clearCache({ clearPersistentCache: true });
+      dashboardHasStaleData = false;
       dashboardRevision++;
       reportRevision++;
       stopNowPlayingPolling();
@@ -2029,39 +2080,12 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
 
     async function loadTabData(tabId, params, pageSize) {
       if (tabId === "panel-summary") {
-        const timelineParams = new URLSearchParams(params);
-        timelineParams.set("by", document.getElementById("timeline-unit").value);
-        const topParams = entity => new URLSearchParams({
-          ...Object.fromEntries(params),
-          entity,
-          limit: "5",
-          offset: "0",
-          metric: "plays",
-          ...(entity === "artist" ? { role: "all" } : {})
-        });
-        const [timeline, artists, tracks, albums, recent] = await Promise.all([
-          request("timeline", timelineParams),
-          request("top", topParams("artist")),
-          request("top", topParams("track")),
-          request("top", topParams("album")),
-          withParams("recent", params, { limit: "5" })
-        ]);
-        return { timeline, artists, tracks, albums, recent };
+        const bootstrapParams = new URLSearchParams(params);
+        bootstrapParams.set("by", document.getElementById("timeline-unit").value);
+        return request("bootstrap/summary", bootstrapParams);
       }
       if (tabId === "panel-rhythm") {
-        const calendarParams = new URLSearchParams(params);
-        calendarParams.set("by", "day");
-        const [activity, records, recap, calendar, streaks, sessions, marathons] =
-          await Promise.all([
-            request("activity", params),
-            request("records", params),
-            request("recap", params),
-            request("timeline", calendarParams),
-            request("streaks", params),
-            request("sessions", params),
-            withParams("marathons", params, { limit: "20" })
-          ]);
-        return { activity, records, recap, calendar, streaks, sessions, marathons };
+        return request("bootstrap/habits", params);
       }
       if (tabId === "panel-rankings") {
         const artistParams = new URLSearchParams(params);
@@ -2092,26 +2116,12 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         return { artists, tracks, albums, obsessions };
       }
       if (tabId === "panel-reports") {
-        const allParams = new URLSearchParams({ range: "all" });
-        const leaderParams = new URLSearchParams({
-          period: document.getElementById("leader-period").value
-        });
-        const [recap, overallSummary, comparisons, milestones, marathons, quality,
-          inactiveArtists, lifecycle, periodLeaders] = await Promise.all([
-          request("recap", allParams),
-          request("summary", allParams),
-          request("comparisons", allParams),
-          request("milestones", allParams),
-          withParams("marathons", allParams, { limit: "20" }),
-          request("data-quality", allParams),
-          withParams("inactive-artists", allParams, { limit: "50" }),
-          withParams("artist-lifecycle", allParams, { limit: "100" }),
-          request("period-leaders", leaderParams)
-        ]);
-        return {
-          recap, overallSummary, comparisons, milestones, marathons,
-          quality, inactiveArtists, lifecycle, periodLeaders
-        };
+        const bootstrapParams = new URLSearchParams({ range: "all" });
+        bootstrapParams.set("period", document.getElementById("report-period").value);
+        bootstrapParams.set("leader_period", document.getElementById("leader-period").value);
+        const selectedYear = document.getElementById("recap-year").value;
+        if (selectedYear) bootstrapParams.set("year", selectedYear);
+        return request("bootstrap/history", bootstrapParams);
       }
       if (tabId === "panel-explore") {
         const [newArtists, collabs, enrichment] = await Promise.all([
@@ -2460,7 +2470,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         return;
       }
       if (refresh) {
-        apiClient.clearCache();
+        apiClient.clearCache({ bypassPersistentCache: true });
       }
       const revision = ++dashboardRevision;
       hideGate();
@@ -2485,6 +2495,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
             await view.load({ loadSettingsPanel });
           }
           view?.render({ renderSettings });
+          apiClient.allowPersistentCache();
           if (revision !== dashboardRevision) return;
           setLoadStatus("Ajustes actualizados", "Configuración y revisiones actualizadas", "ready");
           document.body.classList.remove("is-loading");
@@ -2514,11 +2525,16 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         const tabDataPromise = (view?.load({ loadTabData, params, pageSize })
           ?? loadTabData(activeTab, params, pageSize))
           .then(data => ({ data }), error => ({ error }));
-        const summary = await request("summary", params);
+        const summaryPromise = tabDataPromise.then(result => {
+          if (result.error) throw result.error;
+          return result.data?.summary ?? request("summary", params);
+        });
+        const [summary, tabResult] = await Promise.all([
+          summaryPromise,
+          tabDataPromise
+        ]);
         if (revision !== dashboardRevision) return;
         renderSummary(summary);
-        const tabResult = await tabDataPromise;
-        if (revision !== dashboardRevision) return;
         if (tabResult.error) throw tabResult.error;
         if (view) view.render({ renderTabData, data: tabResult.data, summary });
         else renderTabData(activeTab, tabResult.data, summary);
@@ -2530,17 +2546,132 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
           showPanelEmpty(activeTab);
         }
         saveDashboardSnapshot(activeTab, params, pageSize, summary, tabResult.data);
-        setLoadStatus("Actualizado", "Datos actualizados", "ready");
+        if (refresh) {
+          dashboardHasStaleData = false;
+          dashboardRevalidationFailed = false;
+        }
+        setLoadStatus(
+          dashboardRevalidationFailed
+            ? "Datos guardados"
+            : dashboardHasStaleData
+              ? "Datos guardados · actualizando…"
+              : "Actualizado",
+          dashboardRevalidationFailed
+            ? "No se pudieron actualizar; siguen visibles los últimos datos guardados"
+            : dashboardHasStaleData
+              ? "Mostrando datos guardados mientras se revalidan"
+              : "Datos actualizados",
+          dashboardRevalidationFailed
+            ? "error"
+            : dashboardHasStaleData
+              ? "loading"
+              : "ready",
+        );
         document.body.classList.remove("is-loading");
         setPanelBusy(activeTab, false);
-        if (activeTab === "panel-reports") loadReportTab({ refresh });
+        apiClient.allowPersistentCache();
+        if (activeTab === "panel-reports") {
+          loadReportTab({ refresh, bootstrap: tabResult.data });
+        }
+        scheduleDashboardPrefetch();
       } catch (error) {
         if (revision !== dashboardRevision) return;
+        apiClient.allowPersistentCache();
         document.body.classList.remove("is-loading");
         setPanelBusy(activeTab, false);
         const message = error instanceof Error ? error.message : "No se pudieron cargar los datos.";
         showPanelError(activeTab, message);
         setLoadStatus("No actualizado", "No se pudieron actualizar los datos", "error");
+      }
+    }
+
+    function scheduleDashboardPrefetch() {
+      if (dashboardPrefetchScheduled || !apiKey) return;
+      dashboardPrefetchScheduled = true;
+      const prefetch = () => {
+        for (const range of ["7d", "30d", "year", "all"]) {
+          apiClient.prefetch(
+            "bootstrap/summary",
+            new URLSearchParams({
+              range,
+              by: document.getElementById("timeline-unit").value
+            }),
+          );
+        }
+        const params = rangeParams();
+        apiClient.prefetch("bootstrap/habits", params);
+
+        const historyParams = new URLSearchParams({ range: "all" });
+        historyParams.set("period", document.getElementById("report-period").value);
+        historyParams.set(
+          "leader_period",
+          document.getElementById("leader-period").value,
+        );
+        const year = document.getElementById("recap-year").value;
+        if (year) historyParams.set("year", year);
+        apiClient.prefetch("bootstrap/history", historyParams);
+
+        for (const entity of ["artist", "track", "album"]) {
+          const topParams = new URLSearchParams(params);
+          topParams.set("entity", entity);
+          topParams.set("metric", "plays");
+          topParams.set("limit", "30");
+          topParams.set("offset", "0");
+          if (entity === "artist") topParams.set("role", "all");
+          apiClient.prefetch("top", topParams);
+        }
+        const obsessionParams = new URLSearchParams({
+          limit: "20",
+          period: document.getElementById("obsession-period").value
+        });
+        apiClient.prefetch("obsessions", obsessionParams);
+        apiClient.prefetch("new-artists", params);
+        apiClient.prefetch("enrichment", params);
+        apiClient.prefetch("collabs", new URLSearchParams({
+          ...Object.fromEntries(params),
+          limit: "20"
+        }));
+      };
+      if ("requestIdleCallback" in window) {
+        window.requestIdleCallback(prefetch, { timeout: 3000 });
+      } else {
+        window.setTimeout(prefetch, 1200);
+      }
+    }
+
+    function prefetchPanel(panelId) {
+      if (!apiKey) return;
+      const params = rangeParams();
+      if (panelId === "panel-summary") {
+        const summaryParams = new URLSearchParams(params);
+        summaryParams.set("by", document.getElementById("timeline-unit").value);
+        apiClient.prefetch("bootstrap/summary", summaryParams);
+      } else if (panelId === "panel-rhythm") {
+        apiClient.prefetch("bootstrap/habits", params);
+      } else if (panelId === "panel-reports") {
+        const historyParams = new URLSearchParams({ range: "all" });
+        historyParams.set("period", document.getElementById("report-period").value);
+        historyParams.set("leader_period", document.getElementById("leader-period").value);
+        const year = document.getElementById("recap-year").value;
+        if (year) historyParams.set("year", year);
+        apiClient.prefetch("bootstrap/history", historyParams);
+      } else if (panelId === "panel-rankings") {
+        for (const entity of ["artist", "track", "album"]) {
+          const topParams = new URLSearchParams(params);
+          topParams.set("entity", entity);
+          topParams.set("metric", "plays");
+          topParams.set("limit", "30");
+          topParams.set("offset", "0");
+          if (entity === "artist") topParams.set("role", "all");
+          apiClient.prefetch("top", topParams);
+        }
+      } else if (panelId === "panel-explore") {
+        apiClient.prefetch("new-artists", params);
+        apiClient.prefetch("enrichment", params);
+        apiClient.prefetch(
+          "collabs",
+          new URLSearchParams({ ...Object.fromEntries(params), limit: "20" }),
+        );
       }
     }
 
@@ -2677,7 +2808,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
           preview_token: settingsPreview.preview_token
         }
       });
-      apiClient.clearCache();
+      apiClient.clearCache({ clearPersistentCache: true });
       clearDashboardSnapshot();
       await loadSettingsPanel();
       setSettingsStatus(
@@ -2878,10 +3009,11 @@ ed_at: new Date().toISOString(),
       renderSettingsTrackSearch();
     }
 
-    async function loadReportTab({ refresh = false } = {}) {
+    async function loadReportTab({ refresh = false, bootstrap } = {}) {
       if (!apiKey) return;
       const revision = ++reportRevision;
-      const period = document.getElementById("report-period").value;
+      const period = bootstrap?.report?.period
+        || document.getElementById("report-period").value;
       document.body.classList.add("is-loading");
       setPanelBusy("panel-reports", true);
       showError("");
@@ -2893,15 +3025,31 @@ ed_at: new Date().toISOString(),
         offset: "0"
       });
       try {
-        const [yearRecap, overall, history] = await Promise.all([
-          request("recap", allParams, { refresh }),
-          request("summary", allParams, { refresh }),
-          request("report-history", reportParams, { refresh })
-        ]);
-        const years = [...new Set(yearRecap.map(item => String(item.year)))];
-        const year = updateYearSelect("recap-year", years, { preferCurrent: true });
-        const yearParams = yearRangeParams(year);
-        const currentYear = await request("summary", yearParams, { refresh });
+        let yearRecap;
+        let overall;
+        let history;
+        let year;
+        let currentYear;
+        if (bootstrap?.report) {
+          yearRecap = bootstrap.recap;
+          overall = bootstrap.overallSummary;
+          history = bootstrap.report.history;
+          year = updateYearSelect(
+            "recap-year",
+            yearRecap.map(item => String(item.year)),
+            { preferCurrent: true },
+          );
+          currentYear = bootstrap.report.currentYearSummary;
+        } else {
+          [yearRecap, overall, history] = await Promise.all([
+            request("recap", allParams, { refresh }),
+            request("summary", allParams, { refresh }),
+            request("report-history", reportParams, { refresh })
+          ]);
+          const years = [...new Set(yearRecap.map(item => String(item.year)))];
+          year = updateYearSelect("recap-year", years, { preferCurrent: true });
+          currentYear = await request("summary", yearRangeParams(year), { refresh });
+        }
         if (revision !== reportRevision) return;
         renderOverallSummary(overall);
         renderCurrentYearRecap(currentYear, year);
@@ -2997,7 +3145,8 @@ ed_at: new Date().toISOString(),
       apiKey = keyInput.value.trim();
       if (!apiKey) return;
       clearDashboardSnapshot();
-      apiClient.clearCache();
+      apiClient.clearCache({ clearPersistentCache: true });
+      dashboardHasStaleData = false;
       localStorage.setItem("mss-api-key", apiKey);
       loadDashboard();
       startNowPlayingPolling();
@@ -3010,7 +3159,8 @@ ed_at: new Date().toISOString(),
       apiKey = "";
       localStorage.removeItem("mss-api-key");
       clearDashboardSnapshot();
-      apiClient.clearCache();
+      apiClient.clearCache({ clearPersistentCache: true });
+      dashboardHasStaleData = false;
       stopNowPlayingPolling();
       showGate();
     });
@@ -3185,6 +3335,20 @@ ed_at: new Date().toISOString(),
         document.getElementById("range-select").value = chip.dataset.range;
         document.getElementById("range-select").dispatchEvent(new Event("change"));
       });
+      chip.addEventListener("pointerenter", () => {
+        const params = new URLSearchParams({
+          range: chip.dataset.range,
+          by: document.getElementById("timeline-unit").value
+        });
+        apiClient.prefetch("bootstrap/summary", params);
+      }, { once: true });
+    }
+    for (const tab of document.querySelectorAll('.section-nav [role="tab"]')) {
+      tab.addEventListener(
+        "pointerenter",
+        () => prefetchPanel(tab.getAttribute("aria-controls")),
+        { once: true },
+      );
     }
     const fromDate = document.getElementById("from-date");
     const toDate = document.getElementById("to-date");

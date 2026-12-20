@@ -165,6 +165,42 @@ def _design_audit(page) -> dict[str, Any]:
     )
 
 
+def _mock_summary_payload(state: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "total_plays": state["total_plays"],
+        "unique_artists": 184,
+        "unique_tracks": 932,
+        "unique_albums": 318,
+        "active_days": 247,
+        "calendar_span_days": 365,
+        "average_plays_per_active_day": 4.99,
+        "average_plays_per_calendar_day": 3.38,
+        "median_plays_per_active_day": 4.0,
+        "repeat_share_percent": 41.2,
+        "repeat_plays": 508,
+        "plays_per_unique_track": 1.32,
+        "discovery_share_percent": 28.4,
+        "discovery_plays": 350,
+        "repeat_artist_plays": 884,
+        "top10_artist_share_percent": 42.6,
+        "top10_artist_plays": 525,
+        "single_track_artists": 73,
+        "first_play": f"{date.today().year - 4}-03-14T18:25:00Z",
+        "last_play": f"{date.today().isoformat()}T18:25:00Z",
+        "top_artist": {
+            "name": "Artista Internacional De Nombre Extraordinariamente Largo",
+            "plays": 146,
+        },
+        "top_artist_share_percent": 11.8,
+        "top_track": {
+            "title": "Una canción con un título lo bastante largo para probar el diseño",
+            "artists": ["Artista Internacional De Nombre Extraordinariamente Largo"],
+            "plays": 38,
+        },
+        "top_track_share_percent": 3.1,
+    }
+
+
 def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
     if state["hold"]:
         state["held_routes"].append(route)
@@ -199,43 +235,80 @@ def _mock_api_response(route: Route, state: dict[str, Any]) -> None:
             },
         )
         return
-    if path == "summary":
+    if path == "bootstrap/summary":
         route.fulfill(
             status=200,
             content_type="application/json",
             json={
-                "total_plays": state["total_plays"],
-                "unique_artists": 184,
-                "unique_tracks": 932,
-                "unique_albums": 318,
-                "active_days": 247,
-                "calendar_span_days": 365,
-                "average_plays_per_active_day": 4.99,
-                "average_plays_per_calendar_day": 3.38,
-                "median_plays_per_active_day": 4.0,
-                "repeat_share_percent": 41.2,
-                "repeat_plays": 508,
-                "plays_per_unique_track": 1.32,
-                "discovery_share_percent": 28.4,
-                "discovery_plays": 350,
-                "repeat_artist_plays": 884,
-                "top10_artist_share_percent": 42.6,
-                "top10_artist_plays": 525,
-                "single_track_artists": 73,
-                "first_play": f"{date.today().year - 4}-03-14T18:25:00Z",
-                "last_play": f"{date.today().isoformat()}T18:25:00Z",
-                "top_artist": {
-                    "name": "Artista Internacional De Nombre Extraordinariamente Largo",
-                    "plays": 146,
-                },
-                "top_artist_share_percent": 11.8,
-                "top_track": {
-                    "title": "Una canción con un título lo bastante largo para probar el diseño",
-                    "artists": ["Artista Internacional De Nombre Extraordinariamente Largo"],
-                    "plays": 38,
-                },
-                "top_track_share_percent": 3.1,
+                "summary": _mock_summary_payload(state),
+                "timeline": [],
+                "artists": [],
+                "tracks": [],
+                "albums": [],
+                "recent": [],
             },
+        )
+        return
+    if path == "bootstrap/habits":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={
+                "summary": _mock_summary_payload(state),
+                "activity": {
+                    "by_hour": [],
+                    "by_weekday": [],
+                    "heatmap": [],
+                    "weekday_comparison": [],
+                },
+                "records": {
+                    "day": None,
+                    "month": None,
+                    "year": None,
+                    "hour": None,
+                    "weekday": None,
+                    "most_artists_day": None,
+                },
+                "recap": [],
+                "calendar": [],
+                "streaks": {"overall": {}, "by_artist": []},
+                "sessions": {
+                    "sessions": 0,
+                    "average_plays": 0,
+                    "longest": None,
+                    "start_hours": [],
+                },
+                "marathons": [],
+            },
+        )
+        return
+    if path == "bootstrap/history":
+        summary = _mock_summary_payload(state)
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json={
+                "summary": summary,
+                "recap": [],
+                "overallSummary": summary,
+                "marathons": [],
+                "inactiveArtists": [],
+                "lifecycle": [],
+                "periodLeaders": [],
+                "report": {
+                    "period": query.get("period", ["week"])[0],
+                    "history": [],
+                    "currentYear": date.today().year,
+                    "currentYearSummary": summary,
+                },
+            },
+        )
+        return
+    if path == "summary":
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            json=_mock_summary_payload(state),
         )
         return
     if path == "timeline":

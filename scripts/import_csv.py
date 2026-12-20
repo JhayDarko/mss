@@ -26,7 +26,9 @@ from core.normalize import (
     normalize_track,
 )
 from core.rebuild import apply_database_rebuild, prepare_database_rebuild
+from core.rollups import refresh_rollups
 from core.rule_documents import load_active_rules
+from core.stats_meta import bump_stats_versions
 from scripts.preview import CSV_COLUMNS, TrackKey, generate_preview
 
 
@@ -205,6 +207,8 @@ def import_csv(csv_path: Path | str, database_url: str) -> ImportSummary:
         new_plays = cursor.rowcount
         prepared = prepare_database_rebuild(cursor, rules)
         apply_database_rebuild(cursor, prepared)
+        refresh_rollups(cursor, os.environ.get("APP_TIMEZONE", "America/Bogota"))
+        bump_stats_versions(cursor, data=True, history=True)
 
     return ImportSummary(
         rows_read=import_data.rows_read,

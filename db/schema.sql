@@ -170,3 +170,195 @@ insert into musicbrainz_request_state (singleton_id, last_request_at)
 values (1, now() - interval '2 seconds')
 on conflict (singleton_id) do nothing;
 alter table musicbrainz_request_state enable row level security;
+
+create table stats_meta (
+    id smallint primary key default 1 check (id = 1),
+    data_version bigint not null default 1,
+    history_version bigint not null default 1
+);
+insert into stats_meta (id) values (1) on conflict (id) do nothing;
+alter table stats_meta enable row level security;
+
+create table api_cache (
+    cache_key text primary key,
+    scope text not null check (scope in ('data', 'history')),
+    version bigint not null,
+    payload jsonb not null,
+    computed_at timestamptz not null default now()
+);
+create index api_cache_computed_at_idx on api_cache (computed_at);
+alter table api_cache enable row level security;
+
+create table track_group (
+    id bigserial primary key,
+    title_key text not null,
+    artist_keys text[] not null,
+    title text not null,
+    artist_names text[] not null,
+    unique (title_key, artist_keys)
+);
+
+create table track_group_map (
+    track_id bigint primary key references tracks(id) on delete cascade,
+    group_id bigint not null references track_group(id)
+);
+
+create table daily_total (
+    day date primary key,
+    plays bigint not null
+);
+
+create table daily_hour (
+    day date not null,
+    hour smallint not null check (hour between 0 and 23),
+    plays bigint not null,
+    primary key (day, hour)
+);
+
+create table daily_artist (
+    day date not null,
+    artist_id bigint not null references artists(id),
+    role text not null check (role in ('primary', 'featuring')),
+    plays bigint not null,
+    primary key (day, artist_id, role)
+);
+create index daily_artist_artist_idx on daily_artist (artist_id, day);
+
+create table daily_artist_group (
+    day date not null,
+    artist_id bigint not null references artists(id),
+    role text not null check (role in ('primary', 'featuring')),
+    group_id bigint not null references track_group(id),
+    plays bigint not null,
+    primary key (day, artist_id, role, group_id)
+);
+
+create table daily_artist_album (
+    day date not null,
+    artist_id bigint not null references artists(id),
+    role text not null check (role in ('primary', 'featuring')),
+    album_key text not null,
+    primary key (day, artist_id, role, album_key)
+);
+
+create table daily_album_group (
+    day date not null,
+    album_key text not null,
+    group_id bigint not null references track_group(id),
+    primary key (day, album_key, group_id)
+);
+
+create table daily_discovery (
+    day date primary key,
+    plays bigint not null
+);
+
+create table daily_group (
+    day date not null,
+    group_id bigint not null references track_group(id),
+    title text not null,
+    plays bigint not null,
+    primary key (day, group_id)
+);
+create index daily_group_group_idx on daily_group (group_id, day);
+
+create table daily_album (
+    day date not null,
+    album_key text not null,
+    album_name text not null,
+    album_sort_key text not null,
+    plays bigint not null,
+    primary key (day, album_key)
+);
+create index daily_album_key_idx on daily_album (album_key, day);
+
+create table period_report (
+    period text not null check (period in ('week', 'month', 'quarter', 'year')),
+    period_start date not null,
+    plays bigint not null,
+    active_days bigint not null,
+    artists bigint not null,
+    tracks bigint not null,
+    albums bigint not null,
+    top_artist_id bigint references artists(id),
+    top_artist_plays bigint,
+    top_group_id bigint references track_group(id),
+    top_group_title text,
+    top_group_plays bigint,
+    top_album_key text,
+    top_album_name text,
+    top_album_plays bigint,
+    primary key (period, period_start)
+);
+
+create table stats_rollup_state (
+    singleton_id smallint primary key default 1 check (singleton_id = 1),
+    timezone_name text not null,
+    refreshed_at timestamptz not null default now()
+);
+
+create table play_session (
+    started_at timestamptz primary key,
+    ended_at timestamptz not null,
+    plays bigint not null,
+    span_seconds bigint not null
+);
+create index play_session_started_at_idx on play_session (started_at);
+
+create table total_artist (
+    artist_id bigint not null references artists(id),
+    role text not null check (role in ('all', 'primary', 'featuring')),
+    plays bigint not null,
+    active_days bigint not null,
+    tracks bigint not null,
+    albums bigint not null,
+    primary key (artist_id, role)
+);
+
+create table total_group (
+    group_id bigint primary key references track_group(id),
+    plays bigint not null,
+    active_days bigint not null
+);
+
+create table total_album (
+    album_key text primary key,
+    album_name text not null,
+    plays bigint not null,
+    active_days bigint not null,
+    tracks bigint not null
+);
+
+create table stats_rollup_totals (
+    singleton_id smallint primary key default 1 check (singleton_id = 1),
+    total_plays bigint not null,
+    active_days bigint not null,
+    unique_tracks bigint not null,
+    unique_artists bigint not null,
+    unique_albums bigint not null,
+    first_play timestamptz,
+    last_play timestamptz,
+    discovery_plays bigint not null,
+    top10_artist_plays bigint not null,
+    single_track_artists bigint not null,
+    median_plays_per_active_day double precision not null
+);
+
+alter table track_group enable row level security;
+alter table track_group_map enable row level security;
+alter table daily_total enable row level security;
+alter table daily_hour enable row level security;
+alter table daily_artist enable row level security;
+alter table daily_artist_group enable row level security;
+alter table daily_artist_album enable row level security;
+alter table daily_album_group enable row level security;
+alter table daily_discovery enable row level security;
+alter table daily_group enable row level security;
+alter table daily_album enable row level security;
+alter table period_report enable row level security;
+alter table stats_rollup_state enable row level security;
+alter table play_session enable row level security;
+alter table total_artist enable row level security;
+alter table total_group enable row level security;
+alter table total_album enable row level security;
+alter table stats_rollup_totals enable row level security;

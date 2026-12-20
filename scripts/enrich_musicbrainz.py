@@ -17,6 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from core.config import load_env_file
+from core.stats_meta import bump_stats_versions
 from core.musicbrainz import (
     artist_candidate,
     configure_request_rate_limiter,
@@ -618,6 +619,8 @@ def main(argv: list[str] | None = None) -> int:
                     artist_counts = _enrich_artists(
                         cursor, args.limit, args.retry_no_match
                     )
+                if track_counts[1] or artist_counts[1]:
+                    bump_stats_versions(cursor, data=True)
             finally:
                 configure_request_rate_limiter(None)
     except RuntimeError as error:
