@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/css/main.css?v=6.6">
+  <link rel="stylesheet" href="/css/main.css?v=6.8">
 </head>
 <body>
   <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
@@ -729,7 +729,6 @@
         <div class="settings-sections" role="tablist" aria-label="Herramientas de ajustes">
           <button type="button" role="tab" id="settings-tab-reviews" class="settings-section-tab" data-settings-view="reviews" aria-controls="settings-view-reviews" aria-selected="true" tabindex="0">Pendientes</button>
           <button type="button" role="tab" id="settings-tab-corrections" class="settings-section-tab" data-settings-view="corrections" aria-controls="settings-view-corrections" aria-selected="false" tabindex="-1">Correcciones puntuales</button>
-          <button type="button" role="tab" id="settings-tab-merge-tracks" class="settings-section-tab" data-settings-view="merge-tracks" aria-controls="settings-view-merge-tracks" aria-selected="false" tabindex="-1">Unir temas</button>
           <button type="button" role="tab" id="settings-tab-aliases" class="settings-section-tab" data-settings-view="aliases" aria-controls="settings-view-aliases" aria-selected="false" tabindex="-1">Alias</button>
           <button type="button" role="tab" id="settings-tab-rules" class="settings-section-tab" data-settings-view="rules" aria-controls="settings-view-rules" aria-selected="false" tabindex="-1">Reglas globales</button>
           <button type="button" role="tab" id="settings-tab-quality" class="settings-section-tab" data-settings-view="quality" aria-controls="settings-view-quality" aria-selected="false" tabindex="-1">Calidad</button>
@@ -797,39 +796,6 @@
           <div class="settings-editor" id="settings-track-editor" hidden></div>
         </div>
 
-        <div class="settings-view" id="settings-view-merge-tracks" role="tabpanel" aria-labelledby="settings-tab-merge-tracks" data-settings-panel="merge-tracks" hidden>
-          <article class="panel">
-            <div class="panel-header"><div><h3>Sugerencias de unión</h3><p>Posibles duplicados: mismo título con créditos parciales o misma grabación (MBID) con créditos distintos. Revísalos antes de añadirlos al borrador.</p></div></div>
-            <div class="settings-review-list" id="settings-track-merge-suggestions"><p class="settings-empty">Cargando sugerencias…</p></div>
-            <div class="table-pager" id="settings-track-merge-pager"></div>
-          </article>
-          <article class="panel">
-            <div class="panel-header">
-              <div><h3>Unir reproducciones del mismo tema</h3><p>Busca las dos variantes y únelas usando el título y los artistas de la canción base.</p></div>
-            </div>
-            <p class="settings-merge-warning">Se conservarán los artistas acreditados en ambas variantes. Los artistas principales serán los de la canción base y los demás quedarán como featuring. La unión se guarda como borrador; solo afectará las estadísticas después de previsualizar y aplicar las reglas.</p>
-            <div class="settings-track-merge-grid">
-              <section class="settings-track-merge-side" aria-labelledby="settings-merge-base-heading">
-                <h4 id="settings-merge-base-heading">1. Canción base</h4>
-                <div class="settings-search">
-                  <label for="settings-merge-base-search">Buscar canción o artista</label>
-                  <input id="settings-merge-base-search" type="search" placeholder="Escribe al menos 2 caracteres">
-                </div>
-                <div class="settings-track-merge-results" id="settings-merge-base-results"><p class="settings-empty">Escribe parte del título o artista para buscar.</p></div>
-              </section>
-              <section class="settings-track-merge-side" aria-labelledby="settings-merge-variant-heading">
-                <h4 id="settings-merge-variant-heading">2. Variante que se unirá</h4>
-                <div class="settings-search">
-                  <label for="settings-merge-variant-search">Buscar canción o artista</label>
-                  <input id="settings-merge-variant-search" type="search" placeholder="Escribe al menos 2 caracteres">
-                </div>
-                <div class="settings-track-merge-results" id="settings-merge-variant-results"><p class="settings-empty">Escribe parte del título o artista para buscar.</p></div>
-              </section>
-            </div>
-            <div class="settings-track-merge-summary" id="settings-track-merge-summary"></div>
-          </article>
-        </div>
-
         <div class="settings-view" id="settings-view-aliases" role="tabpanel" aria-labelledby="settings-tab-aliases" data-settings-panel="aliases" hidden>
           <article class="panel">
             <div class="panel-header"><div><h3>Alias de artistas</h3><p>Unifica variantes de escritura bajo un nombre canónico en todas las canciones.</p></div></div>
@@ -887,6 +853,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script type="module" src="/js/main.js?v=6.12"></script>
+  <script type="module" src="/js/main.js?v=6.13"></script>
 </body>
 </html>

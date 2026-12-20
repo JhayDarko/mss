@@ -470,7 +470,8 @@ def test_exact_track_override_uses_title_credits_without_repost_channel_or_emoji
     assert result.title == "Stos Demonios"
     assert result.artists == [
         ("Rojuu", "primary", 0),
-        ("Sticky M.A.", "primary", 1),
+        ("Steve Lean", "primary", 1),
+        ("Sticky M.A.", "primary", 2),
     ]
     assert result.review_reason is None
 
@@ -494,9 +495,99 @@ def test_stos_demonios_repost_and_original_credits_have_same_track_fingerprint()
     assert repost.title == original_credits.title == "Stos Demonios"
     assert repost.artists == original_credits.artists == [
         ("Rojuu", "primary", 0),
-        ("Sticky M.A.", "primary", 1),
+        ("Steve Lean", "primary", 1),
+        ("Sticky M.A.", "primary", 2),
     ]
     assert song_fingerprint(repost) == song_fingerprint(original_credits)
+
+
+@pytest.mark.parametrize(
+    ("variants", "expected_title", "expected_artists"),
+    [
+        (
+            [
+                ("Central Cee", "Eurovision (con A2 Anti, Ashe 22, Baby Gang y Benny Jr)"),
+                (
+                    "Central Cee",
+                    "Eurovision (feat. Rondodasosa, Baby Gang, A2 Anti, Morad, Beny Jr, Ashe 22 & Freeze corleone)",
+                ),
+            ],
+            "Eurovision",
+            [
+                ("Central Cee", "primary", 0),
+                ("Rondodasosa", "featuring", 1),
+                ("Baby Gang", "featuring", 2),
+                ("A2 Anti", "featuring", 3),
+                ("Morad", "featuring", 4),
+                ("Beny Jr", "featuring", 5),
+                ("ASHE 22", "featuring", 6),
+                ("Freeze Corleone", "featuring", 7),
+            ],
+        ),
+        (
+            [
+                ("Bhavi, Seven Kayne, Milo j y Tiago PZK", "BESAME REMIX"),
+                (
+                    "Bhavi, Seven Kayne y Milo j",
+                    "BESAME [Remix] (con Tiago PZK, Khea y Neo Pistea)",
+                ),
+                (
+                    "Bhavi",
+                    "BESAME (feat. Seven Kayne, Milo j, Tiago PZK, Khea & Neo Pistea) [Remix]",
+                ),
+            ],
+            "BESAME (Remix)",
+            [
+                ("Bhavi", "primary", 0),
+                ("Seven Kayne", "featuring", 1),
+                ("Milo j", "featuring", 2),
+                ("Tiago PZK", "featuring", 3),
+                ("Khea", "featuring", 4),
+                ("Neo Pistea", "featuring", 5),
+            ],
+        ),
+        (
+            [
+                ("oscu y Luck Ra", "Santa (remix)"),
+                ("Gsaias", "Santa - Remix (feat. Lau G, Oscu & Luck Ra)"),
+            ],
+            "Santa (Remix)",
+            [
+                ("Gsaias", "primary", 0),
+                ("Lau G", "featuring", 1),
+                ("Oscu", "featuring", 2),
+                ("Luck Ra", "featuring", 3),
+            ],
+        ),
+        (
+            [
+                ("Sticky M.A.", "Diablo (Remix)"),
+                ("Sticky M.A.", "Diablo (Remix) (con Yung Beef)"),
+                ("Sticky M.A.", "Diablo (feat. Yung Beef) [Remix]"),
+            ],
+            "Diablo (Remix)",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Yung Beef", "featuring", 1),
+            ],
+        ),
+    ],
+)
+def test_manual_track_overrides_unify_song_variants(
+    variants: list[tuple[str, str]],
+    expected_title: str,
+    expected_artists: list[tuple[str, str, int]],
+) -> None:
+    from core.normalize import song_fingerprint
+
+    results = [
+        normalize_track(raw_artist, None, raw_title, RULES)
+        for raw_artist, raw_title in variants
+    ]
+
+    assert {result.title for result in results} == {expected_title}
+    assert all(result.artists == expected_artists for result in results)
+    assert len({song_fingerprint(result) for result in results}) == 1
 
 
 def test_track_override_does_not_change_other_titles_from_the_same_channel() -> None:

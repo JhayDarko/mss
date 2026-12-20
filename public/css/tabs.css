@@ -155,8 +155,6 @@
       .settings-panel-header { align-items: stretch; }
       .settings-search { min-width: 100%; }
       .settings-review-card, .settings-search-result { flex-direction: column; }
-      .settings-track-merge-card { flex-direction: column; }
-      .settings-track-merge-card button { width: 100%; }
       .settings-review-actions { width: 100%; }
       .settings-review-actions button, .settings-search-result button { flex: 1; }
       .settings-review-editor { grid-template-columns: 1fr; }

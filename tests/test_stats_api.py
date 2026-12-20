@@ -1171,7 +1171,8 @@ def test_dashboard_css_modules_are_served() -> None:
     assert all(response.status_code == 200 for response in css_modules)
     assert all(response.headers["content-type"].startswith("text/css") for response in css_modules)
     assert '@import url("/css/tokens.css?v=6.2")' in main_css.text
-    assert '@import url("/css/components.css?v=6.4")' in main_css.text
+    assert '@import url("/css/components.css?v=6.5")' in main_css.text
+    assert "max-height: calc(100vh - 28px); overflow: hidden;" in css_modules[3].text
 
 
 def test_vercel_uses_rewrites_and_versioned_asset_cache_headers() -> None:

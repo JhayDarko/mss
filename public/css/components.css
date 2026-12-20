@@ -66,7 +66,7 @@
     .entity-link.entity-link-inline { display: inline; width: auto; min-height: 0; padding: 0; vertical-align: baseline; }
     .entity-link.rank-title { min-height: calc(var(--touch-min) + var(--space-1)); }
     .entity-link:hover { color: var(--emerald-ink); text-decoration: underline; text-underline-offset: 3px; }
-    .entity-profile-dialog { width: min(980px, calc(100vw - 28px)); max-height: calc(100vh - 28px); padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+    .entity-profile-dialog { width: min(980px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow: hidden; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
     .entity-profile-dialog::backdrop { background: var(--overlay); backdrop-filter: blur(8px); }
     .profile-shell { max-height: calc(100vh - 28px); overflow: auto; }
     .profile-header { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: start; justify-content: space-between; gap: var(--space-4); padding: var(--space-5) var(--space-5) var(--space-4); border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -196,22 +196,6 @@
     .settings-search input, .settings-search select, .settings-rule-input, .settings-review-editor input { width: 100%; min-width: 0; min-height: var(--touch-min); padding: var(--space-2) var(--space-2); font-size: var(--fs-sm); }
     .settings-review-list, .settings-rule-list, .settings-track-search-results { display: grid; gap: var(--space-2); }
     .settings-review-card, .settings-search-result { display: flex; align-items: start; justify-content: space-between; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); }
-    .settings-track-merge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: var(--space-4); }
-    .settings-track-merge-side { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
-    .settings-track-merge-side h4 { margin: 0; font-size: var(--fs-sm); }
-    .settings-track-merge-results { display: grid; gap: var(--space-2); }
-    .settings-track-merge-card { display: flex; align-items: start; justify-content: space-between; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); }
-    .settings-track-merge-card.is-selected { border-color: var(--emerald); }
-    .settings-track-merge-card > div { min-width: 0; }
-    .settings-track-merge-card strong, .settings-track-merge-card span, .settings-track-merge-card small { display: block; overflow-wrap: anywhere; }
-    .settings-track-merge-card span, .settings-track-merge-card small { margin-top: var(--space-1); color: var(--muted); font-size: var(--fs-xs); }
-    .settings-track-merge-card button { flex: 0 0 auto; min-height: 44px; padding: 0 var(--space-2); font-size: var(--fs-xs); }
-    .settings-track-merge-summary { min-width: 0; }
-    .settings-track-merge-preview { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid color-mix(in srgb, var(--gold) 48%, var(--border)); border-radius: var(--radius-md); background: var(--surface-raised); }
-    .settings-track-merge-preview .panel-header { align-items: start; }
-    .settings-track-merge-preview h4, .settings-track-merge-preview p { margin: 0; }
-    .settings-track-merge-preview .primary-button { justify-self: start; min-height: 44px; }
-    .settings-merge-warning { margin: 0; color: var(--gold-ink); font-size: var(--fs-sm); }
     .settings-review-copy, .settings-search-result > div { min-width: 0; }
     .settings-review-title { font-weight: 700; overflow-wrap: anywhere; }
     .settings-review-title > span { margin-left: var(--space-1); color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
