@@ -15,6 +15,16 @@
     .chart-caption { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
     .table-wrap { width: 100%; overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+    .report-history-table { table-layout: fixed; }
+    .report-history-table th:nth-child(1),
+    .report-history-table td:nth-child(1) { width: 32%; }
+    .report-history-table th:nth-child(2),
+    .report-history-table td:nth-child(2) { width: 19%; }
+    .report-history-table th:nth-child(3),
+    .report-history-table td:nth-child(3) { width: 17%; }
+    .report-history-table th:nth-child(4),
+    .report-history-table td:nth-child(4) { width: 32%; }
+    .report-history-table td.number-cell { text-align: left; font-variant-numeric: tabular-nums; }
     th, td { padding: var(--space-3) var(--space-2); border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
     td { overflow-wrap: anywhere; vertical-align: middle; }
     th { color: var(--muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }

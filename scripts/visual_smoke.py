@@ -1027,15 +1027,51 @@ def main() -> None:
                                 "document.querySelector('#report-history-count')"
                                 ".textContent.includes('122 periodos cargados')"
                             )
-                            numeric_header_alignment = page.locator(
-                                "#report-history-table thead th.number-cell"
-                            ).evaluate_all(
-                                "cells => cells.map(cell => getComputedStyle(cell).textAlign)"
+                            report_column_layout = page.locator(
+                                "#report-history-table"
+                            ).evaluate(
+                                """table => {
+                                  const headers = [...table.querySelectorAll("thead th")];
+                                  const cells = [...table.querySelector("tbody tr").children];
+                                  const tableWidth = table.getBoundingClientRect().width;
+                                  return {
+                                    headerAlignment: headers.slice(1, 3)
+                                      .map(cell => getComputedStyle(cell).textAlign),
+                                    valueAlignment: cells.slice(1, 3)
+                                      .map(cell => getComputedStyle(cell).textAlign),
+                                    headerLeft: headers.slice(1, 3)
+                                      .map(cell => cell.getBoundingClientRect().left),
+                                    valueLeft: cells.slice(1, 3)
+                                      .map(cell => cell.getBoundingClientRect().left),
+                                    columnShares: cells.map(cell =>
+                                      cell.getBoundingClientRect().width / tableWidth)
+                                  };
+                                }"""
                             )
-                            if numeric_header_alignment != ["right", "right"]:
+                            if (
+                                report_column_layout["headerAlignment"] != ["left", "left"]
+                                or report_column_layout["valueAlignment"] != ["left", "left"]
+                                or (
+                                    width >= 720
+                                    and (
+                                        any(
+                                            abs(header - value) > 1
+                                            for header, value in zip(
+                                                report_column_layout["headerLeft"],
+                                                report_column_layout["valueLeft"],
+                                            )
+                                        )
+                                        or any(
+                                            not 0.15 <= share <= 0.35
+                                            for share in report_column_layout["columnShares"][1:]
+                                        )
+                                    )
+                                )
+                            ):
                                 raise AssertionError(
-                                    "Report number headings and values should align right; "
-                                    f"got {numeric_header_alignment}."
+                                    "Report number content should start below its left-aligned "
+                                    "heading with room between columns; "
+                                    f"got {report_column_layout}."
                                 )
                             report_requests: list[str] = []
                             page.on(

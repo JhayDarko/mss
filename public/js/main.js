@@ -1431,18 +1431,18 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         container.append(empty);
       } else {
         const table = document.createElement("table");
+        table.className = "report-history-table";
         table.setAttribute("aria-label", "Historial de informes");
         const head = document.createElement("thead");
         const header = document.createElement("tr");
-        for (const [index, label] of [
+        for (const label of [
           "Periodo / detalles",
           "Reproducciones",
           "Días activos",
           "Artista #1"
-        ].entries()) {
+        ]) {
           const cell = document.createElement("th");
           cell.scope = "col";
-          if (index === 1 || index === 2) cell.className = "number-cell";
           cell.textContent = label;
           header.append(cell);
         }
