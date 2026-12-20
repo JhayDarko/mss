@@ -491,6 +491,12 @@ def test_stos_demonios_repost_and_original_credits_have_same_track_fingerprint()
         "Stos Demonios",
         RULES,
     )
+    repost_with_variant_artist = normalize_track(
+        "Rojuu & Sticky M.A",
+        None,
+        "Stos Demonios 💔",
+        RULES,
+    )
 
     assert repost.title == original_credits.title == "Stos Demonios"
     assert repost.artists == original_credits.artists == [
@@ -498,7 +504,10 @@ def test_stos_demonios_repost_and_original_credits_have_same_track_fingerprint()
         ("Steve Lean", "primary", 1),
         ("Sticky M.A.", "primary", 2),
     ]
+    assert repost_with_variant_artist.title == "Stos Demonios"
+    assert repost_with_variant_artist.artists == repost.artists
     assert song_fingerprint(repost) == song_fingerprint(original_credits)
+    assert song_fingerprint(repost_with_variant_artist) == song_fingerprint(repost)
 
 
 @pytest.mark.parametrize(
