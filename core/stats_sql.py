@@ -52,6 +52,34 @@ track_groups as (
 )
 """
 
+_ALBUM_ARTIST_CTES = """
+album_artist_track_counts as (
+    select lower(btrim(t.album)) as album_key,
+           ta.artist_id,
+           a.name,
+           count(distinct lower(btrim(t.title))) as track_count
+    from public.tracks as t
+    join public.track_artists as ta
+      on ta.track_id = t.id and ta.role = 'primary'
+    join public.artists as a on a.id = ta.artist_id
+    where t.album is not null and btrim(t.album) <> ''
+    group by lower(btrim(t.album)), ta.artist_id, a.name
+),
+album_artist_ranked as (
+    select album_key, name,
+           rank() over (
+               partition by album_key order by track_count desc
+           ) as artist_rank
+    from album_artist_track_counts
+),
+album_artist_names as (
+    select album_key, array_agg(name order by name) as artists
+    from album_artist_ranked
+    where artist_rank = 1
+    group by album_key
+)
+"""
+
 
 def resolve_date_range(
     preset: RangePreset,
@@ -765,15 +793,7 @@ offset %s
                 raise ValueError("Métrica no compatible con el ranking de álbumes.")
             cursor.execute(
                 f"""
-with {_TRACK_CTES},
-album_artist_names as (
-    select lower(btrim(t.album)) as album_key,
-           array_agg(distinct artist_name order by artist_name) as artists
-    from track_groups as t
-    cross join lateral unnest(t.artist_names) as artists(artist_name)
-    where t.album is not null and btrim(t.album) <> ''
-    group by lower(btrim(t.album))
-)
+with {_ALBUM_ARTIST_CTES}
 select totals.album_name as album, an.artists, totals.plays,
        totals.active_days, totals.tracks,
        totals.{metric} as rank_value
@@ -882,15 +902,7 @@ offset %s
             raise ValueError("Métrica no compatible con el ranking de álbumes.")
         cursor.execute(
             f"""
-with {_TRACK_CTES},
-album_artist_names as (
-    select lower(btrim(t.album)) as album_key,
-           array_agg(distinct artist_name order by artist_name) as artists
-    from track_groups as t
-    cross join lateral unnest(t.artist_names) as artists(artist_name)
-    where t.album is not null and btrim(t.album) <> ''
-    group by lower(btrim(t.album))
-),
+with {_ALBUM_ARTIST_CTES},
 album_metrics as (
     select min(d.album_name) as album, d.album_key,
            sum(d.plays)::bigint as plays,
@@ -1117,18 +1129,35 @@ def get_album_profile(
 , matching_tracks as (
     select * from track_groups
     where lower(btrim(album)) = lower(btrim(%s))
+),
+album_artist_track_counts as (
+    select ta.artist_id, a.name,
+           count(distinct lower(btrim(mt.title))) as track_count
+    from matching_tracks as mt
+    join public.track_artists as ta
+      on ta.track_id = mt.track_id and ta.role = 'primary'
+    join public.artists as a on a.id = ta.artist_id
+    group by ta.artist_id, a.name
+),
+album_artist_ranked as (
+    select name,
+           rank() over (order by track_count desc) as artist_rank
+    from album_artist_track_counts
+),
+album_artists as (
+    select array_agg(name order by name) as artists
+    from album_artist_ranked
+    where artist_rank = 1
 )
 select min(mt.album) as album,
        count(distinct p.id) as plays,
        count(distinct timezone(%s, p.played_at)::date) as active_days,
        count(distinct (mt.title_key, mt.artist_keys)) as tracks,
-       array_agg(distinct a.name order by a.name) as artists,
+       coalesce((select artists from album_artists), array[]::text[]) as artists,
        min(p.played_at) as first_play,
        max(p.played_at) as last_play
 from filtered_plays as p
 join matching_tracks as mt on mt.track_id = p.track_id
-join public.track_artists as ta on ta.track_id = mt.track_id
-join public.artists as a on a.id = ta.artist_id
 group by lower(btrim(mt.album))
 """,
         (*params, album_name, timezone_name),

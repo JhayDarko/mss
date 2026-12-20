@@ -6,7 +6,9 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 import psycopg
@@ -17,7 +19,6 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from core.config import load_env_file
-from core.stats_meta import bump_stats_versions
 from core.musicbrainz import (
     artist_candidate,
     configure_request_rate_limiter,
@@ -31,6 +32,7 @@ from core.musicbrainz import (
 )
 from core.musicbrainz_queue import reserve_musicbrainz_request_slot
 from core.normalize import name_key, normalize_track
+from core.stats_meta import bump_stats_versions
 from scripts.enrich_listenbrainz import (
     ListenEnrichment,
     _build_export_enrichment,
@@ -308,6 +310,144 @@ def _review_skip_clause(table_alias: str) -> str:
     )
 
 
+class _EnrichmentProgress:
+    def __init__(
+        self,
+        totals: dict[str, int],
+        *,
+        output: Any = None,
+        clock: Callable[[], float] = monotonic,
+    ) -> None:
+        self.totals = dict(totals)
+        self.processed = {"track": 0, "artist": 0}
+        self.results = {
+            "track": {"enriched": 0, "review": 0, "no_match": 0},
+            "artist": {"enriched": 0, "review": 0, "no_match": 0},
+        }
+        self.total = sum(self.totals.values())
+        self._output = output if output is not None else sys.stdout
+        self._clock = clock
+        self._started_at = clock()
+        self._started = False
+        self._last_line_length = 0
+
+    def start(self) -> None:
+        self._started = True
+        self._render(elapsed=0.0)
+
+    def update(
+        self,
+        entity_type: str,
+        current: int,
+        total: int,
+        outcome: str,
+    ) -> None:
+        self.totals[entity_type] = total
+        self.processed[entity_type] = current
+        self.total = max(sum(self.totals.values()), sum(self.processed.values()))
+        self.results[entity_type][outcome] += 1
+        elapsed = max(self._clock() - self._started_at, 0.0)
+        self._render(elapsed=elapsed)
+
+    def finish(self) -> None:
+        if self._started:
+            print(file=self._output)
+
+    def _render(self, *, elapsed: float) -> None:
+        done = sum(self.processed.values())
+        percent = 100.0 if self.total == 0 else min(done * 100 / self.total, 100.0)
+        if done:
+            eta_seconds: float | None = elapsed * max(self.total - done, 0) / done
+            eta = _format_duration(eta_seconds)
+        else:
+            eta = "--:--"
+        enriched = sum(result["enriched"] for result in self.results.values())
+        reviews = sum(result["review"] for result in self.results.values())
+        no_match = sum(result["no_match"] for result in self.results.values())
+        line = (
+            f"Progreso {done}/{self.total} ({percent:.1f}%)"
+            f" | canciones {self.processed['track']}/{self.totals.get('track', 0)}"
+            f" | artistas {self.processed['artist']}/{self.totals.get('artist', 0)}"
+            f" | enriquecidas {enriched}"
+            f" | revisión {reviews}"
+            f" | sin coincidencia {no_match}"
+            f" | ETA {eta}"
+        )
+        padding = " " * max(self._last_line_length - len(line), 0)
+        print(line + padding, end="\r", file=self._output, flush=True)
+        self._last_line_length = len(line)
+
+
+def _format_duration(seconds: float) -> str:
+    remaining = max(int(seconds), 0)
+    hours, remainder = divmod(remaining, 3600)
+    minutes, seconds_part = divmod(remainder, 60)
+    if hours:
+        return f"{hours:02d}:{minutes:02d}:{seconds_part:02d}"
+    return f"{minutes:02d}:{seconds_part:02d}"
+
+
+def _count_eligible_entities(
+    cursor: psycopg.Cursor,
+    retry_no_match: bool,
+) -> dict[str, int]:
+    queries = {
+        "track": """
+            select count(*) as pending
+            from public.tracks as tracks
+            left join public.track_enrichment as enrichment
+              on enrichment.track_id = tracks.id
+            where (enrichment.recording_mbid is null
+                   or enrichment.source = 'musicbrainz-review')
+        """,
+        "artist": """
+            select count(*) as pending
+            from public.artists as artists
+            left join public.artist_enrichment as enrichment
+              on enrichment.artist_id = artists.id
+            where (enrichment.artist_mbid is null
+                   or enrichment.source in ('listenbrainz', 'musicbrainz-review'))
+        """,
+    }
+    counts: dict[str, int] = {}
+    for entity_type, query in queries.items():
+        table_alias = "tracks" if entity_type == "track" else "artists"
+        cursor.execute(
+            query + _review_skip_clause(table_alias),
+            (entity_type, retry_no_match),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise RuntimeError(
+                f"No se pudo contar el enriquecimiento pendiente de {entity_type}."
+            )
+        counts[entity_type] = int(
+            row["pending"] if isinstance(row, dict) else row[0]
+        )
+    return counts
+
+
+def _count_review_outcomes(cursor: psycopg.Cursor) -> dict[str, dict[str, int]]:
+    cursor.execute(
+        """
+        select entity_type, status, count(*) as total
+        from public.metadata_enrichment_reviews
+        where status in ('pending', 'no_match')
+        group by entity_type, status
+        """
+    )
+    counts = {
+        "track": {"pending": 0, "no_match": 0},
+        "artist": {"pending": 0, "no_match": 0},
+    }
+    for row in cursor.fetchall():
+        entity_type = row["entity_type"]
+        status = row["status"]
+        if entity_type in counts and status in counts[entity_type]:
+            counts[entity_type][status] = int(row["total"])
+    return counts
+
+
 def _enrich_tracks(
     cursor: psycopg.Cursor,
     rules: Any,
@@ -316,6 +456,7 @@ def _enrich_tracks(
     export_enrichment: dict[tuple[str | None, str | None, str], ListenEnrichment],
     *,
     entity_id: int | None = None,
+    progress: Callable[[int, int, str], None] | None = None,
 ) -> tuple[int, int, int]:
     entity_filter = "and tracks.id = %s" if entity_id is not None else ""
     parameters: list[Any] = ["track", retry_no_match]
@@ -349,7 +490,8 @@ def _enrich_tracks(
     )
     tracks = cursor.fetchall()
     enriched = pending = no_match = 0
-    for track in tracks:
+    total = len(tracks)
+    for index, track in enumerate(tracks, start=1):
         normalized = normalize_track(
             track["raw_artist"],
             track["raw_album"],
@@ -364,7 +506,10 @@ def _enrich_tracks(
                 normalized.album or track["raw_album"],
             )
             enriched += 1
-            print(f"Pista aprobada enriquecida: {track['raw_title']} — {track['raw_artist']}")
+            if progress is None:
+                print(f"Pista aprobada enriquecida: {track['raw_title']} — {track['raw_artist']}")
+            else:
+                progress(index, total, "enriched")
             continue
         corrected_artists = [
             artist
@@ -417,10 +562,13 @@ def _enrich_tracks(
                     recording,
                 )
                 enriched += 1
-                print(
-                    "Pista enriquecida desde export: "
-                    f"{track['raw_title']} — {track['raw_artist']}"
-                )
+                if progress is None:
+                    print(
+                        "Pista enriquecida desde export: "
+                        f"{track['raw_title']} — {track['raw_artist']}"
+                    )
+                else:
+                    progress(index, total, "enriched")
                 continue
         for title, artists, form_name in forms:
             for result in search_recordings(title, artists):
@@ -444,7 +592,9 @@ def _enrich_tracks(
                 expected_album,
             )
             enriched += 1
-            print(f"Pista enriquecida: {track['raw_title']} — {track['raw_artist']}")
+            if progress is None:
+                print(f"Pista enriquecida: {track['raw_title']} — {track['raw_artist']}")
+            outcome = "enriched"
         elif candidates:
             _upsert_review(
                 cursor,
@@ -457,6 +607,7 @@ def _enrich_tracks(
                 status="pending",
             )
             pending += 1
+            outcome = "review"
         else:
             _upsert_review(
                 cursor,
@@ -469,6 +620,9 @@ def _enrich_tracks(
                 status="no_match",
             )
             no_match += 1
+            outcome = "no_match"
+        if progress is not None:
+            progress(index, total, outcome)
     return len(tracks), enriched, pending + no_match
 
 
@@ -478,6 +632,7 @@ def _enrich_artists(
     retry_no_match: bool,
     *,
     entity_id: int | None = None,
+    progress: Callable[[int, int, str], None] | None = None,
 ) -> tuple[int, int, int]:
     entity_filter = "and artists.id = %s" if entity_id is not None else ""
     parameters: list[Any] = ["artist", retry_no_match]
@@ -513,7 +668,8 @@ def _enrich_artists(
     )
     artists = cursor.fetchall()
     enriched = pending = no_match = 0
-    for artist in artists:
+    total = len(artists)
+    for index, artist in enumerate(artists, start=1):
         mbid = artist["selected_mbid"] or artist["existing_mbid"]
         if isinstance(mbid, str) and mbid:
             _store_artist(
@@ -522,7 +678,10 @@ def _enrich_artists(
                 {"mbid": mbid},
             )
             enriched += 1
-            print(f"Artista enriquecido desde MBID conocido: {artist['name']}")
+            if progress is None:
+                print(f"Artista enriquecido desde MBID conocido: {artist['name']}")
+            else:
+                progress(index, total, "enriched")
             continue
         results = search_artists(artist["name"])
         candidates = [artist_candidate(result) for result in results]
@@ -530,7 +689,9 @@ def _enrich_artists(
         if selected is not None:
             _store_artist(cursor, int(artist["id"]), selected)
             enriched += 1
-            print(f"Artista enriquecido: {artist['name']}")
+            if progress is None:
+                print(f"Artista enriquecido: {artist['name']}")
+            outcome = "enriched"
         elif candidates:
             _upsert_review(
                 cursor,
@@ -543,6 +704,7 @@ def _enrich_artists(
                 status="pending",
             )
             pending += 1
+            outcome = "review"
         else:
             _upsert_review(
                 cursor,
@@ -555,6 +717,9 @@ def _enrich_artists(
                 status="no_match",
             )
             no_match += 1
+            outcome = "no_match"
+        if progress is not None:
+            progress(index, total, outcome)
     return len(artists), enriched, pending + no_match
 
 
@@ -591,6 +756,7 @@ def main(argv: list[str] | None = None) -> int:
 
     rules = load_rules()
     export_enrichment = _build_export_enrichment(_load_export_listens())
+    progress: _EnrichmentProgress | None = None
     try:
         with psycopg.connect(
             database_url,
@@ -605,6 +771,24 @@ def main(argv: list[str] | None = None) -> int:
                 lambda: reserve_musicbrainz_request_slot(connection)
             )
             try:
+                eligible = _count_eligible_entities(cursor, args.retry_no_match)
+                totals = {
+                    "track": 0 if args.artists_only else eligible["track"],
+                    "artist": 0 if args.tracks_only else eligible["artist"],
+                }
+                if args.limit:
+                    totals = {
+                        entity_type: min(total, args.limit)
+                        for entity_type, total in totals.items()
+                    }
+                print(
+                    "Pendientes detectados para esta ejecución: "
+                    f"{totals['track']} canciones y {totals['artist']} artistas "
+                    f"({sum(totals.values())} en total)."
+                )
+                reporter = _EnrichmentProgress(totals)
+                progress = reporter
+                reporter.start()
                 track_counts = (0, 0, 0)
                 artist_counts = (0, 0, 0)
                 if not args.artists_only:
@@ -614,28 +798,55 @@ def main(argv: list[str] | None = None) -> int:
                         args.limit,
                         args.retry_no_match,
                         export_enrichment,
+                        progress=lambda current, total, outcome: reporter.update(
+                            "track", current, total, outcome
+                        ),
                     )
                 if not args.tracks_only:
                     artist_counts = _enrich_artists(
-                        cursor, args.limit, args.retry_no_match
+                        cursor,
+                        args.limit,
+                        args.retry_no_match,
+                        progress=lambda current, total, outcome: reporter.update(
+                            "artist", current, total, outcome
+                        ),
                     )
                 if track_counts[1] or artist_counts[1]:
                     bump_stats_versions(cursor, data=True)
+                remaining = _count_eligible_entities(cursor, retry_no_match=False)
+                review_counts = _count_review_outcomes(cursor)
             finally:
+                if progress is not None:
+                    progress.finish()
                 configure_request_rate_limiter(None)
     except RuntimeError as error:
         print(f"Enriquecimiento detenido: {error}", file=sys.stderr)
         return 1
 
+    run_results = reporter.results
     print(
-        "Canciones: "
-        f"{track_counts[0]} procesadas, {track_counts[1]} enriquecidas, "
-        f"{track_counts[2]} pendientes o sin coincidencia."
+        "Resultado de esta ejecución: "
+        f"{track_counts[0]} canciones y {artist_counts[0]} artistas procesados; "
+        f"{run_results['track']['enriched'] + run_results['artist']['enriched']} "
+        "enriquecidos, "
+        f"{run_results['track']['review'] + run_results['artist']['review']} "
+        "para revisión y "
+        f"{run_results['track']['no_match'] + run_results['artist']['no_match']} "
+        "sin coincidencia."
     )
     print(
-        "Artistas: "
-        f"{artist_counts[0]} procesados, {artist_counts[1]} enriquecidos, "
-        f"{artist_counts[2]} pendientes o sin coincidencia."
+        "Pendientes procesables restantes (ejecución normal): "
+        f"{remaining['track']} canciones y {remaining['artist']} artistas."
+    )
+    print(
+        "Revisión manual acumulada: "
+        f"{review_counts['track']['pending']} canciones y "
+        f"{review_counts['artist']['pending']} artistas."
+    )
+    print(
+        "Sin coincidencia acumulada: "
+        f"{review_counts['track']['no_match']} canciones y "
+        f"{review_counts['artist']['no_match']} artistas."
     )
     return 0
 

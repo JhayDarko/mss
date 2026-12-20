@@ -16,9 +16,10 @@ from fastapi.testclient import TestClient
 from app import app
 from core.normalize import load_rules
 from core.stats_sql import (
+    get_activity,
+    get_album_profile,
     get_artist_lifecycle,
     get_artist_marathons,
-    get_activity,
     get_comparison_ranges,
     get_data_quality,
     get_inactive_artists,
@@ -271,15 +272,28 @@ def test_artist_ranking_applies_page_offset_after_the_limit() -> None:
     assert cursor.params[-2:] == (21, 40)
 
 
-def test_album_ranking_includes_the_credited_artists() -> None:
+def test_album_ranking_uses_the_most_credited_primary_artist() -> None:
     cursor = RecordingCursor()
 
     assert get_top(cursor, None, "album", limit=11) == []
 
     assert "album_artist_names as" in cursor.query
-    assert "array_agg(distinct artist_name order by artist_name)" in cursor.query
+    assert "count(distinct lower(btrim(t.title))) as track_count" in cursor.query
+    assert "ta.role = 'primary'" in cursor.query
+    assert "rank() over" in cursor.query
     assert "an.artists" in cursor.query
     assert cursor.params[-2:] == (11, 0)
+
+
+def test_album_profile_artist_summary_uses_album_lead_artist() -> None:
+    cursor = RecordingCursor()
+
+    profile = get_album_profile(cursor, None, "Me Muevo Con Dios", "America/Bogota")
+
+    assert profile["artists"] == []
+    assert "count(distinct lower(btrim(mt.title))) as track_count" in cursor.query
+    assert "ta.role = 'primary'" in cursor.query
+    assert "rank() over (order by track_count desc)" in cursor.query
 
 
 def test_custom_range_requires_both_dates() -> None:

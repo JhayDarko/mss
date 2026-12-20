@@ -32,18 +32,23 @@ aceptar o descartar desde Ajustes. Los casos sin resultados quedan marcados
 como `no_match` para no repetir consultas en cada ejecución; se pueden reintentar
 explícitamente.
 
-MusicBrainz limita el uso a aproximadamente una solicitud por segundo. Empieza
-con un lote pequeño:
-
-```powershell
-py -3.13 scripts/enrich_musicbrainz.py --limit 5
-```
-
-Continúa por lotes; cada ejecución salta los registros ya enriquecidos o
-pendientes de decisión:
+MusicBrainz limita el uso a aproximadamente una solicitud por segundo. Para
+continuar localmente en lotes de hasta 100 canciones y 100 artistas:
 
 ```powershell
 py -3.13 scripts/enrich_musicbrainz.py --limit 100
+```
+
+El comando reanuda el trabajo pendiente y muestra el porcentaje, la ETA y los
+contadores de canciones y artistas mientras procesa. Al finalizar informa lo
+que queda procesable, las coincidencias que requieren revisión manual y los
+casos sin resultados. Cada ejecución salta los registros ya enriquecidos o
+pendientes de decisión. Ejecuta el mismo comando otra vez para seguir. El
+límite se aplica por separado a canciones y artistas. Sin `--limit`, procesa
+todos los candidatos elegibles en una sola ejecución.
+
+```powershell
+py -3.13 scripts/enrich_musicbrainz.py
 ```
 
 `--limit` se aplica por separado a canciones y artistas. Para ejecutar solo una

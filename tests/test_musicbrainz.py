@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from email.message import Message
-from io import BytesIO, TextIOWrapper
+from io import BytesIO, StringIO, TextIOWrapper
 from typing import Self
 from urllib.error import HTTPError
 
@@ -17,6 +17,9 @@ from core.musicbrainz import (
 )
 from scripts.enrich_musicbrainz import (
     _configure_console_output,
+    _count_eligible_entities,
+    _count_review_outcomes,
+    _EnrichmentProgress,
     _recording_releases,
     _recording_tags,
 )
@@ -299,3 +302,75 @@ def test_console_output_escapes_characters_unavailable_in_windows_code_page(
     stream.flush()
 
     assert stream.buffer.getvalue().splitlines() == [b"R\\u0113nin"]
+
+
+def test_enrichment_progress_reports_percent_eta_and_outcomes() -> None:
+    timestamps = iter((10.0, 12.0, 14.0))
+    output = StringIO()
+    progress = _EnrichmentProgress(
+        {"track": 1, "artist": 1},
+        output=output,
+        clock=lambda: next(timestamps),
+    )
+
+    progress.start()
+    progress.update("track", 1, 1, "review")
+    progress.update("artist", 1, 1, "no_match")
+    progress.finish()
+
+    rendered = output.getvalue()
+    assert "Progreso 1/2 (50.0%)" in rendered
+    assert "ETA 00:02" in rendered
+    assert "Progreso 2/2 (100.0%)" in rendered
+    assert "revisión 1" in rendered
+    assert "sin coincidencia 1" in rendered
+    assert progress.results["track"]["review"] == 1
+    assert progress.results["artist"]["no_match"] == 1
+
+
+def test_pending_counts_share_batch_review_filter() -> None:
+    class Cursor:
+        def __init__(self) -> None:
+            self.results = iter(({"pending": 4}, {"pending": 2}))
+            self.statements: list[tuple[str, tuple[object, ...]]] = []
+
+        def execute(self, query: str, params: tuple[object, ...]) -> None:
+            self.statements.append((query, params))
+
+        def fetchone(self):
+            return next(self.results)
+
+    cursor = Cursor()
+
+    assert _count_eligible_entities(cursor, retry_no_match=True) == {
+        "track": 4,
+        "artist": 2,
+    }
+    assert [params for _, params in cursor.statements] == [
+        ("track", True),
+        ("artist", True),
+    ]
+    assert all(
+        "status in ('pending', 'dismissed')" in query
+        and "r.status = 'no_match' and not %s" in query
+        for query, _ in cursor.statements
+    )
+
+
+def test_review_summary_counts_pending_and_no_match_by_entity() -> None:
+    class Cursor:
+        def execute(self, query: str) -> None:
+            self.query = query
+
+        def fetchall(self):
+            return [
+                {"entity_type": "track", "status": "pending", "total": 3},
+                {"entity_type": "artist", "status": "no_match", "total": 2},
+            ]
+
+    counts = _count_review_outcomes(Cursor())
+
+    assert counts == {
+        "track": {"pending": 3, "no_match": 0},
+        "artist": {"pending": 0, "no_match": 2},
+    }
