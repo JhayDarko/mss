@@ -499,31 +499,49 @@ def test_southern_astronomical_summer_uses_solstice_and_equinox() -> None:
     assert summer[1].astimezone(timezone).date() == date(2025, 3, 20)
 
 
-def test_weekly_obsessions_group_by_iso_week() -> None:
+@pytest.mark.parametrize(
+    ("period", "days"),
+    [("7d", 7), ("30d", 30), ("365d", 365)],
+)
+def test_obsessions_use_a_rolling_local_date_window(period: str, days: int) -> None:
     cursor = RecordingCursor()
+    today = date(2026, 12, 19)
 
     assert (
         get_obsessions(
             cursor,
-            None,
             "America/Bogota",
             10,
-            "week",
+            period,
+            today=today,
         )
         == []
     )
-    assert "date_trunc(%s, timezone(%s, p.played_at))" in cursor.query
-    assert cursor.params == ("week", "America/Bogota", 10)
+
+    assert "p.played_at >= %s" in cursor.query
+    assert "p.played_at < %s" in cursor.query
+    assert "date_trunc" not in cursor.query
+    assert "group by t.title_key, t.artist_keys, t.artist_names" in cursor.query
+    assert cursor.params[0].date() == today - timedelta(days=days - 1)
+    assert cursor.params[1].date() == today + timedelta(days=1)
+    assert cursor.params[2] == 10
 
 
-@pytest.mark.parametrize("period", ["month", "year"])
-def test_obsessions_support_monthly_and_yearly_periods(period: str) -> None:
+def test_obsessions_today_aggregates_track_repeats_without_period_grouping() -> None:
     cursor = RecordingCursor()
+    today = date(2026, 12, 19)
 
-    assert get_obsessions(cursor, None, "America/Bogota", 10, period) == []
+    get_obsessions(
+        cursor,
+        "America/Bogota",
+        10,
+        "day",
+        today=today,
+    )
 
-    assert "date_trunc(%s, timezone(%s, p.played_at))" in cursor.query
-    assert cursor.params == (period, "America/Bogota", 10)
+    assert cursor.params[0].date() == today
+    assert "date_trunc" not in cursor.query
+    assert "select min(t.title) as title" in cursor.query
 
 
 def test_report_history_accepts_astronomical_seasons(monkeypatch) -> None:
@@ -540,8 +558,8 @@ def test_report_history_accepts_astronomical_seasons(monkeypatch) -> None:
     assert response.json() == []
 
 
-@pytest.mark.parametrize("period", ["month", "year"])
-def test_obsessions_api_accepts_monthly_and_yearly_periods(
+@pytest.mark.parametrize("period", ["7d", "30d", "365d"])
+def test_obsessions_api_accepts_rolling_windows(
     monkeypatch,
     period: str,
 ) -> None:
@@ -585,8 +603,10 @@ def test_dashboard_exposes_complete_range_and_season_controls() -> None:
     assert '<option value="season">Estacional · hemisferio sur</option>' in response.text
     assert 'id="report-season-system"' not in response.text
     assert "temporadas de anime" not in response.text.lower()
-    assert '<option value="month">Por mes</option>' in response.text
-    assert '<option value="year">Por año</option>' in response.text
+    assert '<option value="day">Hoy</option>' in response.text
+    assert '<option value="7d">Últimos 7 días</option>' in response.text
+    assert '<option value="30d">Últimos 30 días</option>' in response.text
+    assert '<option value="365d">Últimos 365 días</option>' in response.text
     chips = response.text.split('<div class="period-chips"', 1)[1].split("</div>", 1)[0]
     assert re.findall(r'data-range="([^"]+)"', chips) == [
         "today",
@@ -950,10 +970,10 @@ def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.2")
-        script = client.get("/js/main.js?v=6.4")
+        script = client.get("/js/main.js?v=6.5")
 
     assert 'href="/css/main.css?v=6.2"' in response.text
-    assert 'src="/js/main.js?v=6.4"' in response.text
+    assert 'src="/js/main.js?v=6.5"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -981,11 +1001,11 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.2")
-        script = client.get("/js/main.js?v=6.4")
+        script = client.get("/js/main.js?v=6.5")
         chart = client.get("/vendor/chart.umd.min.js")
 
     assert 'href="/css/main.css?v=6.2"' in response.text
-    assert 'src="/js/main.js?v=6.4"' in response.text
+    assert 'src="/js/main.js?v=6.5"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200

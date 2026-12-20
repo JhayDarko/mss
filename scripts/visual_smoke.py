@@ -1027,6 +1027,16 @@ def main() -> None:
                                 "document.querySelector('#report-history-count')"
                                 ".textContent.includes('122 periodos cargados')"
                             )
+                            numeric_header_alignment = page.locator(
+                                "#report-history-table thead th.number-cell"
+                            ).evaluate_all(
+                                "cells => cells.map(cell => getComputedStyle(cell).textAlign)"
+                            )
+                            if numeric_header_alignment != ["right", "right"]:
+                                raise AssertionError(
+                                    "Report number headings and values should align right; "
+                                    f"got {numeric_header_alignment}."
+                                )
                             report_requests: list[str] = []
                             page.on(
                                 "request",

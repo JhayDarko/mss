@@ -435,12 +435,12 @@
       <div class="layout ranking-layout">
         <article class="panel col-6">
           <div class="panel-header">
-            <div><h3 id="obsessions-title">Obsesiones de un día</h3><p id="obsessions-caption">Canciones con más repeticiones en un mismo día.</p></div>
+            <div><h3 id="obsessions-title">Obsesiones de hoy</h3><p id="obsessions-caption">Canciones con más repeticiones desde el inicio del día de hoy.</p></div>
             <select class="panel-control" id="obsession-period" aria-label="Periodo de obsesiones">
-              <option value="day">Por día</option>
-              <option value="week">Por semana</option>
-              <option value="month">Por mes</option>
-              <option value="year">Por año</option>
+              <option value="day">Hoy</option>
+              <option value="7d">Últimos 7 días</option>
+              <option value="30d">Últimos 30 días</option>
+              <option value="365d">Últimos 365 días</option>
             </select>
           </div>
           <div class="table-wrap" id="obsessions-table"></div>
@@ -853,6 +853,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script type="module" src="/js/main.js?v=6.4"></script>
+  <script type="module" src="/js/main.js?v=6.5"></script>
 </body>
 </html>

@@ -1434,9 +1434,15 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         table.setAttribute("aria-label", "Historial de informes");
         const head = document.createElement("thead");
         const header = document.createElement("tr");
-        for (const label of ["Periodo / detalles", "Reproducciones", "Días activos", "Artista #1"]) {
+        for (const [index, label] of [
+          "Periodo / detalles",
+          "Reproducciones",
+          "Días activos",
+          "Artista #1"
+        ].entries()) {
           const cell = document.createElement("th");
           cell.scope = "col";
+          if (index === 1 || index === 2) cell.className = "number-cell";
           cell.textContent = label;
           header.append(cell);
         }
@@ -1953,44 +1959,26 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         const obsessionPeriod = document.getElementById("obsession-period").value;
         const obsessionLabels = {
           day: {
-            title: "Obsesiones de un día",
-            caption: "Canciones con más repeticiones en un mismo día.",
-            column: "Día"
+            title: "Obsesiones de hoy",
+            caption: "Canciones con más repeticiones desde el inicio del día de hoy."
           },
-          week: {
-            title: "Obsesiones semanales",
-            caption: "Canciones con más repeticiones dentro de cada semana ISO.",
-            column: "Inicio de semana"
+          "7d": {
+            title: "Obsesiones de los últimos 7 días",
+            caption: "Repeticiones acumuladas en los últimos 7 días, sin depender de la semana calendario."
           },
-          month: {
-            title: "Obsesiones mensuales",
-            caption: "Canciones con más repeticiones dentro de cada mes.",
-            column: "Mes"
+          "30d": {
+            title: "Obsesiones de los últimos 30 días",
+            caption: "Repeticiones acumuladas en los últimos 30 días, sin depender del mes calendario."
           },
-          year: {
-            title: "Obsesiones anuales",
-            caption: "Canciones con más repeticiones dentro de cada año.",
-            column: "Año"
+          "365d": {
+            title: "Obsesiones de los últimos 365 días",
+            caption: "Repeticiones acumuladas en los últimos 365 días, sin depender del año calendario."
           }
         };
         const obsessionInfo = obsessionLabels[obsessionPeriod];
         document.getElementById("obsessions-title").textContent = obsessionInfo.title;
         document.getElementById("obsessions-caption").textContent = obsessionInfo.caption;
         renderPaginatedTable("obsessions-table", data.obsessions, [
-          {
-            label: obsessionInfo.column,
-            key: "day",
-            format: value => {
-              if (obsessionPeriod === "year") return String(value).slice(0, 4);
-              if (obsessionPeriod === "month") {
-                return new Intl.DateTimeFormat("es-ES", {
-                  month: "long",
-                  year: "numeric"
-                }).format(new Date(`${String(value).slice(0, 10)}T12:00:00`));
-              }
-              return formatDate(value);
-            }
-          },
           { label: "Canción · artistas", key: "title", format: (value, row) => `${value} — ${formatArtists(row.artists)}` },
           { label: "Repeticiones", key: "plays", numeric: true, format: formatNumber }
         ]);
@@ -2088,7 +2076,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         albumParams.set("metric", document.getElementById("album-metric").value);
         albumParams.set("limit", String(pageSize + 1));
         albumParams.set("offset", String(rankOffsets.album));
-        const obsessionParams = new URLSearchParams(params);
+        const obsessionParams = new URLSearchParams();
         obsessionParams.set("limit", "20");
         obsessionParams.set("period", document.getElementById("obsession-period").value);
         const [artists, tracks, albums, obsessions] = await Promise.all([

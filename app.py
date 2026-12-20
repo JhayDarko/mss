@@ -1454,14 +1454,12 @@ def period_leaders(
 
 @app.get("/api/obsessions", dependencies=[Depends(require_api_key)])
 def obsessions(
-    date_range: Annotated[DateRange | None, Depends(get_date_range)],
     limit: Annotated[int, Query(ge=1, le=100)] = 10,
     period: ObsessionsPeriod = "day",
 ) -> list[dict[str, Any]]:
     return _query_database(
         lambda cursor: get_obsessions(
             cursor,
-            date_range,
             _timezone_name(),
             limit,
             period,

@@ -22,7 +22,7 @@ TimelineUnit = Literal["day", "week", "month", "year"]
 Metric = Literal["plays", "active_days", "tracks", "albums"]
 ReportPeriod = Literal["week", "month", "quarter", "year", "season"]
 LeaderPeriod = Literal["week", "month"]
-ObsessionsPeriod = Literal["day", "week", "month", "year"]
+ObsessionsPeriod = Literal["day", "7d", "30d", "365d"]
 
 
 @dataclass(frozen=True)
@@ -1560,26 +1560,34 @@ limit 10
 
 def get_obsessions(
     cursor: Cursor[Any],
-    date_range: DateRange | None,
     timezone_name: str,
     limit: int,
     period: ObsessionsPeriod = "day",
+    *,
+    today: date | None = None,
 ) -> list[dict[str, Any]]:
+    range_preset: RangePreset = "today" if period == "day" else period
+    date_range = resolve_date_range(
+        range_preset,
+        None,
+        None,
+        timezone_name,
+        today=today,
+    )
     base, params = _base_ctes(date_range)
     cursor.execute(
         base
         + """
-select date_trunc(%s, timezone(%s, p.played_at))::date as day,
-       min(t.title) as title,
+select min(t.title) as title,
        t.artist_names as artists,
        count(*) as plays
 from filtered_plays as p
 join track_groups as t on t.track_id = p.track_id
-group by day, t.title_key, t.artist_keys, t.artist_names
-order by plays desc, day desc, lower(min(t.title))
+group by t.title_key, t.artist_keys, t.artist_names
+order by plays desc, lower(min(t.title)), t.artist_keys
 limit %s
 """,
-        (*params, period, timezone_name, limit),
+        (*params, limit),
     )
     return list(cursor.fetchall())
 
