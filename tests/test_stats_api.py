@@ -439,6 +439,7 @@ def test_report_history_supports_quarterly_periods() -> None:
     assert "date_trunc(%s" in cursor.query
     assert "when 1 then 'Invierno'" in cursor.query
     assert "when 10 then 'Otoño'" in cursor.query
+    assert ",\nperiod_stats as (" in cursor.query
     assert "limit %s\noffset %s" in cursor.query
     assert cursor.params == ("America/Bogota", "quarter", "America/Bogota", 20, 0)
 
@@ -449,6 +450,15 @@ def test_report_history_supports_server_side_offsets() -> None:
     assert get_period_reports(cursor, "America/Bogota", "month", 120, 240) == []
 
     assert cursor.params == ("America/Bogota", "month", "America/Bogota", 120, 240)
+
+
+@pytest.mark.parametrize("period", ["week", "month", "year"])
+def test_report_history_ctes_are_separated_for_database_parser(period: str) -> None:
+    cursor = RecordingCursor()
+
+    get_period_reports(cursor, "America/Bogota", period, 20)
+
+    assert ",\nperiod_stats as (" in cursor.query
 
 
 def test_report_history_supports_astronomical_season_boundaries() -> None:
@@ -571,9 +581,10 @@ def test_dashboard_exposes_complete_range_and_season_controls() -> None:
     assert '<option value="365d">' in response.text
     assert '<option value="month">Mensual</option>' in response.text
     assert '<option value="year">Anual</option>' in response.text
-    assert '<option value="quarter">Trimestral · temporadas de anime</option>' in response.text
+    assert '<option value="quarter">Trimestral</option>' in response.text
     assert '<option value="season">Estacional · hemisferio sur</option>' in response.text
     assert 'id="report-season-system"' not in response.text
+    assert "temporadas de anime" not in response.text.lower()
     assert '<option value="month">Por mes</option>' in response.text
     assert '<option value="year">Por año</option>' in response.text
     chips = response.text.split('<div class="period-chips"', 1)[1].split("</div>", 1)[0]

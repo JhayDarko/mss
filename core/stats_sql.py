@@ -1061,6 +1061,7 @@ period_plays as (
         base
         + period_cte
         + """
+,
 period_stats as (
     select pp.period_start, pp.period_label,
            count(distinct pp.id) as plays,
