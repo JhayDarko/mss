@@ -87,6 +87,9 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     let settingsTrackMergeLoading = { base: false, variant: false };
     let settingsTrackMergeSearchTimers = { base: null, variant: null };
     let settingsTrackMergeSearchRevision = { base: 0, variant: 0 };
+    let settingsTrackMergeSuggestions = [];
+    let settingsTrackMergeSuggestionTotal = 0;
+    let settingsTrackMergeSuggestionOffset = 0;
     let settingsReviewSearchTimer = null;
     let settingsEditingReviewId = null;
     let settingsReturnTab = "tab-summary";
@@ -2734,6 +2737,45 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       };
     }
 
+    function renderTrackMergeSuggestions() {
+      const container = document.getElementById("settings-track-merge-suggestions");
+      if (!settingsTrackMergeSuggestions.length) {
+        container.innerHTML = '<p class="settings-empty">No se encontraron sugerencias de unión.</p>';
+      } else {
+        container.innerHTML = settingsTrackMergeSuggestions.map((suggestion, index) => {
+          const base = suggestion.base;
+          const variant = suggestion.variant;
+          const credits = track => (track.artists || []).map(artist =>
+            `${artist.name}${artist.role === "featuring" ? " (feat.)" : ""}`
+          ).join(" · ");
+          return `
+            <article class="settings-review-card">
+              <div class="settings-review-copy">
+                <div class="settings-review-title">${escapeHtml(base.title)} <span>${formatNumber(suggestion.combined_play_count)} reproducciones · ${escapeHtml(suggestion.match_reason)}</span></div>
+                <div class="settings-review-raw">A: ${escapeHtml(base.raw_artist)} · ${escapeHtml(base.raw_title)} (${formatNumber(base.play_count)})</div>
+                <div class="settings-credits">${escapeHtml(credits(base) || "Sin créditos normalizados")}</div>
+                <div class="settings-review-raw">B: ${escapeHtml(variant.raw_artist)} · ${escapeHtml(variant.raw_title)} (${formatNumber(variant.play_count)})</div>
+                <div class="settings-credits">${escapeHtml(credits(variant) || "Sin créditos normalizados")}</div>
+              </div>
+              <div class="settings-review-actions">
+                <button class="secondary-button" type="button" data-settings-action="select-track-merge-suggestion" data-index="${index}">Revisar unión</button>
+              </div>
+            </article>
+          `;
+        }).join("");
+      }
+
+      const page = Math.floor(settingsTrackMergeSuggestionOffset / 25) + 1;
+      const pages = Math.max(1, Math.ceil(settingsTrackMergeSuggestionTotal / 25));
+      document.getElementById("settings-track-merge-pager").innerHTML = `
+        <span>${formatNumber(settingsTrackMergeSuggestionTotal)} sugerencias · página ${page} de ${pages}</span>
+        <div>
+          <button class="secondary-button" type="button" data-settings-action="track-merge-suggestions-previous" ${settingsTrackMergeSuggestionOffset <= 0 ? "disabled" : ""}>Anterior</button>
+          <button class="secondary-button" type="button" data-settings-action="track-merge-suggestions-next" ${settingsTrackMergeSuggestionOffset + 25 >= settingsTrackMergeSuggestionTotal ? "disabled" : ""}>Siguiente</button>
+        </div>
+      `;
+    }
+
     function renderTrackMergeSearch(side) {
       const input = document.getElementById(`settings-merge-${side}-search`);
       const container = document.getElementById(`settings-merge-${side}-results`);
@@ -2812,6 +2854,20 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       renderTrackMergeSearch(side);
     }
 
+    async function loadTrackMergeSuggestions() {
+      const query = new URLSearchParams({
+        limit: "25",
+        offset: String(settingsTrackMergeSuggestionOffset)
+      });
+      const result = await settingsFetch(
+        "/track-merge-suggestions",
+        { query: query.toString() }
+      );
+      settingsTrackMergeSuggestions = result.items;
+      settingsTrackMergeSuggestionTotal = result.total;
+      renderTrackMergeSuggestions();
+    }
+
     function mergeSelectedTracks() {
       const base = settingsTrackMergeSelection.base;
       const variant = settingsTrackMergeSelection.variant;
@@ -2867,6 +2923,9 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         clearTimeout(settingsTrackMergeSearchTimers.variant);
         settingsTrackMergeResults = { base: [], variant: [] };
         settingsTrackMergeSelection = { base: null, variant: null };
+        settingsTrackMergeSuggestionOffset = 0;
+        settingsTrackMergeSuggestions = [];
+        settingsTrackMergeSuggestionTotal = 0;
         settingsTrackMergeLoading = { base: false, variant: false };
         settingsTrackMergeSearchRevision = {
           base: settingsTrackMergeSearchRevision.base + 1,
@@ -2880,6 +2939,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         renderSettings();
         await loadSettingsReviews();
         await loadSettingsEnrichmentReviews();
+        await loadTrackMergeSuggestions();
         const quality = await request("data-quality", new URLSearchParams());
         renderInsights({ quality });
         document.getElementById("settings-track-search-results").innerHTML =
@@ -3343,7 +3403,28 @@ ed_at: new Date().toISOString(),
       const index = Number(button.dataset.index);
       const trackId = Number(button.dataset.trackId);
       const enrichmentReviewId = Number(button.dataset.reviewId);
-      if (action === "select-track-merge") {
+      if (action === "select-track-merge-suggestion") {
+        const suggestion = settingsTrackMergeSuggestions[index];
+        if (!suggestion) return;
+        settingsTrackMergeSelection = {
+          base: suggestion.base,
+          variant: suggestion.variant
+        };
+        renderTrackMergeSummary();
+        document.getElementById("settings-track-merge-summary").scrollIntoView({
+          behavior: "smooth",
+          block: "nearest"
+        });
+      } else if (action === "track-merge-suggestions-previous") {
+        settingsTrackMergeSuggestionOffset = Math.max(
+          0,
+          settingsTrackMergeSuggestionOffset - 25
+        );
+        await loadTrackMergeSuggestions();
+      } else if (action === "track-merge-suggestions-next") {
+        settingsTrackMergeSuggestionOffset += 25;
+        await loadTrackMergeSuggestions();
+      } else if (action === "select-track-merge") {
         const side = button.dataset.side;
         if (side !== "base" && side !== "variant") return;
         settingsTrackMergeSelection[side] = settingsTrackMergeResults[side][index] || null;

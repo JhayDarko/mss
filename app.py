@@ -1520,6 +1520,136 @@ def settings_tracks(
     return _query_database(query)
 
 
+@app.get(
+    "/api/settings/track-merge-suggestions",
+    dependencies=[Depends(require_api_key)],
+)
+def settings_track_merge_suggestions(
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+) -> dict[str, Any]:
+    def query(cursor: Any) -> dict[str, Any]:
+        cursor.execute(
+            """
+            with track_credits as (
+                select tracks.id as track_id,
+                       tracks.raw_artist,
+                       tracks.raw_album,
+                       tracks.raw_title,
+                       tracks.title,
+                       lower(btrim(tracks.title)) as title_key,
+                       coalesce(
+                           array_agg(
+                               distinct artists.name_key
+                               order by artists.name_key
+                           ) filter (where artists.id is not null),
+                           array[]::text[]
+                       ) as artist_keys,
+                       coalesce(
+                           jsonb_agg(
+                               jsonb_build_object(
+                                   'name', artists.name,
+                                   'role', links.role
+                               )
+                               order by links.position
+                           ) filter (where artists.id is not null),
+                           '[]'::jsonb
+                       ) as artists,
+                       coalesce(play_counts.play_count, 0) as play_count,
+                       enrichment.recording_mbid
+                from public.tracks as tracks
+                left join public.track_artists as links
+                  on links.track_id = tracks.id
+                left join public.artists as artists
+                  on artists.id = links.artist_id
+                left join (
+                    select track_id, count(*) as play_count
+                    from public.plays
+                    group by track_id
+                ) as play_counts on play_counts.track_id = tracks.id
+                left join public.track_enrichment as enrichment
+                  on enrichment.track_id = tracks.id
+                group by tracks.id, play_counts.play_count, enrichment.recording_mbid
+            ),
+            candidates as (
+                select base.*,
+                       variant.track_id as variant_track_id,
+                       variant.raw_artist as variant_raw_artist,
+                       variant.raw_album as variant_raw_album,
+                       variant.raw_title as variant_raw_title,
+                       variant.title as variant_title,
+                       variant.artist_keys as variant_artist_keys,
+                       variant.artists as variant_artists,
+                       variant.play_count as variant_play_count,
+                       variant.recording_mbid as variant_recording_mbid,
+                       case
+                           when base.recording_mbid is not null
+                                and base.recording_mbid = variant.recording_mbid
+                           then 'Mismo MBID con créditos distintos'
+                           else 'Un registro contiene menos artistas'
+                       end as match_reason
+                from track_credits as base
+                join track_credits as variant
+                  on variant.title_key = base.title_key
+                 and variant.track_id > base.track_id
+                where base.title_key <> ''
+                  and base.play_count + variant.play_count > 0
+                  and base.artist_keys <> variant.artist_keys
+                  and (
+                      (
+                          base.recording_mbid is not null
+                          and base.recording_mbid = variant.recording_mbid
+                      )
+                      or (
+                          cardinality(base.artist_keys) > 0
+                          and cardinality(variant.artist_keys) > 0
+                          and base.artist_keys && variant.artist_keys
+                          and (
+                              base.artist_keys <@ variant.artist_keys
+                              or variant.artist_keys <@ base.artist_keys
+                          )
+                      )
+                  )
+            )
+            select jsonb_build_object(
+                       'track_id', track_id,
+                       'raw_artist', raw_artist,
+                       'raw_album', raw_album,
+                       'raw_title', raw_title,
+                       'title', title,
+                       'play_count', play_count,
+                       'artists', artists,
+                       'recording_mbid', recording_mbid
+                   ) as base,
+                   jsonb_build_object(
+                       'track_id', variant_track_id,
+                       'raw_artist', variant_raw_artist,
+                       'raw_album', variant_raw_album,
+                       'raw_title', variant_raw_title,
+                       'title', variant_title,
+                       'play_count', variant_play_count,
+                       'artists', variant_artists,
+                       'recording_mbid', variant_recording_mbid
+                   ) as variant,
+                   match_reason,
+                   play_count + variant_play_count as combined_play_count,
+                   count(*) over() as total_count
+            from candidates
+            order by combined_play_count desc, lower(title), track_id, variant_track_id
+            limit %s
+            offset %s
+            """,
+            (limit, offset),
+        )
+        rows = list(cursor.fetchall())
+        total = rows[0]["total_count"] if rows else 0
+        for row in rows:
+            row.pop("total_count", None)
+        return {"items": rows, "total": total, "limit": limit, "offset": offset}
+
+    return _query_database(query)
+
+
 @app.put("/api/settings/rules/draft", dependencies=[Depends(require_api_key)])
 def save_settings_draft(payload: dict[str, Any]) -> dict[str, int]:
     version = payload.get("draft_version")

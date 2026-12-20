@@ -112,6 +112,56 @@ def test_save_settings_draft_rejects_stale_version(monkeypatch) -> None:
     assert response.status_code == 409
 
 
+def test_settings_track_merge_suggestions_returns_pairs_and_total(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    class SuggestionsCursor:
+        def __init__(self) -> None:
+            self.statements: list[tuple[str, tuple[object, ...]]] = []
+
+        def execute(self, query: str, params: tuple[object, ...] = ()) -> None:
+            self.statements.append((query, params))
+
+        def fetchall(self) -> list[dict[str, object]]:
+            return [
+                {
+                    "base": {"track_id": 1, "title": "Song"},
+                    "variant": {"track_id": 2, "title": "Song"},
+                    "match_reason": "Un registro contiene menos artistas",
+                    "combined_play_count": 12,
+                    "total_count": 3,
+                }
+            ]
+
+    cursor = SuggestionsCursor()
+    monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/settings/track-merge-suggestions?limit=1&offset=2",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {
+                "base": {"track_id": 1, "title": "Song"},
+                "variant": {"track_id": 2, "title": "Song"},
+                "match_reason": "Un registro contiene menos artistas",
+                "combined_play_count": 12,
+            }
+        ],
+        "total": 3,
+        "limit": 1,
+        "offset": 2,
+    }
+    query, params = cursor.statements[0]
+    assert "recording_mbid" in query
+    assert "artist_keys <@ variant.artist_keys" in query
+    assert params == (1, 2)
+
+
 def test_accept_enrichment_candidate_persists_selected_recording(monkeypatch) -> None:
     monkeypatch.setenv("APP_API_KEY", "expected-secret")
 
