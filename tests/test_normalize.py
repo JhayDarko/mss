@@ -624,6 +624,65 @@ def test_otro_hotel_mvrk_solo_credit_matches_mvrk_and_quevedo() -> None:
     assert song_fingerprint(solo_credit) == song_fingerprint(collaboration_credit)
 
 
+def test_ft_kings_punctuation_variant_uses_canonical_artist_credit() -> None:
+    from core.normalize import song_fingerprint
+
+    dotted_name = normalize_track("F.T. Kings", None, "Song", RULES)
+    undotted_name = normalize_track("FT Kings", None, "Song", RULES)
+
+    assert dotted_name.artists == [("FT Kings", "primary", 0)]
+    assert song_fingerprint(dotted_name) == song_fingerprint(undotted_name)
+
+
+@pytest.mark.parametrize(
+    ("raw_title", "expected_title"),
+    [
+        ("A la tumba (feat. Recycled J)", "A la tumba"),
+        ("Cuestión de Fe (feat. Recycled J)", "Cuestión de Fe"),
+        ("Dime que sí (feat. Recycled J)", "Dime que sí"),
+        ("Fuego, Fuego (feat. Recycled J)", "Fuego, Fuego"),
+        ("Más Alcohol (feat. Recycled J)", "Más Alcohol"),
+        ("Nosotros (feat. Recycled J)", "Nosotros"),
+        ("Sudores fríos (feat. Recycled J)", "Sudores fríos"),
+    ],
+)
+def test_hijos_de_la_ruina_vol_3_tracks_include_group_credit(
+    raw_title: str,
+    expected_title: str,
+) -> None:
+    result = normalize_track("Natos y Waor", "Hijos de la ruina, vol. 3", raw_title, RULES)
+
+    assert result.title == expected_title
+    assert result.artists == [
+        ("Natos y Waor", "primary", 0),
+        ("Hijos de la Ruina", "primary", 1),
+        ("Recycled J", "featuring", 2),
+    ]
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Dime que sí", "Nosotros"],
+)
+def test_hijos_de_la_ruina_album_variants_share_song_fingerprint(title: str) -> None:
+    from core.normalize import song_fingerprint
+
+    release_metadata = normalize_track(
+        "Natos y Waor",
+        "Hijos de la ruina, vol. 3",
+        f"{title} (feat. Recycled J)",
+        RULES,
+    )
+    group_credit = normalize_track(
+        "Natos y Waor, Recycled J y Hijos de la Ruina",
+        "Hijos de la ruina, Vol. 3",
+        title,
+        RULES,
+    )
+
+    assert song_fingerprint(release_metadata) == song_fingerprint(group_credit)
+
+
 def test_yung_beef_title_override_merges_and_removes_polima_credit() -> None:
     from core.normalize import song_fingerprint
 
