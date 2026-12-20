@@ -91,7 +91,7 @@ def resolve_date_range(
     elif preset == "365d":
         first_day = local_today - timedelta(days=364)
     elif preset == "week":
-        first_day = local_today - timedelta(days=local_today.isoweekday() - 1)
+        first_day = local_today - timedelta(days=(local_today.weekday() - 4) % 7)
     elif preset == "month":
         first_day = local_today.replace(day=1)
     else:
@@ -412,6 +412,13 @@ filtered_plays as (
 )
 """,
         params,
+    )
+
+
+def _week_start_sql(local_timestamp: str) -> str:
+    return (
+        f"(date_trunc('week', {local_timestamp} - interval '4 days') "
+        "+ interval '4 days')::date"
     )
 
 
@@ -1024,6 +1031,17 @@ period_plays as (
 )
 """
         query_params = (*params, *window_params, timezone_name, limit, offset)
+    elif period == "week":
+        period_cte = f"""
+, period_plays as (
+    select p.id, p.played_at, p.track_id,
+           timezone(%s, p.played_at)::date as local_day,
+           {_week_start_sql("timezone(%s, p.played_at)")} as period_start,
+           null::text as period_label
+    from filtered_plays as p
+)
+"""
+        query_params = (*params, timezone_name, timezone_name, limit, offset)
     elif period == "quarter":
         period_cte = """
 , period_dates as (
@@ -1135,12 +1153,20 @@ def get_period_leader_wins(
     period: LeaderPeriod,
 ) -> list[dict[str, Any]]:
     base, params = _base_ctes(None)
+    if period == "week":
+        period_start = _week_start_sql("timezone(%s, p.played_at)")
+        current_period_start = _week_start_sql("timezone(%s, now())")
+        period_params = (timezone_name, timezone_name)
+    else:
+        period_start = "date_trunc(%s, timezone(%s, p.played_at))::date"
+        current_period_start = "date_trunc(%s, timezone(%s, now()))::date"
+        period_params = (period, timezone_name, period, timezone_name)
     cursor.execute(
         base
-        + """
+        + f"""
 , period_plays as (
     select p.id, p.track_id,
-           date_trunc(%s, timezone(%s, p.played_at))::date as period_start
+           {period_start} as period_start
     from filtered_plays as p
 ),
 artist_period_plays as (
@@ -1149,7 +1175,7 @@ artist_period_plays as (
     from period_plays as pp
     join public.track_artists as ta on ta.track_id = pp.track_id
     join public.artists as a on a.id = ta.artist_id
-    where pp.period_start < date_trunc(%s, timezone(%s, now()))::date
+    where pp.period_start < {current_period_start}
     group by pp.period_start, a.id, a.name, a.name_key
 ),
 ranked_artists as (
@@ -1175,7 +1201,7 @@ where ra.rank = 1
 group by ra.artist_id, ra.name, ra.name_key, pc.periods_with_plays
 order by periods_as_top_artist desc, ra.name_key
 """,
-        (*params, period, timezone_name, period, timezone_name),
+        (*params, *period_params),
     )
     return list(cursor.fetchall())
 
@@ -1187,10 +1213,16 @@ def get_timeline(
     unit: TimelineUnit,
 ) -> list[dict[str, Any]]:
     base, params = _base_ctes(date_range)
+    if unit == "week":
+        period_start = _week_start_sql("timezone(%s, p.played_at)")
+        period_params = (timezone_name,)
+    else:
+        period_start = "date_trunc(%s, timezone(%s, p.played_at))::date"
+        period_params = (unit, timezone_name)
     cursor.execute(
         base
-        + """
-select date_trunc(%s, timezone(%s, p.played_at))::date as period,
+        + f"""
+select {period_start} as period,
        count(distinct p.id) as plays,
        count(distinct ta.artist_id) as artists,
        count(distinct (t.title_key, t.artist_keys)) as tracks,
@@ -1201,7 +1233,7 @@ left join public.track_artists as ta on ta.track_id = p.track_id
 group by period
 order by period
 """,
-        (*params, unit, timezone_name),
+        (*params, *period_params),
     )
     return list(cursor.fetchall())
 

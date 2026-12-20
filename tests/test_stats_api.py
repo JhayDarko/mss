@@ -22,10 +22,12 @@ from core.stats_sql import (
     get_data_quality,
     get_inactive_artists,
     get_obsessions,
+    get_period_leader_wins,
     get_period_reports,
     get_sessions,
     get_streaks,
     get_summary,
+    get_timeline,
     get_top,
     resolve_date_range,
 )
@@ -122,18 +124,58 @@ def test_preset_range_uses_local_today_and_validates_reversed_dates() -> None:
         raise AssertionError("Expected reversed dates to be rejected")
 
 
-def test_current_week_starts_on_monday_in_the_configured_timezone() -> None:
+@pytest.mark.parametrize(
+    ("today", "expected_start"),
+    [
+        (date(2026, 12, 10), date(2026, 12, 4)),
+        (date(2026, 12, 11), date(2026, 12, 11)),
+        (date(2026, 12, 13), date(2026, 12, 11)),
+    ],
+)
+def test_current_week_starts_on_friday_in_the_configured_timezone(
+    today: date,
+    expected_start: date,
+) -> None:
     bounds = resolve_date_range(
         "week",
         None,
         None,
         "America/Bogota",
-        today=date(2026, 12, 11),
+        today=today,
     )
 
     assert bounds is not None
-    assert bounds.start.date() == date(2026, 12, 7)
-    assert bounds.end_exclusive.date() == date(2026, 12, 12)
+    assert bounds.start.date() == expected_start
+    assert bounds.end_exclusive.date() == today + timedelta(days=1)
+
+
+def test_weekly_report_groups_friday_through_thursday() -> None:
+    cursor = RecordingCursor()
+
+    get_period_reports(cursor, "America/Bogota", "week", 20)
+
+    assert "date_trunc('week', timezone(%s, p.played_at) - interval '4 days')" in cursor.query
+    assert "interval '4 days')::date as period_start" in cursor.query
+    assert cursor.params == ("America/Bogota", "America/Bogota", 20, 0)
+
+
+def test_weekly_leader_streaks_use_friday_week_boundaries() -> None:
+    cursor = RecordingCursor()
+
+    get_period_leader_wins(cursor, "America/Bogota", "week")
+
+    assert cursor.query.count("date_trunc('week'") == 2
+    assert "interval '4 days')" in cursor.query
+    assert cursor.params == ("America/Bogota", "America/Bogota")
+
+
+def test_weekly_timeline_uses_friday_week_boundaries() -> None:
+    cursor = RecordingCursor()
+
+    get_timeline(cursor, None, "America/Bogota", "week")
+
+    assert "date_trunc('week', timezone(%s, p.played_at) - interval '4 days')" in cursor.query
+    assert cursor.params == ("America/Bogota",)
 
 
 def test_365_day_range_includes_today_and_the_previous_364_days() -> None:
@@ -970,10 +1012,10 @@ def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.3")
-        script = client.get("/js/main.js?v=6.6")
+        script = client.get("/js/main.js?v=6.7")
 
     assert 'href="/css/main.css?v=6.3"' in response.text
-    assert 'src="/js/main.js?v=6.6"' in response.text
+    assert 'src="/js/main.js?v=6.7"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -1001,11 +1043,11 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.3")
-        script = client.get("/js/main.js?v=6.6")
+        script = client.get("/js/main.js?v=6.7")
         chart = client.get("/vendor/chart.umd.min.js")
 
     assert 'href="/css/main.css?v=6.3"' in response.text
-    assert 'src="/js/main.js?v=6.6"' in response.text
+    assert 'src="/js/main.js?v=6.7"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200

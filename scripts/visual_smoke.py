@@ -780,6 +780,15 @@ def main() -> None:
                     page.wait_for_function(
                         "document.querySelectorAll('#listening-heatmap .heat-cell').length > 0"
                     )
+                    weekday_chart_labels = page.evaluate(
+                        """() => Chart.getChart(document.querySelector("#weekday-chart"))
+                          .data.labels"""
+                    )
+                    if weekday_chart_labels != ["Vie", "Sáb", "Dom", "Lun", "Mar", "Mié", "Jue"]:
+                        raise AssertionError(
+                            "Weekday chart should follow Friday-to-Thursday order; "
+                            f"got {weekday_chart_labels}."
+                        )
                     heatmap_levels = page.evaluate(
                         """() => new Set(
                           [...document.querySelectorAll("#listening-heatmap .heat-cell")]

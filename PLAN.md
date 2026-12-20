@@ -70,7 +70,7 @@ Importante: **layout plano** (sin `src/`), y el módulo `core/` se importa desde
 2. **Todo reprocesable e idempotente:** correr `import_csv.py` dos veces no duplica nada; cambiar reglas y volver a correr actualiza lo derivado.
 3. **Las correcciones manuales son archivos** en `core/rules/` (texto/CSV versionados), no una interfaz. Mi flujo de corrección: miro los reportes, edito un archivo de reglas, reejecuto.
 4. **Conteo:** un tema con varios artistas cuenta **una reproducción completa para cada artista** (principales y featurings).
-5. **Zona horaria:** guardar en UTC; agrupar por día/semana/mes con `APP_TIMEZONE` (por defecto `America/Bogota`). Semana ISO (lunes a domingo).
+5. **Zona horaria:** guardar en UTC; agrupar por día/semana/mes con `APP_TIMEZONE` (por defecto `America/Bogota`). Semana de viernes a jueves, siguiendo el calendario de Billboard.
 6. Unicode intacto: leer UTF-8 (tolerar BOM), normalizar a NFC, no eliminar emoji, kana ni símbolos.
 7. **Seguridad mínima pero obligatoria:** el dashboard y la API (salvo `/api/health`) exigen la clave `APP_API_KEY`. **RLS activado** en todas las tablas sin políticas. Ningún secreto en Git ni en logs; errores genéricos (sin cadenas de conexión).
 
@@ -212,13 +212,13 @@ Todas aceptan un rango: `from`/`to` (fechas inclusivas en `APP_TIMEZONE`) o un p
 10. **Colaboraciones:** artistas con más featurings y los pares de artistas que más aparecen juntos.
 11. **Recientes:** últimas N reproducciones con título, álbum y artistas normalizados.
 12. **Tiempo escuchado real:** no calcularlo; el CSV no incluye duraciones. La duración de una sesión solo expresa el intervalo entre el primer y último scrobble de esa sesión, no minutos reales de música.
-13. **Informes históricos:** resumen por semana ISO (lunes a domingo), mes, trimestre y año, con reproducciones, días activos, variedad y artistas/canciones/álbumes principales. Se calculan desde el historial existente y no se guardan snapshots.
-14. **Consistencia por periodo:** artistas ordenados por cuántas semanas ISO completas o meses completos lideraron en reproducciones; se excluye el periodo en curso y los empates se resuelven de forma determinista por nombre.
+13. **Informes históricos:** resumen por semana (viernes a jueves), mes, trimestre y año, con reproducciones, días activos, variedad y artistas/canciones/álbumes principales. Se calculan desde el historial existente y no se guardan snapshots.
+14. **Consistencia por periodo:** artistas ordenados por cuántas semanas completas de viernes a jueves o meses completos lideraron en reproducciones; se excluye el periodo en curso y los empates se resuelven de forma determinista por nombre.
 15. **Calendario de actividad:** actividad diaria, días sin escuchas y rachas dentro del intervalo cubierto por el rango seleccionado; no se cuentan días anteriores a la primera ni posteriores a la última escucha como inactividad.
 16. **Sesiones:** agrupar scrobbles separados por menos de 30 minutos; mostrar cantidad, promedio, sesión más larga por intervalo entre scrobbles y hora de inicio habitual. El intervalo no se presenta como tiempo real escuchado.
 17. **Descubrimiento, repetición y concentración:** porcentaje de reproducciones que coincide con la primera escucha registrada de al menos un artista, repeticiones posteriores, proporción de escuchas con artistas del top 10 y artistas con una sola canción distinta.
 18. **Vida de artistas:** primera/última escucha y regresos tras una pausa de 30 días; lista de alertas para artistas sin escuchar durante 90 días.
-19. **Eras y obsesiones:** líder por semana ISO, mes y trimestre; rankings de semanas/meses liderados; canción más repetida en un día o semana ISO, y maratones de reproducciones consecutivas de un artista.
+19. **Eras y obsesiones:** líder por semana (viernes a jueves), mes y trimestre; rankings de semanas/meses liderados; canción más repetida en un día o ventana móvil, y maratones de reproducciones consecutivas de un artista.
 20. **Red de colaboraciones:** featurings, pares más frecuentes, artistas con más colaboradores distintos y artistas escuchados solo como invitados.
 21. **Comparativas y hitos:** mes/año actual frente al mismo tramo anterior, reproducción 10.000 y tiempo hasta la reproducción 100 de cada artista.
 22. **Álbumes y calidad:** canciones distintas por álbum, canciones/reproducciones pendientes de revisión y alias aplicados a nombres canónicos.

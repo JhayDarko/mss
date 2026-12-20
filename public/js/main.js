@@ -48,6 +48,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     const reportHistoryPageSize = 120;
     const weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
     const shortWeekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+    const weekDayOrder = [5, 6, 7, 1, 2, 3, 4];
     let apiKey = localStorage.getItem("mss-api-key") || "";
     let dashboardRevision = 0;
     let reportRevision = 0;
@@ -1108,11 +1109,14 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       document.getElementById("hour-chart-title").textContent =
         hourlyValues.some(Boolean) ? `Escuchas más a las ${String(busiestHour).padStart(2, "0")}:00` : "Tu hora favorita";
       const weekdayCounts = new Map(data.by_weekday.map(item => [Number(item.weekday), Number(item.plays)]));
-      const weekdayValues = shortWeekdays.map((_, index) => weekdayCounts.get(index + 1) || 0);
-      renderBarChart("weekday-chart", shortWeekdays, weekdayValues, "Reproducciones", true);
+      const weekdayLabels = weekDayOrder.map(weekday => shortWeekdays[weekday - 1]);
+      const weekdayValues = weekDayOrder.map(weekday => weekdayCounts.get(weekday) || 0);
+      renderBarChart("weekday-chart", weekdayLabels, weekdayValues, "Reproducciones", true);
       const busiestWeekday = weekdayValues.indexOf(Math.max(0, ...weekdayValues));
       document.getElementById("weekday-chart-title").textContent =
-        weekdayValues.some(Boolean) ? `Tu día más activo: ${weekdays[busiestWeekday]}` : "Tu semana musical";
+        weekdayValues.some(Boolean)
+          ? `Tu día más activo: ${weekdays[weekDayOrder[busiestWeekday] - 1]}`
+          : "Tu semana musical";
       renderHeatmap(data.heatmap);
       renderWeekdayComparison(data.weekday_comparison);
     }
@@ -1141,7 +1145,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         label.textContent = hour % 3 === 0 ? String(hour).padStart(2, "0") : "";
         container.append(label);
       }
-      for (let weekday = 1; weekday <= 7; weekday++) {
+      for (const weekday of weekDayOrder) {
         const label = document.createElement("span");
         label.className = "heat-label";
         label.textContent = shortWeekdays[weekday - 1];
