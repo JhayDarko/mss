@@ -749,7 +749,11 @@ def get_top(
     timezone_name: str = "America/Bogota",
     limit: int = 10,
     offset: int = 0,
+    search_term: str = "",
 ) -> list[dict[str, Any]]:
+    search_key = name_key(search_term.strip()) if search_term else ""
+    if search_key and entity != "artist":
+        raise ValueError("La búsqueda solo está disponible para artistas.")
     day_condition, day_params = _rollup_day_bounds(date_range)
     if date_range is None:
         if entity == "artist":
@@ -758,6 +762,10 @@ def get_top(
             if role not in {"all", "primary", "featuring"}:
                 raise ValueError("Rol no compatible con el ranking de artistas.")
             selected_role = role
+            search_condition = (
+                "and position(%s in a.name_key) > 0" if search_key else ""
+            )
+            search_params = (search_key,) if search_key else ()
             cursor.execute(
                 f"""
 select a.name, {('null::text' if role == 'all' else 'totals.role')} as role,
@@ -765,12 +773,12 @@ select a.name, {('null::text' if role == 'all' else 'totals.role')} as role,
        totals.{metric} as rank_value
 from public.total_artist as totals
 join public.artists as a on a.id = totals.artist_id
-where totals.role = %s
+where totals.role = %s {search_condition}
 order by rank_value desc, a.name_key {', totals.role' if role != 'all' else ''}
 limit %s
 offset %s
 """,
-                (selected_role, limit, offset),
+                (selected_role, *search_params, limit, offset),
             )
         elif entity == "track":
             if metric not in {"plays", "active_days"}:
@@ -815,6 +823,10 @@ offset %s
         role_group = ", role" if role != "all" else ""
         role_order = ", role" if role != "all" else ""
         role_params = (role,) if role != "all" else ()
+        search_condition = (
+            "and position(%s in a.name_key) > 0" if search_key else ""
+        )
+        search_params = (search_key,) if search_key else ()
         rank_expression = {
             "plays": "ap.plays",
             "active_days": "ap.active_days",
@@ -857,6 +869,7 @@ left join artist_tracks as at
   on at.artist_id = ap.artist_id and at.role is not distinct from ap.role
 left join artist_albums as aa
   on aa.artist_id = ap.artist_id and aa.role is not distinct from ap.role
+where true {search_condition}
 group by a.id, a.name, a.name_key, ap.role, ap.plays, ap.active_days,
          at.tracks, aa.albums
 order by rank_value desc, name_key {role_order}
@@ -870,6 +883,7 @@ offset %s
                 *role_params,
                 *day_params,
                 *role_params,
+                *search_params,
                 limit,
                 offset,
             ),

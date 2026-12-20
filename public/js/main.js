@@ -57,6 +57,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     let apiKey = localStorage.getItem("mss-api-key") || "";
     let dashboardRevision = 0;
     let reportRevision = 0;
+    let artistSearchTimer = null;
     let reportHistoryRows = [];
     let reportHistoryPeriod = "";
     let reportHistoryHasMore = false;
@@ -414,10 +415,15 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         if (!serialized) return null;
         const snapshot = JSON.parse(serialized);
         if (
-          snapshot.version !== 1
+          snapshot.version !== 2
           || snapshot.activeTab !== activeTab
           || snapshot.params !== params.toString()
           || snapshot.pageSize !== pageSize
+          || snapshot.artistSearch !== (
+            activeTab === "panel-rankings"
+              ? document.getElementById("artist-search").value.trim()
+              : ""
+          )
           || !snapshot.summary
           || !snapshot.tabData
         ) {
@@ -435,10 +441,13 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       if (activeTab === "panel-reports") return;
       try {
         const serialized = JSON.stringify({
-          version: 1,
+          version: 2,
           activeTab,
           params: params.toString(),
           pageSize,
+          artistSearch: activeTab === "panel-rankings"
+            ? document.getElementById("artist-search").value.trim()
+            : "",
           summary,
           tabData
         });
@@ -2597,6 +2606,8 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         artistParams.set("entity", "artist");
         artistParams.set("role", document.getElementById("artist-role").value);
         artistParams.set("metric", document.getElementById("artist-metric").value);
+        const artistSearch = document.getElementById("artist-search").value.trim();
+        if (artistSearch) artistParams.set("search", artistSearch);
         artistParams.set("limit", String(pageSize + 1));
         artistParams.set("offset", String(rankOffsets.artist));
         const trackParams = new URLSearchParams(params);
@@ -3943,6 +3954,11 @@ ed_at: new Date().toISOString(),
         loadDashboard();
       });
     }
+    document.getElementById("artist-search").addEventListener("input", () => {
+      window.clearTimeout(artistSearchTimer);
+      rankOffsets.artist = 0;
+      artistSearchTimer = window.setTimeout(() => loadDashboard(), 250);
+    });
     document.getElementById("rank-page-size").addEventListener("change", () => {
       Object.assign(rankOffsets, { artist: 0, track: 0, album: 0 });
       loadDashboard();

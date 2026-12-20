@@ -760,6 +760,7 @@ def top(
     metric: Metric = "plays",
     limit: Annotated[int, Query(ge=1, le=101)] = 10,
     offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    search: Annotated[str, Query(max_length=100)] = "",
 ) -> list[dict[str, Any]]:
     allowed_metrics = {
         "artist": {"plays", "active_days", "tracks", "albums"},
@@ -776,6 +777,11 @@ def top(
             status_code=422,
             detail="El filtro de rol solo se aplica al ranking de artistas.",
         )
+    if search.strip() and entity != "artist":
+        raise HTTPException(
+            status_code=422,
+            detail="La búsqueda solo se aplica al ranking de artistas.",
+        )
     return _query_database(
         lambda cursor: get_top(
             cursor,
@@ -786,6 +792,7 @@ def top(
             timezone_name=_timezone_name(),
             limit=limit,
             offset=offset,
+            search_term=search.strip(),
         )
     )
 

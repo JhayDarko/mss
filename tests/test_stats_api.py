@@ -332,6 +332,44 @@ def test_artist_ranking_applies_page_offset_after_the_limit() -> None:
     assert cursor.params[-2:] == (21, 40)
 
 
+def test_all_time_artist_search_is_accent_and_case_insensitive() -> None:
+    cursor = RecordingCursor()
+
+    get_top(cursor, None, "artist", search_term="Róndodasosa")
+
+    assert "position(%s in a.name_key) > 0" in cursor.query
+    assert cursor.params == ("all", "rondodasosa", 10, 0)
+
+
+def test_filtered_artist_search_keeps_role_and_date_parameters() -> None:
+    date_range = resolve_date_range(
+        "all",
+        date(2026, 1, 1),
+        date(2026, 1, 31),
+        "UTC",
+    )
+    assert date_range is not None
+    cursor = RecordingCursor()
+
+    get_top(
+        cursor,
+        date_range,
+        "artist",
+        role="featuring",
+        search_term="Recycled J",
+    )
+
+    assert "position(%s in a.name_key) > 0" in cursor.query
+    assert cursor.params[-6:] == (
+        date(2026, 1, 1),
+        date(2026, 2, 1),
+        "featuring",
+        "recycled j",
+        10,
+        0,
+    )
+
+
 def test_album_ranking_uses_the_most_credited_primary_artist() -> None:
     cursor = RecordingCursor()
 
@@ -561,6 +599,33 @@ def test_top_rejects_rankings_not_supported_for_the_entity(monkeypatch) -> None:
         )
 
     assert response.status_code == 422
+
+
+def test_top_artist_search_passes_query_and_rejects_other_entities(monkeypatch) -> None:
+    import app as application
+
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+    monkeypatch.setattr(application, "_timezone_name", lambda: "UTC")
+    cursor = RecordingCursor()
+    monkeypatch.setattr(
+        application,
+        "_query_database",
+        lambda operation: operation(cursor),
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/top?entity=artist&search=R%C3%B3ndodasosa",
+            headers={"X-API-Key": "expected-secret"},
+        )
+        invalid = client.get(
+            "/api/top?entity=track&search=Rondodasosa",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 200
+    assert cursor.params == ("all", "rondodasosa", 10, 0)
+    assert invalid.status_code == 422
 
 
 def test_top_rejects_offsets_outside_the_supported_range(monkeypatch) -> None:
@@ -1158,11 +1223,12 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
 def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.9")
-        script = client.get("/js/main.js?v=6.15")
+        styles = client.get("/css/main.css?v=6.10")
+        script = client.get("/js/main.js?v=6.16")
 
-    assert 'href="/css/main.css?v=6.9"' in response.text
-    assert 'src="/js/main.js?v=6.15"' in response.text
+    assert 'href="/css/main.css?v=6.10"' in response.text
+    assert 'src="/js/main.js?v=6.16"' in response.text
+    assert 'id="artist-search" type="search"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -1189,12 +1255,12 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.9")
-        script = client.get("/js/main.js?v=6.15")
+        styles = client.get("/css/main.css?v=6.10")
+        script = client.get("/js/main.js?v=6.16")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/css/main.css?v=6.9"' in response.text
-    assert 'src="/js/main.js?v=6.15"' in response.text
+    assert 'href="/css/main.css?v=6.10"' in response.text
+    assert 'src="/js/main.js?v=6.16"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
@@ -1215,7 +1281,7 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
 
 def test_dashboard_css_modules_are_served() -> None:
     with TestClient(app) as client:
-        main_css = client.get("/css/main.css?v=6.9")
+        main_css = client.get("/css/main.css?v=6.10")
         css_modules = [
             client.get(f"/css/{name}?v=6.2")
             for name in (
@@ -1231,7 +1297,7 @@ def test_dashboard_css_modules_are_served() -> None:
     assert all(response.status_code == 200 for response in css_modules)
     assert all(response.headers["content-type"].startswith("text/css") for response in css_modules)
     assert '@import url("/css/tokens.css?v=6.2")' in main_css.text
-    assert '@import url("/css/components.css?v=6.6")' in main_css.text
+    assert '@import url("/css/components.css?v=6.7")' in main_css.text
     assert "max-height: calc(100vh - 28px); overflow: hidden;" in css_modules[3].text
 
 

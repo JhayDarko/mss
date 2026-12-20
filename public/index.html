@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/css/main.css?v=6.9">
+  <link rel="stylesheet" href="/css/main.css?v=6.10">
 </head>
 <body>
   <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
@@ -405,6 +405,11 @@
               <option value="primary">Artistas principales</option>
               <option value="featuring">Featurings</option>
             </select>
+          </div>
+          <div class="artist-search-field">
+            <label for="artist-search">Buscar artista</label>
+            <input id="artist-search" type="search" maxlength="100" autocomplete="off" placeholder="Escribe un nombre">
+            <span id="artist-search-hint">Busca en el periodo y crédito seleccionados.</span>
           </div>
           <div class="table-wrap" id="top-artists-table"></div>
           <div class="table-pager" id="artist-pager"></div>
@@ -854,6 +859,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script type="module" src="/js/main.js?v=6.15"></script>
+  <script type="module" src="/js/main.js?v=6.16"></script>
 </body>
 </html>
