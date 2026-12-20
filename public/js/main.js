@@ -82,6 +82,11 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     let settingsEnrichmentReviewItems = [];
     let settingsTrackSearchResults = [];
     let settingsTrackSearchTimer = null;
+    let settingsTrackMergeResults = { base: [], variant: [] };
+    let settingsTrackMergeSelection = { base: null, variant: null };
+    let settingsTrackMergeLoading = { base: false, variant: false };
+    let settingsTrackMergeSearchTimers = { base: null, variant: null };
+    let settingsTrackMergeSearchRevision = { base: 0, variant: 0 };
     let settingsReviewSearchTimer = null;
     let settingsEditingReviewId = null;
     let settingsReturnTab = "tab-summary";
@@ -2677,6 +2682,170 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       `).join("");
     }
 
+    function settingsArtistKey(name) {
+      return String(name || "")
+        .normalize("NFKD")
+        .replace(/\p{M}/gu, "")
+        .trim()
+        .replace(/\s+/g, " ")
+        .toLocaleLowerCase("es");
+    }
+
+    function settingsTrackFingerprint(track) {
+      const artists = [
+        ...new Set(
+          (track.artists || [])
+            .map(artist => settingsArtistKey(artist.name))
+            .filter(Boolean)
+        )
+      ].sort();
+      return JSON.stringify([track.title.trim().toLocaleLowerCase("es"), artists]);
+    }
+
+    function settingsTrackSourceKey(track) {
+      return JSON.stringify([
+        String(track.raw_artist || "").normalize("NFC").trim().toLocaleLowerCase("es"),
+        String(track.raw_title || "").normalize("NFC").trim().toLocaleLowerCase("es")
+      ]);
+    }
+
+    function trackMergeOverride(base, variant) {
+      const primaryArtists = (base.artists || [])
+        .filter(artist => artist.role === "primary")
+        .map(artist => artist.name.trim())
+        .filter(Boolean);
+      if (!base.title.trim() || !primaryArtists.length) return null;
+
+      const primaryKeys = new Set(primaryArtists.map(settingsArtistKey));
+      const seen = new Set(primaryKeys);
+      const featuringArtists = [];
+      for (const artist of [...(base.artists || []), ...(variant.artists || [])]) {
+        const name = String(artist.name || "").trim();
+        const key = settingsArtistKey(name);
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          featuringArtists.push(name);
+        }
+      }
+      return {
+        title: titleWithFeaturing(base.title, featuringArtists),
+        artists: primaryArtists,
+        featuringArtists
+      };
+    }
+
+    function renderTrackMergeSearch(side) {
+      const input = document.getElementById(`settings-merge-${side}-search`);
+      const container = document.getElementById(`settings-merge-${side}-results`);
+      const items = settingsTrackMergeResults[side];
+      if (!items.length) {
+        container.innerHTML = input.value.trim().length < 2
+          ? '<p class="settings-empty">Escribe parte del título o artista para buscar.</p>'
+          : settingsTrackMergeLoading[side]
+            ? '<p class="settings-empty">Buscando canciones…</p>'
+            : '<p class="settings-empty">No se encontraron canciones.</p>';
+        return;
+      }
+
+      const actionLabel = side === "base"
+        ? "Usar como canción base"
+        : "Unir esta variante";
+      container.innerHTML = items.map((item, index) => {
+        const selected = settingsTrackMergeSelection[side]?.track_id === item.track_id;
+        const credits = (item.artists || []).map(artist =>
+          `${artist.name}${artist.role === "featuring" ? " (feat.)" : ""}`
+        ).join(" · ");
+        return `
+          <article class="settings-track-merge-card${selected ? " is-selected" : ""}">
+            <div>
+              <strong>${escapeHtml(item.title)}</strong>
+              <span>${escapeHtml(item.raw_artist)} · ${escapeHtml(item.raw_title)} · ${formatNumber(item.play_count)} reproducciones</span>
+              <small>${escapeHtml(credits || "Sin créditos normalizados")}</small>
+            </div>
+            <button class="secondary-button" type="button" data-settings-action="select-track-merge" data-side="${side}" data-index="${index}">${selected ? "Seleccionada" : actionLabel}</button>
+          </article>
+        `;
+      }).join("");
+    }
+
+    function renderTrackMergeSummary() {
+      const container = document.getElementById("settings-track-merge-summary");
+      const base = settingsTrackMergeSelection.base;
+      const variant = settingsTrackMergeSelection.variant;
+      if (!base || !variant) {
+        container.innerHTML = '<p class="settings-empty">Selecciona una canción base y una variante para ver la unión.</p>';
+        return;
+      }
+      if (settingsTrackSourceKey(base) === settingsTrackSourceKey(variant)) {
+        container.innerHTML = '<p class="settings-merge-warning">Seleccionaste el mismo registro en ambos lados. Elige dos variantes distintas.</p>';
+        return;
+      }
+      if (settingsTrackFingerprint(base) === settingsTrackFingerprint(variant)) {
+        container.innerHTML = '<p class="settings-accepted-note">Estas variantes ya comparten título y créditos normalizados; sus reproducciones ya se agrupan.</p>';
+        return;
+      }
+
+      const override = trackMergeOverride(base, variant);
+      if (!override) {
+        container.innerHTML = '<p class="settings-merge-warning">La canción base necesita un título y al menos un artista principal.</p>';
+        return;
+      }
+      container.innerHTML = `
+        <div class="settings-track-merge-preview">
+          <div class="panel-header"><div><h4>Vista previa de la unión</h4><p>${formatNumber(base.play_count + variant.play_count)} reproducciones en total</p></div></div>
+          <strong>${escapeHtml(base.title)}</strong>
+          <div class="settings-credits">
+            ${override.artists.map(name => `<span class="settings-credit">${escapeHtml(name)} · principal</span>`).join("")}
+            ${override.featuringArtists.map(name => `<span class="settings-credit" data-role="featuring">${escapeHtml(name)} · featuring</span>`).join("")}
+          </div>
+          <button class="primary-button" type="button" data-settings-action="merge-selected-tracks">Añadir unión al borrador</button>
+        </div>
+      `;
+    }
+
+    async function searchTrackMerge(side, term, revision) {
+      const query = new URLSearchParams({ search: term, limit: "25", offset: "0" });
+      const result = await settingsFetch("/tracks", { query: query.toString() });
+      if (revision !== settingsTrackMergeSearchRevision[side]) return;
+      settingsTrackMergeLoading[side] = false;
+      settingsTrackMergeResults[side] = result.items;
+      renderTrackMergeSearch(side);
+    }
+
+    function mergeSelectedTracks() {
+      const base = settingsTrackMergeSelection.base;
+      const variant = settingsTrackMergeSelection.variant;
+      if (!base || !variant) return;
+      if (settingsTrackSourceKey(base) === settingsTrackSourceKey(variant)) {
+        throw new Error("Selecciona dos registros distintos.");
+      }
+      if (settingsTrackFingerprint(base) === settingsTrackFingerprint(variant)) {
+        setSettingsStatus("Estas canciones ya se agrupan con los créditos actuales.", "ready");
+        return;
+      }
+
+      const override = trackMergeOverride(base, variant);
+      if (!override) {
+        throw new Error("La canción base necesita un título y al menos un artista principal.");
+      }
+      for (const track of [base, variant]) {
+        upsertTrackOverride({
+          raw_artist: track.raw_artist,
+          raw_title: track.raw_title,
+          title: override.title,
+          artists: override.artists
+        });
+      }
+      settingsTrackMergeSelection = { base: null, variant: null };
+      renderTrackMergeSearch("base");
+      renderTrackMergeSearch("variant");
+      renderTrackMergeSummary();
+      setSettingsStatus(
+        `Unión añadida al borrador: ${formatNumber(base.play_count + variant.play_count)} reproducciones. Guarda, previsualiza y aplica para actualizar las estadísticas.`,
+        "draft"
+      );
+    }
+
     function renderSettings() {
       renderSettingsSummary();
       renderSettingsRuleLists();
@@ -2694,6 +2863,20 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         settingsDirty = false;
         settingsEditingReviewId = null;
         clearSettingsPreview();
+        clearTimeout(settingsTrackMergeSearchTimers.base);
+        clearTimeout(settingsTrackMergeSearchTimers.variant);
+        settingsTrackMergeResults = { base: [], variant: [] };
+        settingsTrackMergeSelection = { base: null, variant: null };
+        settingsTrackMergeLoading = { base: false, variant: false };
+        settingsTrackMergeSearchRevision = {
+          base: settingsTrackMergeSearchRevision.base + 1,
+          variant: settingsTrackMergeSearchRevision.variant + 1
+        };
+        document.getElementById("settings-merge-base-search").value = "";
+        document.getElementById("settings-merge-variant-search").value = "";
+        renderTrackMergeSearch("base");
+        renderTrackMergeSearch("variant");
+        renderTrackMergeSummary();
         renderSettings();
         await loadSettingsReviews();
         await loadSettingsEnrichmentReviews();
@@ -3160,7 +3343,15 @@ ed_at: new Date().toISOString(),
       const index = Number(button.dataset.index);
       const trackId = Number(button.dataset.trackId);
       const enrichmentReviewId = Number(button.dataset.reviewId);
-      if (action === "add-known-artist") {
+      if (action === "select-track-merge") {
+        const side = button.dataset.side;
+        if (side !== "base" && side !== "variant") return;
+        settingsTrackMergeSelection[side] = settingsTrackMergeResults[side][index] || null;
+        renderTrackMergeSearch(side);
+        renderTrackMergeSummary();
+      } else if (action === "merge-selected-tracks") {
+        mergeSelectedTracks();
+      } else if (action === "add-known-artist") {
         addRule("known_artists", "");
       } else if (action === "add-alias") {
         addRule("artist_aliases", { alias: "", canonical: "" });
@@ -3498,6 +3689,27 @@ ed_at: new Date().toISOString(),
           }
           searchSettingsTracks(term).catch(error => {
             setSettingsStatus(error instanceof Error ? error.message : "No se pudieron buscar canciones.", "error");
+          });
+        }, 250);
+      } else if (target.id === "settings-merge-base-search" || target.id === "settings-merge-variant-search") {
+        const side = target.id === "settings-merge-base-search" ? "base" : "variant";
+        clearTimeout(settingsTrackMergeSearchTimers[side]);
+        const term = target.value.trim();
+        const revision = ++settingsTrackMergeSearchRevision[side];
+        settingsTrackMergeResults[side] = [];
+        settingsTrackMergeSelection[side] = null;
+        settingsTrackMergeLoading[side] = term.length >= 2;
+        renderTrackMergeSearch(side);
+        renderTrackMergeSummary();
+        settingsTrackMergeSearchTimers[side] = setTimeout(() => {
+          if (term.length < 2) {
+            return;
+          }
+          searchTrackMerge(side, term, revision).catch(error => {
+            if (revision !== settingsTrackMergeSearchRevision[side]) return;
+            settingsTrackMergeLoading[side] = false;
+            renderTrackMergeSearch(side);
+            setSettingsStatus(error instanceof Error ? error.message : "No se pudieron buscar canciones para unir.", "error");
           });
         }, 250);
       } else if (target.id === "settings-review-search") {
