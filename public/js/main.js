@@ -1561,7 +1561,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       renderStatCardsUi(containerId, entries, openEntityProfile);
     }
 
-    function renderCurrentYearRecap(summary, year) {
+    function renderCurrentYearRecap(summary, year, highlights) {
       document.getElementById("current-year-title").textContent = `Recap ${year}`;
       const entries = [
         ["Reproducciones", formatNumber(summary.total_plays)],
@@ -1569,12 +1569,263 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         ["Artistas únicos", formatNumber(summary.unique_artists)],
         ["Canciones únicas", formatNumber(summary.unique_tracks)],
         ["Álbumes", formatNumber(summary.unique_albums)],
-        ["Media por día activo", `${formatDecimal(summary.average_plays_per_active_day)} reproducciones`]
+        ["Media por día activo", `${formatDecimal(summary.average_plays_per_active_day)} reproducciones`],
+        ["Artista más escuchado", summary.top_artist?.name, {
+          profile: "artist",
+          item: summary.top_artist
+        }],
+        ["Canción más escuchada", summary.top_track?.title, {
+          profile: "track",
+          item: summary.top_track
+        }],
+        ["Álbum más escuchado", summary.top_album?.album, {
+          profile: "album",
+          item: summary.top_album
+        }],
+        ["Primera reproducción", formatDateTime(summary.first_play)],
+        ["Última reproducción", formatDateTime(summary.last_play)],
+        ["Artista nuevo más escuchado", highlights?.new_artists?.[0]?.name, {
+          profile: "artist",
+          item: { name: highlights?.new_artists?.[0]?.name }
+        }],
+        ["Canción nueva más escuchada", highlights?.new_tracks?.[0]?.title, {
+          profile: "track",
+          item: highlights?.new_tracks?.[0]
+        }]
       ];
       if (!Number(summary.total_plays)) {
         entries.unshift(["Estado del año", "Aún no hay reproducciones"]);
       }
       renderStatCards("current-year-summary", entries);
+    }
+
+    function renderAnnualRecapHighlights(highlights, year) {
+      const container = document.getElementById("annual-recap-highlights");
+      container.replaceChildren();
+
+      function createPanel(title, caption, rows, renderRow, emptyMessage) {
+        const panel = document.createElement("article");
+        panel.className = "panel annual-recap-panel";
+        const header = document.createElement("div");
+        header.className = "panel-header";
+        const heading = document.createElement("div");
+        const titleElement = document.createElement("h3");
+        titleElement.textContent = title;
+        const captionElement = document.createElement("p");
+        captionElement.textContent = caption;
+        heading.append(titleElement, captionElement);
+        header.append(heading);
+        panel.append(header);
+
+        if (!rows.length) {
+          const empty = document.createElement("p");
+          empty.className = "annual-recap-empty";
+          empty.textContent = emptyMessage;
+          panel.append(empty);
+        } else {
+          const list = document.createElement("ol");
+          list.className = "annual-recap-list";
+          rows.forEach((row, index) => {
+            list.append(renderRow(row, index));
+          });
+          panel.append(list);
+        }
+        return panel;
+      }
+
+      function createRow(label, detail) {
+        const row = document.createElement("li");
+        row.className = "annual-recap-row";
+        const name = document.createElement("span");
+        name.className = "annual-recap-name";
+        name.textContent = label;
+        const value = document.createElement("span");
+        value.className = "annual-recap-detail";
+        value.textContent = detail;
+        row.append(name, value);
+        return row;
+      }
+
+      const newArtists = highlights?.new_artists || [];
+      container.append(createPanel(
+        "Artistas nuevos que más escuchaste",
+        `Artistas cuya primera reproducción registrada fue en ${year}.`,
+        newArtists,
+        item => {
+          const row = document.createElement("li");
+          row.className = "annual-recap-row";
+          const name = document.createElement("span");
+          name.className = "annual-recap-name";
+          const link = createEntityLink(
+            "artist",
+            { name: item.name },
+            item.name,
+            openEntityProfile,
+            { inline: true },
+          );
+          if (link) name.append(link);
+          else name.textContent = item.name;
+          const detail = document.createElement("span");
+          detail.className = "annual-recap-detail";
+          detail.textContent = `${formatNumber(item.plays)} reproducciones · ${formatDate(item.first_day)}`;
+          row.append(name, detail);
+          return row;
+        },
+        "No aparecen artistas nuevos este año.",
+      ));
+
+      const growingArtists = highlights?.growing_artists || [];
+      container.append(createPanel(
+        "Artistas con mayor crecimiento",
+        "Más reproducciones que el año anterior; ordenados por aumento absoluto.",
+        growingArtists,
+        item => {
+          const row = document.createElement("li");
+          row.className = "annual-recap-row";
+          const name = document.createElement("span");
+          name.className = "annual-recap-name";
+          const link = createEntityLink(
+            "artist",
+            { name: item.name },
+            item.name,
+            openEntityProfile,
+            { inline: true },
+          );
+          if (link) name.append(link);
+          else name.textContent = item.name;
+          const detail = document.createElement("span");
+          detail.className = "annual-recap-detail";
+          detail.textContent = `+${formatNumber(item.increase)} · ${formatDecimal(item.growth_percent)}% (${formatNumber(item.previous_plays)} → ${formatNumber(item.plays)})`;
+          row.append(name, detail);
+          return row;
+        },
+        "No hubo artistas con más reproducciones que el año anterior.",
+      ));
+
+      const newTracks = highlights?.new_tracks || [];
+      container.append(createPanel(
+        "Canciones nuevas más escuchadas",
+        `Canciones que aparecieron por primera vez en tu historial durante ${year}.`,
+        newTracks,
+        item => {
+          const row = document.createElement("li");
+          row.className = "annual-recap-row";
+          const name = document.createElement("span");
+          name.className = "annual-recap-name";
+          const link = createEntityLink(
+            "track",
+            { title: item.title, artists: item.artists },
+            item.title,
+            openEntityProfile,
+            { inline: true },
+          );
+          if (link) name.append(link);
+          else name.textContent = item.title;
+          const detail = document.createElement("span");
+          detail.className = "annual-recap-detail";
+          detail.textContent = `${formatNumber(item.plays)} reproducciones · ${formatArtists(item.artists)}`;
+          row.append(name, detail);
+          return row;
+        },
+        "No aparecen canciones nuevas este año.",
+      ));
+
+      const titleWords = highlights?.title_words || [];
+      container.append(createPanel(
+        "Palabras que más se repiten en tus canciones",
+        "Palabras en los títulos; se excluyen artículos comunes y etiquetas como “remix”.",
+        titleWords,
+        item => createRow(
+          item.word,
+          `${formatNumber(item.tracks)} canciones · ${formatNumber(item.plays)} reproducciones`,
+        ),
+        "No hay suficientes títulos para encontrar palabras destacadas.",
+      ));
+
+      const moments = highlights?.moments || {};
+      const weekdayNames = [
+        "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"
+      ];
+      const peakMonth = moments.peak_month
+        ? new Date(`${moments.peak_month}T12:00:00`).toLocaleDateString(
+          "es-ES",
+          { month: "long", year: "numeric" },
+        )
+        : "—";
+      const momentRows = [
+        {
+          label: "Primera reproducción",
+          value: formatDateTime(moments.first_play),
+          track: moments.first_track,
+          artists: moments.first_artists
+        },
+        {
+          label: "Última reproducción",
+          value: formatDateTime(moments.last_play),
+          track: moments.last_track,
+          artists: moments.last_artists
+        },
+        {
+          label: "Día más activo",
+          value: moments.peak_day
+            ? `${formatDate(moments.peak_day)} · ${formatNumber(moments.peak_day_plays)} reproducciones`
+            : "—"
+        },
+        {
+          label: "Mes más activo",
+          value: moments.peak_month
+            ? `${peakMonth} · ${formatNumber(moments.peak_month_plays)} reproducciones`
+            : "—"
+        },
+        {
+          label: "Hora más escuchada",
+          value: moments.peak_hour == null
+            ? "—"
+            : `${String(moments.peak_hour).padStart(2, "0")}:00 · ${formatNumber(moments.peak_hour_plays)} reproducciones`
+        },
+        {
+          label: "Día de la semana favorito",
+          value: moments.peak_weekday == null
+            ? "—"
+            : `${weekdayNames[moments.peak_weekday - 1]} · ${formatNumber(moments.peak_weekday_plays)} reproducciones`
+        },
+        {
+          label: "Racha más larga",
+          value: `${formatNumber(moments.longest_streak)} días seguidos`
+        }
+      ];
+      const momentsPanel = createPanel(
+        "Momentos del año",
+        "Fechas, canciones y hábitos que marcaron tu año.",
+        momentRows,
+        item => {
+          const row = document.createElement("li");
+          row.className = "annual-recap-row annual-recap-moment";
+          const label = document.createElement("span");
+          label.className = "annual-recap-name";
+          label.textContent = item.label;
+          const detail = document.createElement("span");
+          detail.className = "annual-recap-detail";
+          detail.textContent = item.value;
+          row.append(label, detail);
+          if (item.track) {
+            const track = document.createElement("span");
+            track.className = "annual-recap-track";
+            const link = createEntityLink(
+              "track",
+              { title: item.track, artists: item.artists },
+              item.track,
+              openEntityProfile,
+              { inline: true },
+            );
+            if (link) track.append(link);
+            row.append(track);
+          }
+          return row;
+        },
+        "No hay reproducciones registradas este año.",
+      );
+      container.append(momentsPanel);
     }
 
     function renderOverallSummary(summary) {
@@ -3284,10 +3535,12 @@ ed_at: new Date().toISOString(),
         let history;
         let year;
         let currentYear;
+        let yearHighlights;
         if (bootstrap?.report) {
           yearRecap = bootstrap.recap;
           overall = bootstrap.overallSummary;
           history = bootstrap.report.history;
+          yearHighlights = bootstrap.yearHighlights;
           year = updateYearSelect(
             "recap-year",
             yearRecap.map(item => String(item.year)),
@@ -3302,11 +3555,15 @@ ed_at: new Date().toISOString(),
           ]);
           const years = [...new Set(yearRecap.map(item => String(item.year)))];
           year = updateYearSelect("recap-year", years, { preferCurrent: true });
-          currentYear = await request("summary", yearRangeParams(year), { refresh });
+          [currentYear, yearHighlights] = await Promise.all([
+            request("summary", yearRangeParams(year), { refresh }),
+            request("yearly-highlights", yearRangeParams(year), { refresh })
+          ]);
         }
         if (revision !== reportRevision) return;
         renderOverallSummary(overall);
-        renderCurrentYearRecap(currentYear, year);
+        renderCurrentYearRecap(currentYear, year, yearHighlights);
+        renderAnnualRecapHighlights(yearHighlights, year);
         renderYearRecap(yearRecap);
         tablePageOffsets.set("report-history-table", 0);
         reportHistoryRows = history;
@@ -3707,6 +3964,13 @@ ed_at: new Date().toISOString(),
       const title = document.getElementById("current-year-title").textContent;
       const lines = [...document.querySelectorAll("#current-year-summary .stat-card")]
         .map(card => `${card.querySelector("span").textContent}: ${card.querySelector("strong").textContent}`);
+      for (const panel of document.querySelectorAll("#annual-recap-highlights .annual-recap-panel")) {
+        const heading = panel.querySelector("h3")?.textContent;
+        const rows = [...panel.querySelectorAll(".annual-recap-row")]
+          .slice(0, 3)
+          .map(row => row.textContent.trim());
+        if (heading && rows.length) lines.push(`${heading}: ${rows.join("; ")}`);
+      }
       const text = `${title}\n${lines.join("\n")}`;
       try {
         if (navigator.share) {

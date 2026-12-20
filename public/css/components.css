@@ -141,6 +141,18 @@
     .report-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); margin-bottom: var(--space-3); }
     .report-meta { margin-left: auto; color: var(--muted); font-size: var(--fs-sm); }
     .report-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: var(--space-2); }
+    .annual-recap-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); align-items: start; gap: var(--space-3); margin-top: var(--space-3); }
+    .annual-recap-panel { min-width: 0; padding: var(--space-4); box-shadow: none; }
+    .annual-recap-panel .panel-header { margin-bottom: var(--space-3); }
+    .annual-recap-panel .panel-header h3 { margin: 0; font-size: var(--fs-md); }
+    .annual-recap-panel .panel-header p { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--fs-xs); }
+    .annual-recap-list { display: grid; gap: var(--space-2); margin: 0; padding-left: 1.5rem; }
+    .annual-recap-row { min-width: 0; padding-left: var(--space-1); }
+    .annual-recap-name, .annual-recap-detail, .annual-recap-track { display: block; overflow-wrap: anywhere; }
+    .annual-recap-name { font-size: var(--fs-sm); font-weight: 600; }
+    .annual-recap-detail, .annual-recap-track, .annual-recap-empty { margin-top: var(--space-1); color: var(--muted); font-size: var(--fs-xs); }
+    .annual-recap-track { color: var(--text); }
+    .annual-recap-moment { list-style-type: disc; }
     #enrichment-duration-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .stat-card { min-width: 0; min-height: 80px; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); }
     .stat-label { display: block; color: var(--muted); font-size: var(--fs-xs); }

@@ -32,6 +32,7 @@ from core.stats_sql import (
     get_summary,
     get_timeline,
     get_top,
+    get_yearly_highlights,
     get_yearly_recap,
     resolve_date_range,
 )
@@ -183,6 +184,65 @@ def test_yearly_recap_reads_precomputed_period_reports() -> None:
     assert "from public.period_report as pr" in cursor.query
     assert "where pr.period = 'year'" in cursor.query
     assert cursor.params == ()
+
+
+def test_yearly_highlights_include_new_items_growth_words_and_moments() -> None:
+    date_range = resolve_date_range(
+        "all",
+        date(2025, 1, 1),
+        date(2025, 12, 31),
+        "UTC",
+    )
+    assert date_range is not None
+    expected = {
+        "year": 2025,
+        "new_artists": [{"name": "Artista nuevo", "plays": 12}],
+        "growing_artists": [{"name": "Artista en crecimiento", "increase": 8}],
+        "new_tracks": [{"title": "Canción nueva", "plays": 7}],
+        "title_words": [{"word": "noche", "tracks": 3}],
+        "moments": {"longest_streak": 4},
+    }
+    cursor = ResultCursor(
+        [
+            expected["new_artists"],
+            expected["growing_artists"],
+            expected["new_tracks"],
+            expected["title_words"],
+            expected["moments"],
+        ]
+    )
+
+    assert get_yearly_highlights(cursor, date_range) == expected
+
+    assert len(cursor.statements) == 5
+    growth_query, growth_params = cursor.statements[1]
+    assert "where years.previous_plays > 0" in growth_query
+    assert growth_params == (
+        date(2024, 1, 1),
+        date(2025, 1, 1),
+        date(2025, 1, 1),
+        date(2026, 1, 1),
+        date(2024, 1, 1),
+        date(2026, 1, 1),
+    )
+    moments_query, moments_params = cursor.statements[-1]
+    assert "longest_streak" in moments_query
+    assert moments_params == (
+        date_range.start,
+        date_range.end_exclusive,
+        date_range.start,
+        date_range.end_exclusive,
+        date(2025, 1, 1),
+        date(2026, 1, 1),
+        date(2025, 1, 1),
+        date(2026, 1, 1),
+        date(2025, 1, 1),
+        date(2026, 1, 1),
+        date(2025, 1, 1),
+        date(2026, 1, 1),
+        date(2025, 1, 1),
+        date(2026, 1, 1),
+    )
 
 
 def test_season_reports_keep_astronomical_date_windows() -> None:
@@ -1098,11 +1158,11 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
 def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.8")
-        script = client.get("/js/main.js?v=6.14")
+        styles = client.get("/css/main.css?v=6.9")
+        script = client.get("/js/main.js?v=6.15")
 
-    assert 'href="/css/main.css?v=6.8"' in response.text
-    assert 'src="/js/main.js?v=6.14"' in response.text
+    assert 'href="/css/main.css?v=6.9"' in response.text
+    assert 'src="/js/main.js?v=6.15"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -1129,12 +1189,12 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.8")
-        script = client.get("/js/main.js?v=6.14")
+        styles = client.get("/css/main.css?v=6.9")
+        script = client.get("/js/main.js?v=6.15")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/css/main.css?v=6.8"' in response.text
-    assert 'src="/js/main.js?v=6.14"' in response.text
+    assert 'href="/css/main.css?v=6.9"' in response.text
+    assert 'src="/js/main.js?v=6.15"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
@@ -1155,7 +1215,7 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
 
 def test_dashboard_css_modules_are_served() -> None:
     with TestClient(app) as client:
-        main_css = client.get("/css/main.css?v=6.8")
+        main_css = client.get("/css/main.css?v=6.9")
         css_modules = [
             client.get(f"/css/{name}?v=6.2")
             for name in (
@@ -1171,7 +1231,7 @@ def test_dashboard_css_modules_are_served() -> None:
     assert all(response.status_code == 200 for response in css_modules)
     assert all(response.headers["content-type"].startswith("text/css") for response in css_modules)
     assert '@import url("/css/tokens.css?v=6.2")' in main_css.text
-    assert '@import url("/css/components.css?v=6.5")' in main_css.text
+    assert '@import url("/css/components.css?v=6.6")' in main_css.text
     assert "max-height: calc(100vh - 28px); overflow: hidden;" in css_modules[3].text
 
 
@@ -1254,7 +1314,7 @@ def test_health_is_public_and_database_errors_are_generic(monkeypatch) -> None:
     [
         ("summary", "?range=30d&by=week", {"summary", "timeline", "artists", "tracks", "albums", "recent"}),
         ("habits", "?range=30d", {"summary", "activity", "records", "recap", "calendar", "streaks", "sessions", "marathons"}),
-        ("history", "?period=week&leader_period=month", {"summary", "recap", "overallSummary", "comparisons", "milestones", "marathons", "quality", "inactiveArtists", "lifecycle", "periodLeaders", "report"}),
+        ("history", "?period=week&leader_period=month", {"summary", "recap", "yearHighlights", "overallSummary", "comparisons", "milestones", "marathons", "quality", "inactiveArtists", "lifecycle", "periodLeaders", "report"}),
     ],
 )
 def test_bootstrap_view_batches_reads_into_one_database_operation(
@@ -1267,6 +1327,7 @@ def test_bootstrap_view_batches_reads_into_one_database_operation(
     monkeypatch.setattr(application, "load_active_rules", lambda cursor: {})
     monkeypatch.setattr(application, "get_summary", lambda *args: {"total_plays": 1})
     monkeypatch.setattr(application, "get_yearly_recap", lambda *args: [{"year": 2025}])
+    monkeypatch.setattr(application, "get_yearly_highlights", lambda *args: {})
     monkeypatch.setattr(application, "get_data_quality", lambda *args: {})
     monkeypatch.setattr(application, "get_comparisons", lambda *args: {})
     monkeypatch.setattr(application, "get_milestones", lambda *args: {})
@@ -1302,3 +1363,36 @@ def test_bootstrap_view_batches_reads_into_one_database_operation(
     assert response.status_code == 200
     assert expected_keys <= response.json().keys()
     assert len(calls) == 1
+
+
+def test_yearly_highlights_endpoint_requires_a_full_year(monkeypatch) -> None:
+    import app as application
+
+    monkeypatch.setenv("APP_API_KEY", "test-key")
+    monkeypatch.setattr(application, "_timezone_name", lambda: "UTC")
+    monkeypatch.setattr(
+        application,
+        "_query_database",
+        lambda operation: operation(object()),
+    )
+    requested_ranges = []
+
+    def highlights(cursor, date_range):
+        requested_ranges.append(date_range)
+        return {"year": date_range.start.year}
+
+    monkeypatch.setattr(application, "get_yearly_highlights", highlights)
+    with TestClient(app) as client:
+        incomplete = client.get(
+            "/api/yearly-highlights?from=2025-02-01&to=2025-12-31",
+            headers={"X-API-Key": "test-key"},
+        )
+        complete = client.get(
+            "/api/yearly-highlights?from=2025-01-01&to=2025-12-31",
+            headers={"X-API-Key": "test-key"},
+        )
+
+    assert incomplete.status_code == 422
+    assert complete.status_code == 200
+    assert complete.json() == {"year": 2025}
+    assert len(requested_ranges) == 1

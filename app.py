@@ -21,8 +21,8 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from psycopg.rows import dict_row
-from psycopg_pool import ConnectionPool, PoolTimeout
 from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool, PoolTimeout
 
 from core.config import load_env_file
 from core.ingest import ingest_live_listens, parse_listen_payload
@@ -68,6 +68,7 @@ from core.stats_sql import (
     get_timeline,
     get_top,
     get_track_profile,
+    get_yearly_highlights,
     get_yearly_recap,
     resolve_date_range,
 )
@@ -117,6 +118,7 @@ _CACHEABLE_API_PATHS = {
     "summary",
     "timeline",
     "top",
+    "yearly-highlights",
 }
 
 
@@ -1007,6 +1009,10 @@ def bootstrap_view(
         return {
             "summary": overall_summary,
             "recap": year_recap,
+            "yearHighlights": get_yearly_highlights(
+                cursor,
+                selected_year_range,
+            ),
             "overallSummary": overall_summary,
             "comparisons": get_comparisons(cursor, timezone_name),
             "milestones": get_milestones(cursor),
@@ -1750,6 +1756,31 @@ def recap(
 ) -> list[dict[str, Any]]:
     return _query_database(
         lambda cursor: get_yearly_recap(cursor, date_range, _timezone_name())
+    )
+
+
+@app.get("/api/yearly-highlights", dependencies=[Depends(require_api_key)])
+def yearly_highlights(
+    date_range: Annotated[DateRange | None, Depends(get_date_range)],
+) -> dict[str, Any]:
+    if date_range is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Indica un año completo con los parámetros from y to.",
+        )
+    year = date_range.start.year
+    timezone = ZoneInfo(_timezone_name())
+    if (
+        date_range.start.date() != date(year, 1, 1)
+        or date_range.end_exclusive.astimezone(timezone).date()
+        != date(year + 1, 1, 1)
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="El rango del recap debe corresponder a un año calendario completo.",
+        )
+    return _query_database(
+        lambda cursor: get_yearly_highlights(cursor, date_range)
     )
 
 

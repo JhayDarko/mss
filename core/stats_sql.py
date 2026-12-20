@@ -1741,6 +1741,251 @@ order by ys.year desc
     return list(cursor.fetchall())
 
 
+def get_yearly_highlights(
+    cursor: Cursor[Any],
+    date_range: DateRange,
+) -> dict[str, Any]:
+    year_start = date_range.start.date()
+    year_end = date_range.end_exclusive.date()
+    previous_year_start = date(year_start.year - 1, 1, 1)
+
+    cursor.execute(
+        """
+with artist_first_plays as (
+    select artist_id, min(day) as first_day
+    from public.daily_artist
+    group by artist_id
+),
+year_artist_plays as (
+    select artist_id, sum(plays)::bigint as plays
+    from public.daily_artist
+    where day >= %s and day < %s
+    group by artist_id
+)
+select artist.name, year_plays.plays, first_plays.first_day
+from year_artist_plays as year_plays
+join artist_first_plays as first_plays using (artist_id)
+join public.artists as artist on artist.id = year_plays.artist_id
+where first_plays.first_day >= %s and first_plays.first_day < %s
+order by year_plays.plays desc, artist.name_key
+limit 5
+""",
+        (year_start, year_end, year_start, year_end),
+    )
+    new_artists = list(cursor.fetchall())
+
+    cursor.execute(
+        """
+with artist_years as (
+    select artist_id,
+           sum(plays) filter (
+               where day >= %s and day < %s
+           )::bigint as previous_plays,
+           sum(plays) filter (
+               where day >= %s and day < %s
+           )::bigint as current_plays
+    from public.daily_artist
+    where day >= %s and day < %s
+    group by artist_id
+)
+select artist.name, years.current_plays as plays,
+       years.previous_plays,
+       (years.current_plays - years.previous_plays)::bigint as increase,
+       round(
+           (years.current_plays - years.previous_plays)::numeric * 100
+           / years.previous_plays,
+           1
+       ) as growth_percent
+from artist_years as years
+join public.artists as artist on artist.id = years.artist_id
+where years.previous_plays > 0
+  and years.current_plays > years.previous_plays
+order by increase desc, years.current_plays desc, artist.name_key
+limit 5
+""",
+        (
+            previous_year_start,
+            year_start,
+            year_start,
+            year_end,
+            previous_year_start,
+            year_end,
+        ),
+    )
+    growing_artists = list(cursor.fetchall())
+
+    cursor.execute(
+        """
+with first_track_plays as (
+    select group_id, min(day) as first_day
+    from public.daily_group
+    group by group_id
+),
+year_track_plays as (
+    select group_id, sum(plays)::bigint as plays
+    from public.daily_group
+    where day >= %s and day < %s
+    group by group_id
+)
+select track_group.title, track_group.artist_names as artists,
+       year_plays.plays, first_plays.first_day
+from year_track_plays as year_plays
+join first_track_plays as first_plays using (group_id)
+join public.track_group on track_group.id = year_plays.group_id
+where first_plays.first_day >= %s and first_plays.first_day < %s
+order by year_plays.plays desc, lower(track_group.title),
+         track_group.artist_keys
+limit 5
+""",
+        (year_start, year_end, year_start, year_end),
+    )
+    new_tracks = list(cursor.fetchall())
+
+    cursor.execute(
+        """
+with year_track_plays as (
+    select group_id, sum(plays)::bigint as plays
+    from public.daily_group
+    where day >= %s and day < %s
+    group by group_id
+),
+title_words as (
+    select distinct year_plays.group_id, year_plays.plays,
+           lower(word.value) as word
+    from year_track_plays as year_plays
+    join public.track_group as track_group
+      on track_group.id = year_plays.group_id
+    cross join lateral regexp_split_to_table(
+        track_group.title,
+        '[^[:alnum:]]+'
+    ) as word(value)
+    where char_length(word.value) >= 3
+      and lower(word.value) not in (
+          'about', 'after', 'again', 'and', 'con', 'del', 'ella', 'feat',
+          'from', 'into', 'las', 'los', 'para', 'pero', 'por', 'que',
+          'remix', 'sobre', 'the', 'una', 'uno', 'with'
+      )
+)
+select word, count(*)::bigint as tracks, sum(plays)::bigint as plays
+from title_words
+group by word
+order by tracks desc, plays desc, word
+limit 5
+""",
+        (year_start, year_end),
+    )
+    title_words = list(cursor.fetchall())
+
+    cursor.execute(
+        """
+with first_listen as (
+    select p.played_at, track_group.title, track_group.artist_names
+    from public.plays as p
+    join public.track_group_map as mapping on mapping.track_id = p.track_id
+    join public.track_group
+      on track_group.id = mapping.group_id
+    where p.played_at >= %s and p.played_at < %s
+    order by p.played_at, p.id
+    limit 1
+),
+last_listen as (
+    select p.played_at, track_group.title, track_group.artist_names
+    from public.plays as p
+    join public.track_group_map as mapping on mapping.track_id = p.track_id
+    join public.track_group
+      on track_group.id = mapping.group_id
+    where p.played_at >= %s and p.played_at < %s
+    order by p.played_at desc, p.id desc
+    limit 1
+),
+peak_month as (
+    select date_trunc('month', day::timestamp)::date as month,
+           sum(plays)::bigint as plays
+    from public.daily_total
+    where day >= %s and day < %s
+    group by 1
+    order by plays desc, month
+    limit 1
+),
+peak_hour as (
+    select hour, sum(plays)::bigint as plays
+    from public.daily_hour
+    where day >= %s and day < %s
+    group by hour
+    order by plays desc, hour
+    limit 1
+),
+peak_weekday as (
+    select extract(isodow from day)::int as weekday,
+           sum(plays)::bigint as plays
+    from public.daily_total
+    where day >= %s and day < %s
+    group by 1
+    order by plays desc, weekday
+    limit 1
+),
+streak_groups as (
+    select day, day - row_number() over (order by day)::int as streak_group
+    from public.daily_total
+    where day >= %s and day < %s
+),
+streaks as (
+    select count(*)::bigint as days
+    from streak_groups
+    group by streak_group
+),
+peak_day as (
+    select day, plays
+    from public.daily_total
+    where day >= %s and day < %s
+    order by plays desc, day
+    limit 1
+)
+select
+    (select played_at from first_listen) as first_play,
+    (select title from first_listen) as first_track,
+    (select artist_names from first_listen) as first_artists,
+    (select played_at from last_listen) as last_play,
+    (select title from last_listen) as last_track,
+    (select artist_names from last_listen) as last_artists,
+    (select day from peak_day) as peak_day,
+    (select plays from peak_day) as peak_day_plays,
+    (select month from peak_month) as peak_month,
+    (select plays from peak_month) as peak_month_plays,
+    (select hour from peak_hour) as peak_hour,
+    (select plays from peak_hour) as peak_hour_plays,
+    (select weekday from peak_weekday) as peak_weekday,
+    (select plays from peak_weekday) as peak_weekday_plays,
+    coalesce((select max(days) from streaks), 0)::bigint as longest_streak
+""",
+        (
+            date_range.start,
+            date_range.end_exclusive,
+            date_range.start,
+            date_range.end_exclusive,
+            year_start,
+            year_end,
+            year_start,
+            year_end,
+            year_start,
+            year_end,
+            year_start,
+            year_end,
+            year_start,
+            year_end,
+        ),
+    )
+    moments = cursor.fetchone()
+    return {
+        "year": year_start.year,
+        "new_artists": new_artists,
+        "growing_artists": growing_artists,
+        "new_tracks": new_tracks,
+        "title_words": title_words,
+        "moments": moments,
+    }
+
+
 def get_new_artists(
     cursor: Cursor[Any],
     date_range: DateRange | None,
