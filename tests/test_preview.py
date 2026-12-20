@@ -547,7 +547,11 @@ def test_preview_merges_stos_demonios_repost_with_original_credits(
         ]
 
     assert len(tracks) == 1
-    assert json.loads(tracks[0]["artists"]) == ["Rojuu", "Sticky M.A."]
+    assert json.loads(tracks[0]["artists"]) == [
+        "Rojuu",
+        "Steve Lean",
+        "Sticky M.A.",
+    ]
     assert tracks[0]["play_count"] == "4"
     assert tracks[0]["raw_track_variants"] == "3"
     assert matches == []

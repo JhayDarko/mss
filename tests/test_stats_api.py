@@ -1098,11 +1098,11 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
 def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.5")
-        script = client.get("/js/main.js?v=6.11")
+        styles = client.get("/css/main.css?v=6.8")
+        script = client.get("/js/main.js?v=6.14")
 
-    assert 'href="/css/main.css?v=6.5"' in response.text
-    assert 'src="/js/main.js?v=6.11"' in response.text
+    assert 'href="/css/main.css?v=6.8"' in response.text
+    assert 'src="/js/main.js?v=6.14"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
     assert 'integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4"' in response.text
@@ -1129,12 +1129,12 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.5")
-        script = client.get("/js/main.js?v=6.11")
+        styles = client.get("/css/main.css?v=6.8")
+        script = client.get("/js/main.js?v=6.14")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/css/main.css?v=6.5"' in response.text
-    assert 'src="/js/main.js?v=6.11"' in response.text
+    assert 'href="/css/main.css?v=6.8"' in response.text
+    assert 'src="/js/main.js?v=6.14"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
@@ -1155,7 +1155,7 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
 
 def test_dashboard_css_modules_are_served() -> None:
     with TestClient(app) as client:
-        main_css = client.get("/css/main.css?v=6.5")
+        main_css = client.get("/css/main.css?v=6.8")
         css_modules = [
             client.get(f"/css/{name}?v=6.2")
             for name in (

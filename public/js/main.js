@@ -728,7 +728,11 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         let data;
         if (profile === "artist") {
           params.set("name", String(value));
-          data = await request("artist-profile", params);
+          data = await request(
+            "artist-profile",
+            params,
+            { skipPersistentCache: true },
+          );
           document.getElementById("profile-title").textContent = data.name || value;
           renderStatCards("profile-summary", [
             ["Reproducciones totales", formatNumber(data.plays)],
@@ -753,7 +757,11 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         } else if (profile === "track") {
           params.set("title", String(item.title || value));
           for (const artist of item.artists || []) params.append("artists", artist);
-          data = await request("track-profile", params);
+          data = await request(
+            "track-profile",
+            params,
+            { skipPersistentCache: true },
+          );
           document.getElementById("profile-title").textContent = data.title || value;
           renderStatCards("profile-summary", [
             ["Reproducciones totales", formatNumber(data.plays)],
@@ -778,7 +786,11 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
           ]);
         } else {
           params.set("name", String(item.album || value));
-          data = await request("album-profile", params);
+          data = await request(
+            "album-profile",
+            params,
+            { skipPersistentCache: true },
+          );
           document.getElementById("profile-title").textContent = data.album || value;
           renderStatCards("profile-summary", [
             ["Reproducciones totales", formatNumber(data.plays)],

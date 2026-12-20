@@ -137,3 +137,45 @@ test("persists responses, returns stale data immediately, and revalidates by ETa
   );
   assert.equal(otherAccountFetched, true);
 });
+
+test("skipPersistentCache fetches a fresh profile instead of returning stored data", async () => {
+  const indexedDBImpl = fakeIndexedDB();
+  const profileParams = new URLSearchParams({
+    range: "all",
+    name: "Rondodasosa"
+  });
+  const firstClient = createApiClient({
+    getApiKey: () => "account-one",
+    onUnauthorized() {},
+    fetchImpl: async () => new Response(
+      JSON.stringify({ top_tracks: [{ title: "ADERALL" }] }),
+    ),
+    indexedDBImpl,
+    cryptoImpl: webcrypto
+  });
+  await firstClient.request("artist-profile", profileParams);
+
+  let fetchCount = 0;
+  const secondClient = createApiClient({
+    getApiKey: () => "account-one",
+    onUnauthorized() {},
+    fetchImpl: async () => {
+      fetchCount += 1;
+      return new Response(
+        JSON.stringify({ top_tracks: [{ title: "Eurovision" }] }),
+      );
+    },
+    indexedDBImpl,
+    cryptoImpl: webcrypto
+  });
+
+  assert.deepEqual(
+    await secondClient.request(
+      "artist-profile",
+      profileParams,
+      { skipPersistentCache: true },
+    ),
+    { top_tracks: [{ title: "Eurovision" }] },
+  );
+  assert.equal(fetchCount, 1);
+});
