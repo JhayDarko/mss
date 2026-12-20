@@ -77,6 +77,10 @@ test("artist lists create a separate link for each artist and ignore blank entri
 
   const links = container.children.filter(child => child.tagName === "button");
   assert.deepEqual(links.map(link => link.textContent), ["Artist One", "Artist Two"]);
+  assert.deepEqual(
+    container.children.map(child => child.textContent),
+    ["Artist One", " · ", "Artist Two"]
+  );
   links.forEach(link => link.listeners.get("click")({ stopPropagation() {} }));
   assert.deepEqual(opened, [
     ["artist", { title: "Song", name: "Artist One" }, "Artist One"],

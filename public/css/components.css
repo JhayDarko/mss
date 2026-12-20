@@ -63,7 +63,7 @@
     .chart-data-details table { font-size: var(--fs-sm); }
     .chart-data-details th { position: sticky; top: 0; background: var(--surface); }
     .entity-link { display: flex; align-items: center; width: 100%; appearance: none; border: 0; min-height: 44px; padding: 0; background: transparent; color: var(--link); font: inherit; font-weight: 700; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
-    .entity-link.entity-link-inline { display: inline-flex; width: auto; min-height: 32px; padding-inline: .15em; vertical-align: middle; }
+    .entity-link.entity-link-inline { display: inline; width: auto; min-height: 0; padding: 0; vertical-align: baseline; }
     .entity-link.rank-title { min-height: calc(var(--touch-min) + var(--space-1)); }
     .entity-link:hover { color: var(--emerald-ink); text-decoration: underline; text-underline-offset: 3px; }
     .entity-profile-dialog { width: min(980px, calc(100vw - 28px)); max-height: calc(100vh - 28px); padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
