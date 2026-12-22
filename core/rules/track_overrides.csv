@@ -1,4 +1,4 @@
-raw_artist,raw_title,title,artists,album
+raw_artist,raw_title,title,artists,album,preserve_album_if_same_title
 N W C,Rojuu & Sticky M.A - Stos Demonios 💔 || LETRA,Stos Demonios,Rojuu|Steve Lean|Sticky M.A.
 "Rojuu & Sticky M.A","Stos Demonios 💔",Stos Demonios,Rojuu|Steve Lean|Sticky M.A.
 "Rojuu, Steve Lean y Sticky M.A.",Stos Demonios,Stos Demonios,Rojuu|Steve Lean|Sticky M.A.
@@ -86,3 +86,15 @@ yyy891,"En La BarriGa (feat. Virtual Flavor)","En La BarriGa (feat. Virtual Flav
 "Baby Gang y Bobo","Millionaire (con Guè)","Millionaire (feat. Guè)","Baby Gang|Bobo",
 "Yung Beef","Un Corazón y Una Flecha","Un Corazón y Una Flecha (feat. Saox)",Yung Beef,
 "Yung Beef","Un Corazón y Una Flecha (con Saox)","Un Corazón y Una Flecha (feat. Saox)",Yung Beef,
+Gloosito,"El Cartel ��","El Cartel",Gloosito,"Rich Til Gone"
+"3AM; KHEA",Aqui Sigo (Remix),Aquí Sigo (Remix),3am|Khea,
+"Artie 5ive; Rondodasosa",RED & BLUE,RED&BLUE,Artie 5ive|Rondodasosa,
+"D. Valentino; 17Beats",Rosa & Rojo,Rosa&Rojo,D. Valentino|17Beats,Rosa&Rojo,true
+"D. Valentino; Sneaky wh",[otra] noche +,(otra) noche +,D. Valentino|Sneaky wh,
+"Ill Quentin; Leston; 0-600",pobreniñarica.,pobreniñarica,ill quentin|Leston|0-600,pobreniñarica,true
+"Joe Arroyo",LA NOCHE 🌙,LA NOCHE,Joe Arroyo,
+"MDA y Jay Cas",dirty Diªnª,dirty Diªanª,MDA|Jay Cas,
+"MDA; Jay Cas",‎dirty Diªnª,dirty Diªanª,MDA|Jay Cas,
+"Playboi Carti","""2024""",2024,Playboi Carti,
+"Young Cister; Taiko",DEBI LLEVARTE FLORES,DEBÍ LLEVARTE FLORES,Young Cister|Taiko,
+"Yung Beef; Goa; Papi Trujillo; La Zowi; Kiid Favelas; Paul Marmota; Faberoa; Albany",Matame,Mátame,Yung Beef|Goa|Papi Trujillo|La Zowi|Kiid Favelas|Paul Marmota|Faberoa|Albany,

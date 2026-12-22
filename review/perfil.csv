@@ -1,12 +1,12 @@
 ﻿metric,value
-rows,109032
-date_min_local,2023-04-15T17:15:20-05:00
+rows,115410
+date_min_local,2023-03-30T19:12:41.791000-05:00
 date_max_local,2026-12-21T22:43:27-05:00
 invalid_artist_json_rows,0
 invalid_timestamp_rows,0
 rows_without_credits,0
-distinct_normalized_artists,2740
+distinct_normalized_artists,3120
 release_type_field_available,0
 source_field_available,0
-missing:album_normalizado,25619
+missing:album_normalizado,27692
 missing:album_original,1859

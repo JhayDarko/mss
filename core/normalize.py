@@ -20,6 +20,7 @@ class Rules:
     track_overrides: Mapping[
         tuple[str, str], tuple[str, tuple[str, ...], str | None]
     ]
+    preserve_album_if_same_title: frozenset[tuple[str, str]]
     aliases: Mapping[str, str]
     title_noise: tuple[Pattern[str], ...]
     album_noise: tuple[Pattern[str], ...]
@@ -134,18 +135,32 @@ def load_rules_from_contents(contents: Mapping[str, str]) -> Rules:
         )
         if row["raw_artist"]
     }
+    track_override_rows = _read_csv_content(
+        contents["track_overrides.csv"],
+        "track_overrides.csv",
+        ("raw_artist", "raw_title", "title", "artists"),
+        optional_headers=("album", "preserve_album_if_same_title"),
+    )
+    preserve_album_if_same_title: set[tuple[str, str]] = set()
+    for row in track_override_rows:
+        preserve_album = row["preserve_album_if_same_title"].casefold()
+        if preserve_album not in {"", "true", "false"}:
+            raise ValueError(
+                "track_overrides.csv contiene un valor inválido en "
+                "preserve_album_if_same_title."
+            )
+        if preserve_album == "true":
+            preserve_album_if_same_title.add(
+                _track_override_key(row["raw_artist"], row["raw_title"])
+            )
+
     track_overrides = {
         _track_override_key(row["raw_artist"], row["raw_title"]): (
             row["title"],
             tuple(artist.strip() for artist in row["artists"].split("|") if artist.strip()),
             row.get("album", "").strip() or None,
         )
-        for row in _read_csv_content(
-            contents["track_overrides.csv"],
-            "track_overrides.csv",
-            ("raw_artist", "raw_title", "title", "artists"),
-            optional_headers=("album",),
-        )
+        for row in track_override_rows
         if row["raw_artist"] and row["raw_title"] and row["title"] and row["artists"]
     }
     aliases = {
@@ -200,6 +215,7 @@ def load_rules_from_contents(contents: Mapping[str, str]) -> Rules:
         known_artists=known_artists,
         overrides=overrides,
         track_overrides=track_overrides,
+        preserve_album_if_same_title=frozenset(preserve_album_if_same_title),
         aliases=aliases,
         title_noise=tuple(pattern_groups["noise"]),
         album_noise=tuple(pattern_groups["album_noise"]),
@@ -543,7 +559,13 @@ def normalize_track(
     album_source = track_override[2] if track_override and track_override[2] else raw_album
     album, _ = _clean_title(_clean_text(album_source), rules)
     album = _tidy_title(_strip_patterns(album, rules.album_noise))
-    if not album or _title_comparison_key(album) == _title_comparison_key(title):
+    preserve_album = _track_override_key(source_artist, source_title) in (
+        rules.preserve_album_if_same_title
+    )
+    if not album or (
+        _title_comparison_key(album) == _title_comparison_key(title)
+        and not preserve_album
+    ):
         album = ""
 
     credits: list[tuple[str, str, int]] = []

@@ -61,6 +61,31 @@ def test_read_import_csv_preserves_repeated_plays_at_distinct_times(
     }
 
 
+def test_read_import_csv_preserves_subsecond_utc_times(tmp_path: Path) -> None:
+    csv_path = tmp_path / "fractional-times.csv"
+    first = export_row("1700000000", "Artist", "Song")
+    first["utc_time"] = "2023-11-14T22:13:20.100000+00:00"
+    second = export_row("1700000000", "Artist", "Song")
+    second["utc_time"] = "2023-11-14T22:13:20.900000+00:00"
+    write_export(csv_path, [first, second])
+
+    import_data = read_import_csv(csv_path)
+
+    assert import_data.rows_read == 2
+    assert import_data.track_counts == {("Artist", None, "Song"): 2}
+
+
+def test_read_import_csv_accepts_legacy_naive_utc_time(tmp_path: Path) -> None:
+    row = export_row("1700000000", "Artist", "Song")
+    row["utc_time"] = "2023-11-14 22:13:20"
+    csv_path = tmp_path / "naive-utc-time.csv"
+    write_export(csv_path, [row])
+
+    import_data = read_import_csv(csv_path)
+
+    assert import_data.rows_read == 1
+
+
 def test_read_import_csv_rejects_duplicate_play_timestamp_and_raw_track(
     tmp_path: Path,
 ) -> None:
@@ -74,6 +99,18 @@ def test_read_import_csv_rejects_duplicate_play_timestamp_and_raw_track(
     )
 
     with pytest.raises(ValueError, match="repite una reproducción"):
+        read_import_csv(csv_path)
+
+
+def test_read_import_csv_rejects_utc_time_that_disagrees_with_uts(
+    tmp_path: Path,
+) -> None:
+    row = export_row("1700000000", "Artist", "Song")
+    row["utc_time"] = "2023-11-14T22:13:21+00:00"
+    csv_path = tmp_path / "inconsistent-times.csv"
+    write_export(csv_path, [row])
+
+    with pytest.raises(ValueError, match="utc_time inválido o no coincide"):
         read_import_csv(csv_path)
 
 

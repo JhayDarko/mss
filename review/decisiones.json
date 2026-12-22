@@ -417,5 +417,127 @@
       "Millionaire": 31,
       "Un Corazón y Una Flecha": 31
     }
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "importacion",
+    "caso": "Historial de YouTube Music hasta el inicio del scrobbling",
+    "decision": "aplicar",
+    "origen": "reports/watch-history.csv",
+    "regla": {
+      "artist_separator": ";",
+      "track_overrides": [
+        {
+          "raw_artist": "Gloosito",
+          "raw_title": "El Cartel ��",
+          "title": "El Cartel",
+          "artists": ["Gloosito"],
+          "album": "Rich Til Gone"
+        }
+      ],
+      "deduplicacion": "Misma canción y créditos normalizados dentro de 5 segundos; coincidencias omitidas."
+    },
+    "intervalo_local": {
+      "desde": "2023-03-30T19:12:41.791000-05:00",
+      "hasta": "2025-12-29T23:50:43.922000-05:00"
+    },
+    "filas_analizadas": 6392,
+    "duplicadas_omitidas": 14,
+    "reproducciones_importadas": 6378,
+    "titulos_reparados": 5,
+    "nuevos_grupos_con_variantes_de_titulo_pendientes": 29
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "normalizacion_titulos",
+    "caso": "Diez variantes de títulos aprobadas después de importar YouTube Music",
+    "decision": "aplicar",
+    "reglas": {
+      "track_overrides": [
+        {
+          "raw_artist": "3AM; KHEA",
+          "raw_title": "Aqui Sigo (Remix)",
+          "title": "Aquí Sigo (Remix)",
+          "artists": ["3am", "Khea"]
+        },
+        {
+          "raw_artist": "Artie 5ive; Rondodasosa",
+          "raw_title": "RED & BLUE",
+          "title": "RED&BLUE",
+          "artists": ["Artie 5ive", "Rondodasosa"]
+        },
+        {
+          "raw_artist": "D. Valentino; 17Beats",
+          "raw_title": "Rosa & Rojo",
+          "title": "Rosa&Rojo",
+          "artists": ["D. Valentino", "17Beats"],
+          "album": "Rosa&Rojo",
+          "preserve_album_if_same_title": true
+        },
+        {
+          "raw_artist": "D. Valentino; Sneaky wh",
+          "raw_title": "[otra] noche +",
+          "title": "(otra) noche +",
+          "artists": ["D. Valentino", "Sneaky wh"]
+        },
+        {
+          "raw_artist": "Ill Quentin; Leston; 0-600",
+          "raw_title": "pobreniñarica.",
+          "title": "pobreniñarica",
+          "artists": ["ill quentin", "Leston", "0-600"],
+          "album": "pobreniñarica",
+          "preserve_album_if_same_title": true
+        },
+        {
+          "raw_artist": "Joe Arroyo",
+          "raw_title": "LA NOCHE 🌙",
+          "title": "LA NOCHE",
+          "artists": ["Joe Arroyo"]
+        },
+        {
+          "raw_artist": "MDA y Jay Cas",
+          "raw_title": "dirty Diªnª",
+          "title": "dirty Diªanª",
+          "artists": ["MDA", "Jay Cas"]
+        },
+        {
+          "raw_artist": "MDA; Jay Cas",
+          "raw_title": "\u200edirty Diªnª",
+          "title": "dirty Diªanª",
+          "artists": ["MDA", "Jay Cas"]
+        },
+        {
+          "raw_artist": "Playboi Carti",
+          "raw_title": "\"2024\"",
+          "title": "2024",
+          "artists": ["Playboi Carti"]
+        },
+        {
+          "raw_artist": "Young Cister; Taiko",
+          "raw_title": "DEBI LLEVARTE FLORES",
+          "title": "DEBÍ LLEVARTE FLORES",
+          "artists": ["Young Cister", "Taiko"]
+        },
+        {
+          "raw_artist": "Yung Beef; Goa; Papi Trujillo; La Zowi; Kiid Favelas; Paul Marmota; Faberoa; Albany",
+          "raw_title": "Matame",
+          "title": "Mátame",
+          "artists": [
+            "Yung Beef",
+            "Goa",
+            "Papi Trujillo",
+            "La Zowi",
+            "Kiid Favelas",
+            "Paul Marmota",
+            "Faberoa",
+            "Albany"
+          ]
+        }
+      ]
+    },
+    "tracks_afectados": 12,
+    "plays_afectados": 39,
+    "albums_preservados": ["Rosa&Rojo", "pobreniñarica"],
+    "version_activa": 18
   }
 ]

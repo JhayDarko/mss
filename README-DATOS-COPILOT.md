@@ -32,6 +32,7 @@ Caso 3/10 · Alias de artista
 - Cada decisión se registra en `review/decisiones.json` (ver 7.2) con fecha, caso, opción elegida y reglas generadas.
 - Cada regla nueva lleva **test** (entrada → salida esperada) con los casos reales de este README.
 - Tras aplicar un lote, ejecuta `scripts/data_audit.py` y muestra **antes / después**.
+- Los álbumes que coinciden con el título se omiten por defecto; si la fuente confirma que el álbum debe conservarse, una regla individual de `track_overrides` puede activar `preserve_album_if_same_title`.
 
 ---
 

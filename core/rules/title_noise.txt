@@ -19,6 +19,7 @@ album_noise	\s*-\s*Single\s*$
 remix	\s*(?:[-–—]\s*)?(?:\(\s*(?:remix|rmx)\s*\)|\[\s*(?:remix|rmx)\s*\]|(?<!\w)(?:remix|rmx))\s*$
 artist_title	^\s*(?P<artists>.+?,.+?)\s+[-–—]\s+(?P<title>.+?)\s*$
 artist_separator	\s+e\s+
+artist_separator	\s*;\s*
 featuring	[\[(]\s*(?:con|feat(?:uring)?\.?|ft\.?)\s+(?P<names>[^)\]]+?)\s*[\])]\s*
 featuring	[\[(]\s*(?:feat(?:uring)?\.?|ft\.?)\s*\.\s*(?P<names>[^)\]]+?)\s*[\])]\s*
 featuring_with	[\[(]\s*with\s+(?P<names>[^)\]]+?)\s*[\])]\s*

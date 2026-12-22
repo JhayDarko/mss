@@ -6,6 +6,7 @@ import pytest
 
 from core.normalize import load_rules_from_contents, normalize_track
 from core.rule_documents import (
+    rule_document_from_contents,
     rule_document_from_directory,
     rule_document_to_contents,
 )
@@ -63,6 +64,37 @@ def test_track_override_album_round_trips_and_legacy_documents_remain_valid() ->
         row.pop("album", None)
     legacy_contents = rule_document_to_contents(document)
     assert "album" in legacy_contents["track_overrides.csv"].splitlines()[0]
+
+
+def test_track_override_can_preserve_album_when_it_matches_the_title() -> None:
+    document = rule_document_from_directory(RULES_DIRECTORY)
+    rosa_rojo = next(
+        row
+        for row in document["track_overrides"]
+        if row["raw_artist"] == "D. Valentino; 17Beats"
+        and row["raw_title"] == "Rosa & Rojo"
+    )
+    rosa_rojo["album"] = "Rosa&Rojo"
+    rosa_rojo["preserve_album_if_same_title"] = True
+
+    contents = rule_document_to_contents(document)
+    rules = load_rules_from_contents(contents)
+    result = normalize_track(
+        "D. Valentino; 17Beats",
+        "Rosa&Rojo",
+        "Rosa & Rojo",
+        rules,
+    )
+
+    assert result.title == "Rosa&Rojo"
+    assert result.album == "Rosa&Rojo"
+    round_trip = rule_document_from_contents(contents)
+    preserved = next(
+        row
+        for row in round_trip["track_overrides"]
+        if row["raw_title"] == "Rosa & Rojo"
+    )
+    assert preserved["preserve_album_if_same_title"] is True
 
 
 def test_rule_document_rejects_invalid_title_noise_regex() -> None:

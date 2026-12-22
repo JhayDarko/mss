@@ -82,6 +82,31 @@ def _parse_uts(value: str | None, line_number: int) -> tuple[int, datetime]:
     return epoch, played_at
 
 
+def _parse_play_time(
+    uts_value: str | None,
+    utc_time_value: str | None,
+    line_number: int,
+) -> tuple[int, datetime]:
+    epoch, played_at = _parse_uts(uts_value, line_number)
+    if not utc_time_value or not utc_time_value.strip():
+        return epoch, played_at
+
+    try:
+        precise_time = datetime.fromisoformat(utc_time_value.strip())
+        if precise_time.tzinfo is None:
+            precise_time = precise_time.replace(tzinfo=UTC)
+        elif precise_time.utcoffset() is None:
+            raise ValueError
+        precise_time = precise_time.astimezone(UTC)
+        if int(precise_time.timestamp()) != epoch:
+            raise ValueError
+    except (OverflowError, OSError, ValueError):
+        raise ValueError(
+            f"utc_time inválido o no coincide con uts en la línea {line_number}."
+        ) from None
+    return epoch, precise_time
+
+
 def read_import_csv(csv_path: Path | str) -> ImportData:
     """Validate the export before any database connection or write."""
     csv_path = Path(csv_path)
@@ -94,14 +119,16 @@ def read_import_csv(csv_path: Path | str) -> ImportData:
         reader = csv.DictReader(handle)
         for row in reader:
             line_number = reader.line_num
-            epoch, _ = _parse_uts(row.get("uts"), line_number)
+            _, played_at = _parse_play_time(
+                row.get("uts"), row.get("utc_time"), line_number
+            )
             track_key = _track_key(row)
             if track_key in (None, None, None):
                 raise ValueError(
                     f"Fila sin datos de canción en la línea {line_number}."
                 )
 
-            play_key = (epoch, track_key)
+            play_key = (played_at, track_key)
             if play_key in seen_plays:
                 raise ValueError(
                     "El CSV repite una reproducción con el mismo uts y tema "
@@ -139,7 +166,9 @@ def _copy_import_rows(cursor: psycopg.Cursor, csv_path: Path) -> None:
     ):
         reader = csv.DictReader(handle)
         for row in reader:
-            _, played_at = _parse_uts(row.get("uts"), reader.line_num)
+            _, played_at = _parse_play_time(
+                row.get("uts"), row.get("utc_time"), reader.line_num
+            )
             raw_artist, raw_album, raw_title = _track_key(row)
             copy.write_row(
                 (

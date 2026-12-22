@@ -148,6 +148,26 @@ def test_normalizes_unicode_to_nfc_without_dropping_symbols() -> None:
     ]
 
 
+def test_splits_semicolon_separated_artist_credits_and_preserves_known_names() -> None:
+    result = normalize_track(
+        "Simon & Garfunkel; 21 Savage; Young Nudy", None, "STEPBROTHERS", RULES
+    )
+
+    assert result.artists == [
+        ("Simon & Garfunkel", "primary", 0),
+        ("21 Savage", "primary", 1),
+        ("Young Nudy", "primary", 2),
+    ]
+
+
+def test_repairs_replacement_characters_in_el_cartel_title() -> None:
+    result = normalize_track("Gloosito", "Rich Til Gone", "El Cartel ��", RULES)
+
+    assert result.title == "El Cartel"
+    assert result.album == "Rich Til Gone"
+    assert result.artists == [("Gloosito", "primary", 0)]
+
+
 def test_normalizes_leading_dot_before_oniria_featuring_credit() -> None:
     result = normalize_track(
         "Ysy A",
@@ -598,6 +618,134 @@ def test_manual_track_overrides_unify_song_variants(
     assert {result.title for result in results} == {expected_title}
     assert all(result.artists == expected_artists for result in results)
     assert len({song_fingerprint(result) for result in results}) == 1
+
+
+@pytest.mark.parametrize(
+    ("raw_artist", "raw_title", "expected_title", "expected_artists"),
+    [
+        (
+            "Young Cister; Taiko",
+            "DEBI LLEVARTE FLORES",
+            "DEBÍ LLEVARTE FLORES",
+            [("Young Cister", "primary", 0), ("Taiko", "primary", 1)],
+        ),
+        (
+            "MDA y Jay Cas",
+            "dirty Diªnª",
+            "dirty Diªanª",
+            [("MDA", "primary", 0), ("Jay Cas", "primary", 1)],
+        ),
+        (
+            "MDA; Jay Cas",
+            "\u200edirty Diªnª",
+            "dirty Diªanª",
+            [("MDA", "primary", 0), ("Jay Cas", "primary", 1)],
+        ),
+        (
+            "Ill Quentin; Leston; 0-600",
+            "pobreniñarica.",
+            "pobreniñarica",
+            [
+                ("ill quentin", "primary", 0),
+                ("Leston", "primary", 1),
+                ("0-600", "primary", 2),
+            ],
+        ),
+        (
+            "D. Valentino; 17Beats",
+            "Rosa & Rojo",
+            "Rosa&Rojo",
+            [("D. Valentino", "primary", 0), ("17Beats", "primary", 1)],
+        ),
+        (
+            "D. Valentino; Sneaky wh",
+            "[otra] noche +",
+            "(otra) noche +",
+            [("D. Valentino", "primary", 0), ("Sneaky wh", "primary", 1)],
+        ),
+        (
+            "Joe Arroyo",
+            "LA NOCHE 🌙",
+            "LA NOCHE",
+            [("Joe Arroyo", "primary", 0)],
+        ),
+        (
+            "3AM; KHEA",
+            "Aqui Sigo (Remix)",
+            "Aquí Sigo (Remix)",
+            [("3am", "primary", 0), ("Khea", "primary", 1)],
+        ),
+        (
+            "Artie 5ive; Rondodasosa",
+            "RED & BLUE",
+            "RED&BLUE",
+            [("Artie 5ive", "primary", 0), ("Rondodasosa", "primary", 1)],
+        ),
+        (
+            "Playboi Carti",
+            '"2024"',
+            "2024",
+            [("Playboi Carti", "primary", 0)],
+        ),
+        (
+            "Yung Beef; Goa; Papi Trujillo; La Zowi; Kiid Favelas; Paul Marmota; Faberoa; Albany",
+            "Matame",
+            "Mátame",
+            [
+                ("Yung Beef", "primary", 0),
+                ("Goa", "primary", 1),
+                ("Papi Trujillo", "primary", 2),
+                ("La Zowi", "primary", 3),
+                ("Kiid Favelas", "primary", 4),
+                ("Paul Marmota", "primary", 5),
+                ("Faberoa", "primary", 6),
+                ("Albany", "primary", 7),
+            ],
+        ),
+    ],
+)
+def test_approved_youtube_title_corrections_preserve_credits(
+    raw_artist: str,
+    raw_title: str,
+    expected_title: str,
+    expected_artists: list[tuple[str, str, int]],
+) -> None:
+    result = normalize_track(raw_artist, None, raw_title, RULES)
+
+    assert result.title == expected_title
+    assert result.artists == expected_artists
+
+
+@pytest.mark.parametrize(
+    ("raw_artist", "raw_album", "raw_title", "expected_title", "expected_album"),
+    [
+        (
+            "D. Valentino; 17Beats",
+            "Rosa&Rojo",
+            "Rosa & Rojo",
+            "Rosa&Rojo",
+            "Rosa&Rojo",
+        ),
+        (
+            "Ill Quentin; Leston; 0-600",
+            "pobreniñarica",
+            "pobreniñarica.",
+            "pobreniñarica",
+            "pobreniñarica",
+        ),
+    ],
+)
+def test_approved_title_corrections_preserve_same_named_albums(
+    raw_artist: str,
+    raw_album: str,
+    raw_title: str,
+    expected_title: str,
+    expected_album: str,
+) -> None:
+    result = normalize_track(raw_artist, raw_album, raw_title, RULES)
+
+    assert result.title == expected_title
+    assert result.album == expected_album
 
 
 def test_baby_jose_override_sets_the_approved_album_and_credits() -> None:

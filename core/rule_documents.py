@@ -23,7 +23,7 @@ DEFAULT_COMMENTS = {
     "known_artists": ["# One protected artist name per line; longer names are matched first."],
     "title_noise": [
         "# Lines are tab-separated: kind<TAB>regular expression.",
-        "# Kinds: noise, remix, artist_title, featuring, producer, artist_producer, artist_noise.",
+        "# Kinds: noise, remix, artist_title, artist_separator, featuring, producer, artist_producer, artist_noise.",
     ],
 }
 
@@ -73,12 +73,18 @@ def rule_document_from_contents(contents: dict[str, str]) -> dict[str, Any]:
                     for artist in row["artists"].split("|")
                     if artist.strip()
                 ],
+                **(
+                    {"preserve_album_if_same_title": True}
+                    if row.get("preserve_album_if_same_title", "").casefold()
+                    == "true"
+                    else {}
+                ),
             }
             for row in _read_csv(
                 contents["track_overrides.csv"],
                 "track_overrides.csv",
                 ("raw_artist", "raw_title", "title", "artists"),
-                optional=("album",),
+                optional=("album", "preserve_album_if_same_title"),
             )
         ],
         "artist_aliases": _read_csv(
@@ -128,7 +134,7 @@ def rule_document_to_contents(document: dict[str, Any]) -> dict[str, str]:
         document["track_overrides"],
         "track_overrides",
         ("raw_artist", "raw_title", "title", "artists"),
-        optional=("album",),
+        optional=("album", "preserve_album_if_same_title"),
     )
     artist_aliases = _object_list(
         document["artist_aliases"], "artist_aliases", ("alias", "canonical")
@@ -187,7 +193,14 @@ def rule_document_to_contents(document: dict[str, Any]) -> dict[str, str]:
             ],
         ),
         "track_overrides.csv": _write_csv(
-            ("raw_artist", "raw_title", "title", "artists", "album"),
+            (
+                "raw_artist",
+                "raw_title",
+                "title",
+                "artists",
+                "album",
+                "preserve_album_if_same_title",
+            ),
             [
                 {
                     "raw_artist": row["raw_artist"],
@@ -197,6 +210,9 @@ def rule_document_to_contents(document: dict[str, Any]) -> dict[str, str]:
                         _string_list(row["artists"], "track_overrides.artists")
                     ),
                     "album": row["album"],
+                    "preserve_album_if_same_title": (
+                        "true" if row["preserve_album_if_same_title"] else ""
+                    ),
                 }
                 for row in track_overrides
             ],
@@ -292,9 +308,18 @@ def _object_list(
             raise ValueError(f"Una fila de {field} tiene campos ausentes o desconocidos.")
         converted: dict[str, Any] = {}
         for key in (*required, *optional):
-            item = row.get(key, "")
+            item = row.get(
+                key,
+                False if key == "preserve_album_if_same_title" else "",
+            )
             if key == "artists":
                 converted[key] = _string_list(item, f"{field}.{key}")
+            elif key == "preserve_album_if_same_title":
+                if not isinstance(item, bool):
+                    raise ValueError(
+                        f"{field}.{key} debe ser un valor booleano."
+                    )
+                converted[key] = item
             elif key in optional and isinstance(item, str):
                 converted[key] = item.strip()
             elif not isinstance(item, str) or not item.strip():

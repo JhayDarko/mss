@@ -1,26 +1,40 @@
 ﻿artist_a,artist_a_plays,artist_a_examples,artist_b,artist_b_plays,artist_b_examples,similarity,plays_ratio,excluded_if_coexisting
-Post Malone,814,Forever | Notice Me | Tommy Lee | rockstar,Postmalone,1,Better Now Remake (prod.HighPrixx),1.0,814.0,yes
-J.I.D,15,SIRENS l Z1RENZ,JID,90,Barry From Simpson | Down Bad | Fly Away | Stick,1.0,6.0,yes
-Pooh Shiesty,62,Back In Blood | Link Up | SoIcyBoyz 2 | Still Remember,PoohShiesty,1,Im Free,1.0,62.0,yes
-DP Beats,43,Castlevania | El Plugg (Intro) | Lil Uzi Vert - Cupid [ruff] | Lil Uzi Vert - Sad Hours,DPBEATS,1,ñññ snippet,1.0,43.0,yes
-A2 Anti,40,Eurovision,A2ANTI,1,MAKA,1.0,40.0,yes
-No-One,32,Idgaf,Noone,4,Idgaf,1.0,8.0,yes
-K-Sub,20,Sturm und drang,Ksub,3,Sturm und drang,1.0,6.67,yes
+Recycled J,1907,40 NOCHES | CASANOVA | SABE A CHICLE | TRISTE,RecycledJ,1,Tiempo,1.0,1907.0,yes
+Post Malone,820,Forever | Notice Me | Tommy Lee | rockstar,Postmalone,1,Better Now Remake (prod.HighPrixx),1.0,820.0,yes
+Polimá Westcoast,589,231/GOAT | 5G | Poli M.A. | ULTRA SOLO,PolimÃ¡ Westcoast,1,Acéptalo,1.0,589.0,yes
+Black Bear,1,R.E.D.,blackbear,371,My Ex's Best Friend | cheers | hot girl bummer (Khea Remix) | make up sex,1.0,371.0,yes
+L'haine,238,Baby Jose | COLORES | COMODINES | Viridiana,L’Haine,4,Baby Jose,1.0,59.5,yes
+Obie Wanshot,160,Con Mi Gang | Fifty Fifty | Tumbando el Club (Remix) | WOW,Obiewanshot,1,Tumbando el Club (Remix),1.0,160.0,yes
+JAY Z,2,No Church In The Wild,JAY-Z,158,H•A•M | Murder To Excellence | Ni**as In Paris | Why I Love You,1.0,79.0,yes
+J.I.D,15,SIRENS l Z1RENZ,JID,96,Barry From Simpson | Down Bad | Fly Away | Stick,1.0,6.4,yes
+Pooh Shiesty,65,Back In Blood | Link Up | SoIcyBoyz 2 | Still Remember,PoohShiesty,1,Im Free,1.0,65.0,yes
+DP Beats,49,Castlevania | Channel | El Plugg (Intro) | Lil Uzi Vert - Sad Hours,DPBEATS,1,ñññ snippet,1.0,49.0,yes
+A2 Anti,47,Eurovision,A2ANTI,1,MAKA,1.0,47.0,yes
+dr drain,41,Dirty Diana | Easy,Dr. Drain,2,Dirty Diana | Easy,1.0,20.5,yes
+No-One,32,Idgaf,Noone,6,Idgaf,1.0,5.33,yes
+Malek,21,1 DEL MES,malek!,2,1 DEL MES,1.0,10.5,yes
+K-Sub,20,Sturm und drang,Ksub,4,STURM UND DRANG | Sturm und drang,1.0,5.0,yes
 Kidd Tetoon,15,El Que No Salte Es Paco | Illuminati,Kiddtetoon,2,Illuminati (Remix),1.0,7.5,yes
-Livinlargeinvenus,1,HTQYNEA,Livinglargeinvenus,22,Tan High,0.9714,22.0,yes
+Drago 200,1,LGTLL,Drago200,8,Si Mañana Me Muero,1.0,8.0,yes
+PATATA ON STEREO,1,FREE CECI,PatataOnStereo,5,HAPPYMEAL | Sensual Seduction,1.0,5.0,yes
+Livinlargeinvenus,3,HARAKIRI | HTQYNEA,Livinglargeinvenus,22,Tan High,0.9714,7.33,yes
+Danilo Motana,19,Pa' los pilotos,Danilo Montana,1,Pa' los pilotos,0.96,19.0,yes
 Retaco Mclur,14,El Mejor Duo,Retaco Maclur,1,El Mejor Duo,0.9565,14.0,yes
-Blssd,139,BLA | COSE CHE NON POSSO DIRE | WAO | WARANZA,Blessd,1,FAUSTINO,0.9091,139.0,yes
-BLNCO,3,90% | Clean Look | Triple B,BLANCO,53,Adrenalina | BON TON | MI FAI IMPAZZIRE | OGNI SBAGLIO,0.9091,17.67,yes
-Dave,141,Our 25th Birthday | Sprinter | Trojan Horse | UK Rap,Daves,2,Fortuna | Kanaglia,0.8889,70.5,yes
-Tobi,133,Cerca de Tí | Los Fajos | Tony Love (Remix) | Valentino,1tobi,1,Me ama no me ama,0.8889,133.0,yes
-Tobi,133,Cerca de Tí | Los Fajos | Tony Love (Remix) | Valentino,Trobi,1,Come Te,0.8889,133.0,yes
+King Shooter,8,LIL BIT,Kiing Shooter,1,EGO (Bonus),0.9565,8.0,yes
+Blssd,144,BIMBO SELVAGGIO | BLA | WAO | WARANZA,Blessd,2,FAUSTINO | POLOS OPUESTOS REMIX (BLESSD Version),0.9091,72.0,yes
+BLNCO,3,90% | Clean Look | Triple B,BLANCO,56,Adrenalina | BON TON | MI FAI IMPAZZIRE | OGNI SBAGLIO,0.9091,18.67,yes
+Suave,1,HARAKIRI,K Suave,19,TrippieSuave,0.9091,19.0,yes
+Dave,145,Our 25th Birthday | Sprinter | Trojan Horse | UK Rap,Daves,2,Fortuna | Kanaglia,0.8889,72.5,yes
+Tobi,135,Cerca de Tí | Los Fajos | Tony Love (Remix) | Valentino,1tobi,1,Me ama no me ama,0.8889,135.0,yes
+Tobi,135,Cerca de Tí | Los Fajos | Tony Love (Remix) | Valentino,Trobi,1,Come Te,0.8889,135.0,yes
 Oscu,112,Ahora | Malibu de Coco | Número 1 | Santa (Remix),Coscu,11,Vuelve,0.8889,10.18,yes
 Dyan,2,Valores (Remix),Dylan,82,CLOCHARD | DREAM TEAM | Rollie AP | Romolo e Remo,0.8889,41.0,yes
-Kira,20,Back n' Forth,Kirah,1,BAĪL,0.8889,20.0,yes
+Kira,21,Back n' Forth,Kirah,1,BAĪL,0.8889,21.0,yes
 Maka,19,LUNA,Maska,1,22Drgz,0.8889,19.0,yes
+Niro,1,Comme ça c'est clair,Nitro,15,6itch (Remix) | Come non detto | ELETTROLISI | TRE,0.8889,15.0,yes
 ROBI,15,TBC,Trobi,1,Come Te,0.8889,15.0,yes
-Kaki Santana,6,Pas de refrain,Kaki Santana 667,1,Trilogie,0.88,6.0,yes
-ambeats,702,Baile de la Muerte | Bora Bora | Control Remoto | Emily Rose,Came Beats,4,BB ;( | Paraiso Sexual,0.875,175.5,yes
+ambeats,740,Baile de la Muerte | Bora Bora | Control Remoto | Emily Rose,Came Beats,5,BB ;( | Paraiso Sexual | Prettygyal,0.875,148.0,yes
 Mustard,170,Interstate 10 | Intro | My Friends | STILL CHOSE YOU,DJ Mustard,14,Or Nah (Remix),0.875,12.14,yes
-Yung Naik,85,La Bachata del Cadáver | Me prefieres a mi | Remi Gaillard | imlovin'it,yuvngnik,1,en la noxe no!,0.875,85.0,yes
-Lampa DI7,9,CARROS Y RELOJES,Lampa Dl7,1,Pa las gatas y pa la calle (Remix),0.875,9.0,yes
+Yung Naik,104,Cuero Adicto | Me prefieres a mi | Remi Gaillard | imlovin'it,yuvngnik,1,en la noxe no!,0.875,104.0,yes
+Lampa DI7,14,CARROS Y RELOJES,Lampa Dl7,2,K Mala La Envidia | Pa las gatas y pa la calle (Remix),0.875,7.0,yes
+Romeo Santos,60,Cancioncitas de Amor | El Farsante (Remix) | Eres Mía | Hilito,Romeo El Santo,7,Me Dejaste Así,0.8696,8.57,yes
