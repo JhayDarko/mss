@@ -539,5 +539,26 @@
     "plays_afectados": 39,
     "albums_preservados": ["Rosa&Rojo", "pobreniñarica"],
     "version_activa": 18
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "importacion",
+    "caso": "Historial de YouTube Music posterior al inicio del scrobbling",
+    "decision": "aplicar",
+    "origen": "reports/watch-history.csv",
+    "regla": {
+      "normalizacion": "Reglas activas de la base de datos",
+      "seleccion": "Reproducciones sin candidato compatible tras cruce uno a uno con tolerancia de 30 minutos",
+      "filas_ambiguas_excluidas": 7,
+      "motivo_exclusion": "Candidato de mismo título y créditos ya asignado a otra escucha; pendiente de revisión"
+    },
+    "intervalo_local_importado": {
+      "desde": "2025-12-30T11:07:14.112000-05:00",
+      "hasta": "2026-12-21T12:08:21.317000-05:00"
+    },
+    "filas_analizadas": 6457,
+    "reproducciones_importadas": 6450,
+    "duplicadas_omitidas": 0,
+    "version_activa": 18
   }
 ]
