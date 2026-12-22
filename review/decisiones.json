@@ -560,5 +560,21 @@
     "reproducciones_importadas": 6450,
     "duplicadas_omitidas": 0,
     "version_activa": 18
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "eliminacion_reproduccion",
+    "caso": "Eliminar la reproducción más antigua de la base",
+    "decision": "aplicar",
+    "reproduccion_eliminada": {
+      "fecha_hora_utc": "2023-03-31T00:12:41.791000+00:00",
+      "fecha_hora_local": "2023-03-30T19:12:41.791000-05:00",
+      "artista_original": "Pablo Chill-E; DUKI",
+      "cancion_original": "Minimo Esfuerzo",
+      "album_original": "El Duende Verde",
+      "artistas_normalizados": ["Pablo Chill-E", "Duki"]
+    },
+    "reproducciones_antes": 121864,
+    "reproducciones_despues": 121863
   }
 ]
