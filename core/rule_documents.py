@@ -67,6 +67,7 @@ def rule_document_from_contents(contents: dict[str, str]) -> dict[str, Any]:
                 "raw_artist": row["raw_artist"],
                 "raw_title": row["raw_title"],
                 "title": row["title"],
+                "album": row.get("album", ""),
                 "artists": [
                     artist.strip()
                     for artist in row["artists"].split("|")
@@ -77,6 +78,7 @@ def rule_document_from_contents(contents: dict[str, str]) -> dict[str, Any]:
                 contents["track_overrides.csv"],
                 "track_overrides.csv",
                 ("raw_artist", "raw_title", "title", "artists"),
+                optional=("album",),
             )
         ],
         "artist_aliases": _read_csv(
@@ -126,6 +128,7 @@ def rule_document_to_contents(document: dict[str, Any]) -> dict[str, str]:
         document["track_overrides"],
         "track_overrides",
         ("raw_artist", "raw_title", "title", "artists"),
+        optional=("album",),
     )
     artist_aliases = _object_list(
         document["artist_aliases"], "artist_aliases", ("alias", "canonical")
@@ -184,7 +187,7 @@ def rule_document_to_contents(document: dict[str, Any]) -> dict[str, str]:
             ],
         ),
         "track_overrides.csv": _write_csv(
-            ("raw_artist", "raw_title", "title", "artists"),
+            ("raw_artist", "raw_title", "title", "artists", "album"),
             [
                 {
                     "raw_artist": row["raw_artist"],
@@ -193,6 +196,7 @@ def rule_document_to_contents(document: dict[str, Any]) -> dict[str, str]:
                     "artists": "|".join(
                         _string_list(row["artists"], "track_overrides.artists")
                     ),
+                    "album": row["album"],
                 }
                 for row in track_overrides
             ],
@@ -238,7 +242,11 @@ def load_active_rules(cursor: Any) -> Rules:
 
 
 def _read_csv(
-    content: str, filename: str, fieldnames: tuple[str, ...]
+    content: str,
+    filename: str,
+    fieldnames: tuple[str, ...],
+    *,
+    optional: tuple[str, ...] = (),
 ) -> list[dict[str, str]]:
     reader = csv.DictReader(io.StringIO(content, newline=""))
     if reader.fieldnames is None or not set(fieldnames).issubset(reader.fieldnames):
@@ -246,7 +254,10 @@ def _read_csv(
             f"{filename} debe incluir las columnas: {', '.join(fieldnames)}."
         )
     return [
-        {field: (row.get(field) or "").strip() for field in fieldnames}
+        {
+            field: (row.get(field) or "").strip()
+            for field in (*fieldnames, *optional)
+        }
         for row in reader
     ]
 
@@ -263,22 +274,33 @@ def _string_list(value: Any, field: str) -> list[str]:
 
 
 def _object_list(
-    value: Any, field: str, required: tuple[str, ...]
+    value: Any,
+    field: str,
+    required: tuple[str, ...],
+    *,
+    optional: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
     if not isinstance(value, list):
         raise TypeError(f"{field} debe ser una lista.")
     rows: list[dict[str, Any]] = []
     for row in value:
-        if not isinstance(row, dict) or set(row) != set(required):
+        if (
+            not isinstance(row, dict)
+            or not set(required).issubset(row)
+            or set(row).difference(required).difference(optional)
+        ):
             raise ValueError(f"Una fila de {field} tiene campos ausentes o desconocidos.")
         converted: dict[str, Any] = {}
-        for key in required:
+        for key in (*required, *optional):
+            item = row.get(key, "")
             if key == "artists":
-                converted[key] = _string_list(row[key], f"{field}.{key}")
-            elif not isinstance(row[key], str) or not row[key].strip():
+                converted[key] = _string_list(item, f"{field}.{key}")
+            elif key in optional and isinstance(item, str):
+                converted[key] = item.strip()
+            elif not isinstance(item, str) or not item.strip():
                 raise ValueError(f"{field}.{key} debe ser texto no vacío.")
             else:
-                converted[key] = row[key].strip()
+                converted[key] = item.strip()
         if "artists" in converted and not converted["artists"]:
             raise ValueError(f"{field}.artists no puede estar vacío.")
         rows.append(converted)

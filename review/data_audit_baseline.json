@@ -1,0 +1,30 @@
+{
+  "metrics": {
+    "rows": 109032,
+    "invalid_artist_json_rows": 0,
+    "invalid_timestamp_rows": 0,
+    "release_type_field_available": 0,
+    "distinct_normalized_artists": 2742,
+    "alias_candidates": 25,
+    "reviewed_no_merge_song_pairs": 1,
+    "split_song_groups": 230,
+    "split_song_plays": 4727,
+    "inconsistent_role_groups": 693,
+    "inconsistent_role_plays": 17578,
+    "accent_punctuation_variant_groups": 28,
+    "unextracted_featuring_titles": 17,
+    "unextracted_featuring_plays": 97,
+    "unextracted_producer_titles": 3,
+    "unextracted_producer_plays": 9,
+    "artist_title_prefix_titles": 3,
+    "artist_title_prefix_plays": 3,
+    "empty_album_plays": 25619,
+    "ep_suffix_plays": 4337,
+    "edition_groups": 122,
+    "edition_plays": 14117,
+    "suspicious_duos": 119,
+    "label_candidates": 12,
+    "same_second_duplicate_rows": 8,
+    "close_duplicate_pairs": 16
+  }
+}

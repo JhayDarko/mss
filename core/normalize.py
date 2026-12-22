@@ -17,7 +17,9 @@ from re import Pattern
 class Rules:
     known_artists: tuple[str, ...]
     overrides: Mapping[str, tuple[str, ...]]
-    track_overrides: Mapping[tuple[str, str], tuple[str, tuple[str, ...]]]
+    track_overrides: Mapping[
+        tuple[str, str], tuple[str, tuple[str, ...], str | None]
+    ]
     aliases: Mapping[str, str]
     title_noise: tuple[Pattern[str], ...]
     album_noise: tuple[Pattern[str], ...]
@@ -55,7 +57,11 @@ def name_key(name: str) -> str:
 
 
 def _read_csv_content(
-    content: str, filename: str, expected_headers: tuple[str, ...]
+    content: str,
+    filename: str,
+    expected_headers: tuple[str, ...],
+    *,
+    optional_headers: tuple[str, ...] = (),
 ) -> list[dict[str, str]]:
     reader = csv.DictReader(io.StringIO(content, newline=""))
     if reader.fieldnames is None or not set(expected_headers).issubset(
@@ -65,7 +71,10 @@ def _read_csv_content(
             f"{filename} debe incluir las columnas: {', '.join(expected_headers)}."
         )
     return [
-        {key: (row.get(key) or "").strip() for key in expected_headers}
+        {
+            key: (row.get(key) or "").strip()
+            for key in (*expected_headers, *optional_headers)
+        }
         for row in reader
     ]
 
@@ -129,11 +138,13 @@ def load_rules_from_contents(contents: Mapping[str, str]) -> Rules:
         _track_override_key(row["raw_artist"], row["raw_title"]): (
             row["title"],
             tuple(artist.strip() for artist in row["artists"].split("|") if artist.strip()),
+            row.get("album", "").strip() or None,
         )
         for row in _read_csv_content(
             contents["track_overrides.csv"],
             "track_overrides.csv",
             ("raw_artist", "raw_title", "title", "artists"),
+            optional_headers=("album",),
         )
         if row["raw_artist"] and row["raw_title"] and row["title"] and row["artists"]
     }
@@ -529,7 +540,8 @@ def normalize_track(
             primary_artists, title = title_credits
         else:
             title = _remove_matching_artist_prefix(title, source_artist, rules)
-    album, _ = _clean_title(_clean_text(raw_album), rules)
+    album_source = track_override[2] if track_override and track_override[2] else raw_album
+    album, _ = _clean_title(_clean_text(album_source), rules)
     album = _tidy_title(_strip_patterns(album, rules.album_noise))
     if not album or _title_comparison_key(album) == _title_comparison_key(title):
         album = ""

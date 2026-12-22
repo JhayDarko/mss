@@ -235,7 +235,8 @@
     .settings-track-rule label:nth-child(2) { grid-column: 2; grid-row: 1; }
     .settings-track-rule label:nth-child(3) { grid-column: 1; grid-row: 2; }
     .settings-track-rule label:nth-child(4) { grid-column: 2; grid-row: 2; }
-    .settings-track-rule .icon-button { grid-column: 3; grid-row: 1 / span 2; }
+    .settings-track-rule label:nth-child(5) { grid-column: 1; grid-row: 3; }
+    .settings-track-rule .icon-button { grid-column: 3; grid-row: 1 / span 3; }
     .settings-rule-row label { display: grid; gap: var(--space-1); min-width: 0; }
     .settings-rule-row .icon-button { width: 44px; min-width: 44px; height: 44px; border-radius: var(--radius-sm); color: #e78374; font-size: var(--fs-lg); }
     .settings-add-button { margin-top: var(--space-3); min-height: 44px; }

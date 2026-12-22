@@ -70,8 +70,9 @@ RULES = load_rules(Path(__file__).resolve().parents[1] / "core" / "rules")
             "POBRE DIABLA",
             [
                 ("Goa", "primary", 0),
-                ("Yung Beef", "primary", 1),
-                ("Sar1m", "primary", 2),
+                ("Yung Beef", "featuring", 1),
+                ("Sar1m", "featuring", 2),
+                ("prod. antoac", "featuring", 3),
             ],
         ),
         (
@@ -599,6 +600,480 @@ def test_manual_track_overrides_unify_song_variants(
     assert len({song_fingerprint(result) for result in results}) == 1
 
 
+def test_baby_jose_override_sets_the_approved_album_and_credits() -> None:
+    from core.normalize import song_fingerprint
+
+    accented_title = normalize_track(
+        "Diego 900",
+        "La Espalda del Sol",
+        "Baby José (feat. L'haine & Natalia Lacunza)",
+        RULES,
+    )
+    unaccented_title = normalize_track(
+        "Diego 900 y L'haine",
+        "Baby Jose",
+        "Baby Jose (con Natalia Lacunza)",
+        RULES,
+    )
+    expected_artists = [
+        ("Diego 900", "primary", 0),
+        ("L'haine", "featuring", 1),
+        ("Natalia Lacunza", "featuring", 2),
+    ]
+
+    assert accented_title.title == "Baby Jose"
+    assert unaccented_title.title == "Baby Jose"
+    assert accented_title.album == "La Espalda del Sol"
+    assert unaccented_title.album == "La Espalda del Sol"
+    assert accented_title.artists == expected_artists
+    assert unaccented_title.artists == expected_artists
+    assert song_fingerprint(accented_title) == song_fingerprint(unaccented_title)
+
+
+def test_approved_split_song_proposals_normalize_every_raw_variant() -> None:
+    cases = [
+        ("La Pantera", "2030", "2030 (feat. Kabasaki)", ["La Pantera", "Kabasaki"], ["primary", "featuring"]),
+        ("La Pantera", "2030 (feat. Kabasaki)", "2030 (feat. Kabasaki)", ["La Pantera", "Kabasaki"], ["primary", "featuring"]),
+        ("La Pantera y Kabasaki", "2030", "2030 (feat. Kabasaki)", ["La Pantera", "Kabasaki"], ["primary", "featuring"]),
+        ("Tory Lanez", "Hurts Me (feat. Trippie Redd & Yoko Gold)", "Hurts Me (feat. Trippie Redd & Yoko Gold)", ["Tory Lanez", "Trippie Redd", "Yoko Gold"], ["primary", "featuring", "featuring"]),
+        ("Tory Lanez", "Hurts Me (feat. Trippie Redd)", "Hurts Me (feat. Trippie Redd & Yoko Gold)", ["Tory Lanez", "Trippie Redd", "Yoko Gold"], ["primary", "featuring", "featuring"]),
+        ("Tory Lanez", "Hurts Me (feat. Yoko Gold)", "Hurts Me (feat. Trippie Redd & Yoko Gold)", ["Tory Lanez", "Trippie Redd", "Yoko Gold"], ["primary", "featuring", "featuring"]),
+        ("Tory Lanez, Trippie Redd y Yoko Gold", "Hurts Me", "Hurts Me (feat. Trippie Redd & Yoko Gold)", ["Tory Lanez", "Trippie Redd", "Yoko Gold"], ["primary", "featuring", "featuring"]),
+        ("Ysy A", "ORO Y PLATINO", "Oro y Platino (feat. Club Hats & SPONSOR DIOS)", ["Ysy A", "Club Hats", "SPONSOR DIOS"], ["primary", "featuring", "featuring"]),
+        ("Ysy A", "Oro y Platino (feat. Club Hats & SPONSOR DIOS)", "Oro y Platino (feat. Club Hats & SPONSOR DIOS)", ["Ysy A", "Club Hats", "SPONSOR DIOS"], ["primary", "featuring", "featuring"]),
+        ("Shiva", "Whip (feat. YOVNGCHIMI & Finesse)", "Whip (feat. YOVNGCHIMI & Finesse)", ["Shiva", "YOVNGCHIMI", "Finesse"], ["primary", "featuring", "featuring"]),
+        ("Shiva", "Whip (feat. YOVNGCHIMI)", "Whip (feat. YOVNGCHIMI & Finesse)", ["Shiva", "YOVNGCHIMI", "Finesse"], ["primary", "featuring", "featuring"]),
+        ("Shiva y Finesse", "Whip (con YOVNGCHIMI)", "Whip (feat. YOVNGCHIMI & Finesse)", ["Shiva", "YOVNGCHIMI", "Finesse"], ["primary", "featuring", "featuring"]),
+        ("Sticky M.A.", "Guts & Griffith (feat. Rojuu)", "Guts & Griffith (feat. Fabianni & I-Ace)", ["Sticky M.A.", "Rojuu", "Fabianni", "I-Ace"], ["primary", "primary", "featuring", "featuring"]),
+        ("Sticky M.A. y Rojuu", "Guts & Griffith (con Rojuu, Fabianni y I-Ace)", "Guts & Griffith (feat. Fabianni & I-Ace)", ["Sticky M.A.", "Rojuu", "Fabianni", "I-Ace"], ["primary", "primary", "featuring", "featuring"]),
+        ("Sticky M.A.", "Reg", "Reg (feat. Saramalacara)", ["Sticky M.A.", "Saramalacara"], ["primary", "featuring"]),
+        ("Sticky M.A.", "Reg (Feat. Saramalacara)", "Reg (feat. Saramalacara)", ["Sticky M.A.", "Saramalacara"], ["primary", "featuring"]),
+        ("Kid Yugi", "Ex Angelo", "Ex Angelo (feat. Sfera Ebbasta & Shablo)", ["Kid Yugi", "Sfera Ebbasta", "Shablo"], ["primary", "featuring", "featuring"]),
+        ("Kid Yugi", "Ex Angelo (feat. Sfera Ebbasta & Shablo)", "Ex Angelo (feat. Sfera Ebbasta & Shablo)", ["Kid Yugi", "Sfera Ebbasta", "Shablo"], ["primary", "featuring", "featuring"]),
+        ("Kid Yugi, Sfera Ebbasta y Shablo", "Ex Angelo", "Ex Angelo (feat. Sfera Ebbasta & Shablo)", ["Kid Yugi", "Sfera Ebbasta", "Shablo"], ["primary", "featuring", "featuring"]),
+        ("Kanye West", "FIELD TRIP (feat. Ty Dolla $ign, Don Toliver, Playboi Carti & Kodak Black)", "FIELD TRIP (feat. Ty Dolla $ign, Don Toliver, Playboi Carti & Kodak Black)", ["Kanye West", "Ty Dolla $ign", "Don Toliver", "Playboi Carti", "Kodak Black"], ["primary", "featuring", "featuring", "featuring", "featuring"]),
+        ("¥$, Kanye West y Ty Dolla $ign", "FIELD TRIP", "FIELD TRIP (feat. Ty Dolla $ign, Don Toliver, Playboi Carti & Kodak Black)", ["Kanye West", "Ty Dolla $ign", "Don Toliver", "Playboi Carti", "Kodak Black"], ["primary", "featuring", "featuring", "featuring", "featuring"]),
+        ("Hoke", "Five O (feat. Louis Amoeba)", "Five O (feat. Atari Hanzo)", ["Hoke", "Louis Amoeba", "Atari Hanzo"], ["primary", "primary", "featuring"]),
+        ("Hoke y Louis Amoeba", "Five O (con Atari Hanzo)", "Five O (feat. Atari Hanzo)", ["Hoke", "Louis Amoeba", "Atari Hanzo"], ["primary", "primary", "featuring"]),
+    ]
+    for raw_artist, raw_title, canonical, expected_names, expected_roles in cases:
+        result = normalize_track(raw_artist, None, raw_title, RULES)
+        assert result.title == canonical.split(" (feat.", 1)[0]
+        assert result.artists == [
+            (name, role, position)
+            for position, (name, role) in enumerate(
+                zip(expected_names, expected_roles, strict=True)
+            )
+        ]
+
+
+@pytest.mark.parametrize(
+    ("raw_artist", "raw_title", "expected_title", "expected_artists"),
+    [
+        (
+            "Yung Beef",
+            "Nubes Negras (feat. Goa & damnpablo)",
+            "Nubes Negras",
+            [
+                ("Yung Beef", "primary", 0),
+                ("Goa", "primary", 1),
+                ("Damnpablo", "featuring", 2),
+            ],
+        ),
+        (
+            "Yung Beef, Goa y Damnpablo",
+            "Nubes Negras",
+            "Nubes Negras",
+            [
+                ("Yung Beef", "primary", 0),
+                ("Goa", "primary", 1),
+                ("Damnpablo", "featuring", 2),
+            ],
+        ),
+        (
+            "Yung Beef y GOA",
+            "Nubes Negras",
+            "Nubes Negras",
+            [
+                ("Yung Beef", "primary", 0),
+                ("Goa", "primary", 1),
+                ("Damnpablo", "featuring", 2),
+            ],
+        ),
+        (
+            "yyy891",
+            "En La BarriGa",
+            "En La BarriGa",
+            [
+                ("yyy891", "primary", 0),
+                ("Virtual Flavor", "featuring", 1),
+            ],
+        ),
+        (
+            "yyy891",
+            "En La BarriGa (feat. Virtual Flavor)",
+            "En La BarriGa",
+            [
+                ("yyy891", "primary", 0),
+                ("Virtual Flavor", "featuring", 1),
+            ],
+        ),
+        (
+            "Sticky M.A.",
+            "Humo y Alcohol - Feat. Jerv.AGZ, C.Tangana & Steve Lean",
+            "Humo y Alcohol",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Jerv.AGZ", "featuring", 1),
+                ("C. Tangana", "featuring", 2),
+                ("Steve Lean", "featuring", 3),
+                ("Jer.AGZ", "featuring", 4),
+            ],
+        ),
+        (
+            "Sticky M.A.",
+            "Humo y Alcohol (con Jerv.Agz, C. Tangana y Jer.AGZ)",
+            "Humo y Alcohol",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Jerv.AGZ", "featuring", 1),
+                ("C. Tangana", "featuring", 2),
+                ("Steve Lean", "featuring", 3),
+                ("Jer.AGZ", "featuring", 4),
+            ],
+        ),
+        (
+            "Baby Gang",
+            "Venom",
+            "Venom",
+            [("Baby Gang", "primary", 0), ("Bobo", "featuring", 1)],
+        ),
+        (
+            "Baby Gang y Bobo",
+            "Venom",
+            "Venom",
+            [("Baby Gang", "primary", 0), ("Bobo", "featuring", 1)],
+        ),
+        (
+            "Sticky M.A.",
+            "Claymore",
+            "Claymore",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Velasko", "featuring", 1),
+                ("Joven Myke", "featuring", 2),
+            ],
+        ),
+        (
+            "Sticky M.A.",
+            "Claymore (feat. Velasko & Joven Myke)",
+            "Claymore",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Velasko", "featuring", 1),
+                ("Joven Myke", "featuring", 2),
+            ],
+        ),
+        (
+            "Sticky M.A.",
+            "Claymore (Feat. Joven Myke)",
+            "Claymore",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Velasko", "featuring", 1),
+                ("Joven Myke", "featuring", 2),
+            ],
+        ),
+        (
+            "Baby Gang",
+            "Millionaire (feat. Guè)",
+            "Millionaire",
+            [
+                ("Baby Gang", "primary", 0),
+                ("Bobo", "primary", 1),
+                ("Guè", "featuring", 2),
+            ],
+        ),
+        (
+            "Baby Gang y Bobo",
+            "Millionaire (con Guè)",
+            "Millionaire",
+            [
+                ("Baby Gang", "primary", 0),
+                ("Bobo", "primary", 1),
+                ("Guè", "featuring", 2),
+            ],
+        ),
+        (
+            "Yung Beef",
+            "Un Corazón y Una Flecha",
+            "Un Corazón y Una Flecha",
+            [("Yung Beef", "primary", 0), ("Saox", "featuring", 1)],
+        ),
+        (
+            "Yung Beef",
+            "Un Corazón y Una Flecha (con Saox)",
+            "Un Corazón y Una Flecha",
+            [("Yung Beef", "primary", 0), ("Saox", "featuring", 1)],
+        ),
+    ],
+)
+def test_latest_approved_split_song_proposals_normalize_every_raw_variant(
+    raw_artist: str,
+    raw_title: str,
+    expected_title: str,
+    expected_artists: list[tuple[str, str, int]],
+) -> None:
+    result = normalize_track(raw_artist, None, raw_title, RULES)
+
+    assert result.title == expected_title
+    assert result.artists == expected_artists
+
+
+def test_venom_override_does_not_change_other_artists() -> None:
+    assert normalize_track("Al Safir", None, "Venom", RULES).artists == [
+        ("Al Safir", "primary", 0)
+    ]
+    assert normalize_track("Ghostemane", None, "Venom", RULES).artists == [
+        ("Ghostemane", "primary", 0)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("raw_artist", "raw_title", "expected_title", "expected_artists"),
+    [
+        (
+            "Goa",
+            "POBRE DIABLA (feat. Yung Beef, Sar1m & prod. antoac)",
+            "POBRE DIABLA",
+            [
+                ("Goa", "primary", 0),
+                ("Yung Beef", "featuring", 1),
+                ("Sar1m", "featuring", 2),
+                ("prod. antoac", "featuring", 3),
+            ],
+        ),
+        (
+            "Goa, Yung Beef y Sar1m",
+            "POBRE DIABLA (con prod. antoac)",
+            "POBRE DIABLA",
+            [
+                ("Goa", "primary", 0),
+                ("Yung Beef", "featuring", 1),
+                ("Sar1m", "featuring", 2),
+                ("prod. antoac", "featuring", 3),
+            ],
+        ),
+        (
+            "Yung Beef",
+            "RELIGION",
+            "RELIGION",
+            [
+                ("Yung Beef", "primary", 0),
+                ("Damnpablo", "primary", 1),
+                ("TommyJ", "primary", 2),
+            ],
+        ),
+        (
+            "Yung Beef, Damnpablo y TommyJ",
+            "RELIGION",
+            "RELIGION",
+            [
+                ("Yung Beef", "primary", 0),
+                ("Damnpablo", "primary", 1),
+                ("TommyJ", "primary", 2),
+            ],
+        ),
+        (
+            "Yung Beef",
+            "Castlevania (feat. Goa & DP Beats)",
+            "Castlevania",
+            [
+                ("Yung Beef", "primary", 0),
+                ("Goa", "featuring", 1),
+                ("DP Beats", "featuring", 2),
+            ],
+        ),
+        (
+            "Yung Beef y GOA",
+            "Castlevania",
+            "Castlevania",
+            [
+                ("Yung Beef", "primary", 0),
+                ("Goa", "featuring", 1),
+                ("DP Beats", "featuring", 2),
+            ],
+        ),
+        (
+            "Beauty Pikete",
+            "Desconocidos (feat. Mda)",
+            "Desconocidos",
+            [
+                ("Beauty Pikete", "primary", 0),
+                ("MDA", "featuring", 1),
+                ("Iagh0st", "featuring", 2),
+            ],
+        ),
+        (
+            "Beauty Pikete, Mda y Iagh0st",
+            "Desconocidos",
+            "Desconocidos",
+            [
+                ("Beauty Pikete", "primary", 0),
+                ("MDA", "featuring", 1),
+                ("Iagh0st", "featuring", 2),
+            ],
+        ),
+        (
+            "Pikete, Mda y Iagh0st",
+            "Desconocidos",
+            "Desconocidos",
+            [
+                ("Beauty Pikete", "primary", 0),
+                ("MDA", "featuring", 1),
+                ("Iagh0st", "featuring", 2),
+            ],
+        ),
+        (
+            "Dave y Central Cee",
+            "Sprinter",
+            "Sprinter",
+            [("Central Cee", "primary", 0), ("Dave", "featuring", 1)],
+        ),
+        (
+            "Central Cee",
+            "Sprinter (feat. Dave)",
+            "Sprinter",
+            [("Central Cee", "primary", 0), ("Dave", "featuring", 1)],
+        ),
+        (
+            "Santan Dave y Central Cee",
+            "Sprinter",
+            "Sprinter",
+            [("Central Cee", "primary", 0), ("Dave", "featuring", 1)],
+        ),
+        (
+            "Sticky M.A. y Leïti Sene",
+            "2XP (con Leïti Sene y Nadddot)",
+            "2XP",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Leïti", "primary", 1),
+                ("Nadddot", "featuring", 2),
+            ],
+        ),
+        (
+            "Sticky M.A.",
+            "2XP (Feat. Leïti)",
+            "2XP",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Leïti", "primary", 1),
+                ("Nadddot", "featuring", 2),
+            ],
+        ),
+        (
+            "Sticky M.A.",
+            "2XP (Feat. Leïti Sene)",
+            "2XP",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Leïti", "primary", 1),
+                ("Nadddot", "featuring", 2),
+            ],
+        ),
+        (
+            "Sticky M.A.",
+            "Poli M.A. (feat. Polimá Westcoast & Steve Lean)",
+            "Poli M.A.",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Polimá Westcoast", "featuring", 1),
+                ("Steve Lean", "featuring", 2),
+            ],
+        ),
+        (
+            "Sticky M.A. y Steve Lean",
+            "Poli M.A. (con Polimá Westcoast)",
+            "Poli M.A.",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Polimá Westcoast", "featuring", 1),
+                ("Steve Lean", "featuring", 2),
+            ],
+        ),
+        (
+            "Sticky M.A.",
+            "Poli M.A. (con Polimá Westcoast)",
+            "Poli M.A.",
+            [
+                ("Sticky M.A.", "primary", 0),
+                ("Polimá Westcoast", "featuring", 1),
+                ("Steve Lean", "featuring", 2),
+            ],
+        ),
+        (
+            "El Bugg",
+            "Ice No Rosin (feat. Gloosito & GARZI)",
+            "Ice No Rosin",
+            [
+                ("El Bugg", "primary", 0),
+                ("Gloosito", "featuring", 1),
+                ("GARZI", "featuring", 2),
+            ],
+        ),
+        (
+            "El Bugg, Gloosito y GARZI",
+            "Ice No Rosin",
+            "Ice No Rosin",
+            [
+                ("El Bugg", "primary", 0),
+                ("Gloosito", "featuring", 1),
+                ("GARZI", "featuring", 2),
+            ],
+        ),
+        (
+            "El Bugg - Tema",
+            "Ice No Rosin",
+            "Ice No Rosin",
+            [
+                ("El Bugg", "primary", 0),
+                ("Gloosito", "featuring", 1),
+                ("GARZI", "featuring", 2),
+            ],
+        ),
+        (
+            "SIMBA LA RUE",
+            "40 GRADI",
+            "40 GRADI",
+            [("SIMBA LA RUE", "primary", 0), ("FT Kings", "featuring", 1)],
+        ),
+        (
+            "SIMBA LA RUE",
+            "40 GRADI (con FT Kings)",
+            "40 GRADI",
+            [("SIMBA LA RUE", "primary", 0), ("FT Kings", "featuring", 1)],
+        ),
+        (
+            "Simba La Rue",
+            "40 GRADI (con FT Kings)",
+            "40 GRADI",
+            [("SIMBA LA RUE", "primary", 0), ("FT Kings", "featuring", 1)],
+        ),
+    ],
+)
+def test_approved_song_merges_normalize_every_source_variant(
+    raw_artist: str,
+    raw_title: str,
+    expected_title: str,
+    expected_artists: list[tuple[str, str, int]],
+) -> None:
+    result = normalize_track(raw_artist, None, raw_title, RULES)
+
+    assert result.title == expected_title
+    assert result.artists == expected_artists
+
+
 def test_track_override_does_not_change_other_titles_from_the_same_channel() -> None:
     result = normalize_track("N W C", None, "Another Upload", RULES)
 
@@ -632,6 +1107,46 @@ def test_ft_kings_punctuation_variant_uses_canonical_artist_credit() -> None:
 
     assert dotted_name.artists == [("FT Kings", "primary", 0)]
     assert song_fingerprint(dotted_name) == song_fingerprint(undotted_name)
+
+
+@pytest.mark.parametrize(
+    ("variant", "canonical"),
+    [
+        ("West Dubai", "WE$T DUBAI"),
+        ("The Weekend", "The Weeknd"),
+        ("Yesan", "Yesan 雪山"),
+        ("ClubHats", "Club Hats"),
+        ("DAMNPABLO!", "Damnpablo"),
+        ("Rony J", "Ronny J"),
+        ("4ever", "4evr"),
+        ("Young Cister Remix", "Young Cister"),
+        ("Raw Alejandro", "Rauw Alejandro"),
+        ("D Block Europe", "D-Block Europe"),
+        ("D.Gomez", "D. Gomez"),
+    ],
+)
+def test_approved_artist_aliases_use_the_canonical_credit(
+    variant: str,
+    canonical: str,
+) -> None:
+    from core.normalize import song_fingerprint
+
+    variant_track = normalize_track(variant, None, "Example track", RULES)
+    canonical_track = normalize_track(canonical, None, "Example track", RULES)
+
+    assert variant_track.artists == [(canonical, "primary", 0)]
+    assert song_fingerprint(variant_track) == song_fingerprint(canonical_track)
+
+
+def test_lil_duke_and_lil_durk_remain_distinct_artists() -> None:
+    from core.normalize import song_fingerprint
+
+    lil_duke = normalize_track("Lil Duke", None, "Example track", RULES)
+    lil_durk = normalize_track("Lil Durk", None, "Example track", RULES)
+
+    assert lil_duke.artists == [("Lil Duke", "primary", 0)]
+    assert lil_durk.artists == [("Lil Durk", "primary", 0)]
+    assert song_fingerprint(lil_duke) != song_fingerprint(lil_durk)
 
 
 @pytest.mark.parametrize(

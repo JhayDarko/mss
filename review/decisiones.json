@@ -1,0 +1,421 @@
+[
+  {
+    "fecha": "2026-12-22",
+    "tipo": "alias",
+    "caso": "West Dubai → WE$T DUBAI",
+    "decision": "aplicar",
+    "regla": {
+      "artist_aliases": {
+        "alias": "West Dubai",
+        "canonical": "WE$T DUBAI"
+      }
+    },
+    "plays_afectados": 61,
+    "plays_canonico_antes": 664,
+    "plays_combinados_despues": 725
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "alias",
+    "caso": "The Weekend → The Weeknd",
+    "decision": "aplicar",
+    "regla": {
+      "artist_aliases": {
+        "alias": "The Weekend",
+        "canonical": "The Weeknd"
+      }
+    },
+    "plays_afectados": 35,
+    "plays_canonico_antes": 220,
+    "plays_combinados_despues": 255
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "alias",
+    "caso": "Yesan → Yesan 雪山",
+    "decision": "aplicar",
+    "regla": {
+      "artist_aliases": {
+        "alias": "Yesan",
+        "canonical": "Yesan 雪山"
+      }
+    },
+    "plays_afectados": 26,
+    "plays_canonico_antes": 57,
+    "plays_combinados_despues": 83
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "alias",
+    "caso": "ClubHats → Club Hats",
+    "decision": "aplicar",
+    "regla": {
+      "artist_aliases": {
+        "alias": "ClubHats",
+        "canonical": "Club Hats"
+      }
+    },
+    "plays_afectados": 19,
+    "plays_canonico_antes": 230,
+    "plays_combinados_despues": 249
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "alias",
+    "caso": "DAMNPABLO! → Damnpablo",
+    "decision": "aplicar",
+    "regla": {
+      "artist_aliases": {
+        "alias": "DAMNPABLO!",
+        "canonical": "Damnpablo"
+      }
+    },
+    "plays_afectados": 18,
+    "plays_canonico_antes": 346,
+    "plays_combinados_despues": 364
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "alias",
+    "caso": "Rony J → Ronny J",
+    "decision": "aplicar",
+    "regla": {
+      "artist_aliases": {
+        "alias": "Rony J",
+        "canonical": "Ronny J"
+      }
+    },
+    "plays_afectados": 14,
+    "plays_canonico_antes": 293,
+    "plays_combinados_despues": 307
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "alias",
+    "caso": "4ever → 4evr",
+    "decision": "aplicar",
+    "regla": {
+      "artist_aliases": {
+        "alias": "4ever",
+        "canonical": "4evr"
+      }
+    },
+    "plays_afectados": 13,
+    "plays_canonico_antes": 70,
+    "plays_combinados_despues": 83
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "alias",
+    "caso": "Young Cister Remix → Young Cister",
+    "decision": "aplicar",
+    "regla": {
+      "artist_aliases": {
+        "alias": "Young Cister Remix",
+        "canonical": "Young Cister"
+      }
+    },
+    "plays_afectados": 6,
+    "plays_canonico_antes": 224,
+    "plays_combinados_despues": 230
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "alias",
+    "caso": "Raw Alejandro → Rauw Alejandro",
+    "decision": "aplicar",
+    "regla": {
+      "artist_aliases": {
+        "alias": "Raw Alejandro",
+        "canonical": "Rauw Alejandro"
+      }
+    },
+    "plays_afectados": 5,
+    "plays_canonico_antes": 22,
+    "plays_combinados_despues": 27
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "alias",
+    "caso": "D Block Europe → D-Block Europe",
+    "decision": "aplicar",
+    "regla": {
+      "artist_aliases": {
+        "alias": "D Block Europe",
+        "canonical": "D-Block Europe"
+      }
+    },
+    "plays_afectados": 2,
+    "plays_canonico_antes": 9,
+    "plays_combinados_despues": 11
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "alias",
+    "caso": "D.Gomez → D. Gomez",
+    "decision": "aplicar",
+    "regla": {
+      "artist_aliases": {
+        "alias": "D.Gomez",
+        "canonical": "D. Gomez"
+      }
+    },
+    "plays_afectados": 2,
+    "plays_canonico_antes": 2,
+    "plays_combinados_despues": 4
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "cancion",
+    "caso": "Baby José / Baby Jose → Baby Jose",
+    "decision": "aplicar",
+    "regla": {
+      "track_overrides": [
+        {
+          "raw_artist": "Diego 900",
+          "raw_title": "Baby José (feat. L'haine & Natalia Lacunza)",
+          "title": "Baby Jose (feat. L'haine & Natalia Lacunza)",
+          "artists": ["Diego 900"],
+          "album": "La Espalda del Sol"
+        },
+        {
+          "raw_artist": "Diego 900 y L'haine",
+          "raw_title": "Baby Jose (con Natalia Lacunza)",
+          "title": "Baby Jose (feat. L'haine & Natalia Lacunza)",
+          "artists": ["Diego 900"],
+          "album": "La Espalda del Sol"
+        }
+      ]
+    },
+    "tracks_afectados": 4,
+    "plays_afectados": 48,
+    "canciones_antes": 2,
+    "canciones_despues": 1,
+    "plays_antes": 48,
+    "plays_despues": 48
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "no_unir",
+    "caso": "Lil Duke / Lil Durk",
+    "decision": "no_unir",
+    "nota": "El usuario confirmó que son artistas distintos.",
+    "regla": {
+      "never_merge": {
+        "artist_a": "Lil Duke",
+        "artist_b": "Lil Durk"
+      }
+    }
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "no_unir",
+    "caso": "Mora / Morad",
+    "decision": "no_unir",
+    "nota": "El README indica que son artistas distintos.",
+    "regla": {
+      "never_merge": {
+        "artist_a": "Mora",
+        "artist_b": "Morad"
+      }
+    }
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "no_unir",
+    "caso": "Mora / Morat",
+    "decision": "no_unir",
+    "nota": "El README indica que son artistas distintos.",
+    "regla": {
+      "never_merge": {
+        "artist_a": "Mora",
+        "artist_b": "Morat"
+      }
+    }
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "no_unir_cancion",
+    "caso": "Lucid Dreams — Juice WRLD / Juice WRLD feat. Lil Uzi Vert",
+    "decision": "no_unir",
+    "nota": "El usuario eligió mantener separadas las dos variantes.",
+    "regla": {
+      "never_merge_track": {
+        "title": "Lucid Dreams",
+        "artist_sets": [
+          ["Juice WRLD"],
+          ["Juice WRLD", "Lil Uzi Vert"]
+        ]
+      }
+    }
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "cancion",
+    "caso": "2030, Hurts Me, Oro y Platino, Whip, Guts & Griffith, Reg, Ex Angelo, FIELD TRIP y Five O",
+    "decision": "aplicar",
+    "regla": {
+      "track_overrides": [
+        {"raw_artist": "La Pantera", "raw_title": "2030", "title": "2030 (feat. Kabasaki)", "artists": ["La Pantera"], "album": ""},
+        {"raw_artist": "La Pantera", "raw_title": "2030 (feat. Kabasaki)", "title": "2030 (feat. Kabasaki)", "artists": ["La Pantera"], "album": ""},
+        {"raw_artist": "La Pantera y Kabasaki", "raw_title": "2030", "title": "2030 (feat. Kabasaki)", "artists": ["La Pantera"], "album": ""},
+        {"raw_artist": "Tory Lanez, Trippie Redd y Yoko Gold", "raw_title": "Hurts Me", "title": "Hurts Me (feat. Trippie Redd & Yoko Gold)", "artists": ["Tory Lanez"], "album": ""},
+        {"raw_artist": "Tory Lanez", "raw_title": "Hurts Me (feat. Trippie Redd)", "title": "Hurts Me (feat. Trippie Redd & Yoko Gold)", "artists": ["Tory Lanez"], "album": ""},
+        {"raw_artist": "Tory Lanez", "raw_title": "Hurts Me (feat. Trippie Redd & Yoko Gold)", "title": "Hurts Me (feat. Trippie Redd & Yoko Gold)", "artists": ["Tory Lanez"], "album": ""},
+        {"raw_artist": "Tory Lanez", "raw_title": "Hurts Me (feat. Yoko Gold)", "title": "Hurts Me (feat. Trippie Redd & Yoko Gold)", "artists": ["Tory Lanez"], "album": ""},
+        {"raw_artist": "Ysy A", "raw_title": "ORO Y PLATINO", "title": "Oro y Platino (feat. Club Hats & SPONSOR DIOS)", "artists": ["Ysy A"], "album": ""},
+        {"raw_artist": "Ysy A", "raw_title": "Oro y Platino (feat. Club Hats & SPONSOR DIOS)", "title": "Oro y Platino (feat. Club Hats & SPONSOR DIOS)", "artists": ["Ysy A"], "album": ""},
+        {"raw_artist": "Shiva", "raw_title": "Whip (feat. YOVNGCHIMI)", "title": "Whip (feat. YOVNGCHIMI & Finesse)", "artists": ["Shiva"], "album": ""},
+        {"raw_artist": "Shiva", "raw_title": "Whip (feat. YOVNGCHIMI & Finesse)", "title": "Whip (feat. YOVNGCHIMI & Finesse)", "artists": ["Shiva"], "album": ""},
+        {"raw_artist": "Shiva y Finesse", "raw_title": "Whip (con YOVNGCHIMI)", "title": "Whip (feat. YOVNGCHIMI & Finesse)", "artists": ["Shiva"], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "Guts & Griffith (feat. Rojuu)", "title": "Guts & Griffith (feat. Fabianni & I-Ace)", "artists": ["Sticky M.A.", "Rojuu"], "album": ""},
+        {"raw_artist": "Sticky M.A. y Rojuu", "raw_title": "Guts & Griffith (con Rojuu, Fabianni y I-Ace)", "title": "Guts & Griffith (feat. Fabianni & I-Ace)", "artists": ["Sticky M.A.", "Rojuu"], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "Reg", "title": "Reg (feat. Saramalacara)", "artists": ["Sticky M.A."], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "Reg (Feat. Saramalacara)", "title": "Reg (feat. Saramalacara)", "artists": ["Sticky M.A."], "album": ""},
+        {"raw_artist": "Kid Yugi", "raw_title": "Ex Angelo", "title": "Ex Angelo (feat. Sfera Ebbasta & Shablo)", "artists": ["Kid Yugi"], "album": ""},
+        {"raw_artist": "Kid Yugi, Sfera Ebbasta y Shablo", "raw_title": "Ex Angelo", "title": "Ex Angelo (feat. Sfera Ebbasta & Shablo)", "artists": ["Kid Yugi"], "album": ""},
+        {"raw_artist": "Kid Yugi", "raw_title": "Ex Angelo (feat. Sfera Ebbasta & Shablo)", "title": "Ex Angelo (feat. Sfera Ebbasta & Shablo)", "artists": ["Kid Yugi"], "album": ""},
+        {"raw_artist": "¥$, Kanye West y Ty Dolla $ign", "raw_title": "FIELD TRIP", "title": "FIELD TRIP (feat. Ty Dolla $ign, Don Toliver, Playboi Carti & Kodak Black)", "artists": ["Kanye West"], "album": ""},
+        {"raw_artist": "Kanye West", "raw_title": "FIELD TRIP (feat. Ty Dolla $ign, Don Toliver, Playboi Carti & Kodak Black)", "title": "FIELD TRIP (feat. Ty Dolla $ign, Don Toliver, Playboi Carti & Kodak Black)", "artists": ["Kanye West"], "album": ""},
+        {"raw_artist": "Hoke y Louis Amoeba", "raw_title": "Five O (con Atari Hanzo)", "title": "Five O (feat. Atari Hanzo)", "artists": ["Hoke", "Louis Amoeba"], "album": ""},
+        {"raw_artist": "Hoke", "raw_title": "Five O (feat. Louis Amoeba)", "title": "Five O (feat. Atari Hanzo)", "artists": ["Hoke", "Louis Amoeba"], "album": ""}
+      ]
+    },
+    "tracks_afectados": 18,
+    "plays_afectados": 141,
+    "variantes_fuente": 23,
+    "reproducciones_combinadas_despues": {
+      "2030": 68,
+      "Hurts Me": 57,
+      "Oro y Platino": 48,
+      "Whip": 48,
+      "Guts & Griffith": 45,
+      "Reg": 44,
+      "Ex Angelo": 43,
+      "FIELD TRIP": 41,
+      "Five O": 41
+    }
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "no_unir_cancion",
+    "caso": "Goteo — Duki / Duki feat. Ronny J, Pablo Chill-E, Capo Plaza y C.R.O",
+    "decision": "no_unir",
+    "nota": "El usuario pidió agrupar las propuestas del lote excepto Goteo.",
+    "regla": {
+      "never_merge_track": {
+        "title": "Goteo",
+        "artist_sets": [
+          ["Duki"],
+          ["Duki", "Ronny J", "Pablo Chill-E", "Capo Plaza", "C.R.O"]
+        ]
+      }
+    }
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "cancion",
+    "caso": "POBRE DIABLA, RELIGION, Castlevania, Desconocidos, Sprinter, 2XP, Poli M.A., Ice No Rosin y 40 GRADI",
+    "decision": "aplicar",
+    "regla": {
+      "track_overrides": [
+        {"raw_artist": "Goa", "raw_title": "POBRE DIABLA (feat. Yung Beef, Sar1m & prod. antoac)", "title": "POBRE DIABLA (feat. Yung Beef, Sar1m & prod. antoac)", "artists": ["Goa"], "album": ""},
+        {"raw_artist": "Goa, Yung Beef y Sar1m", "raw_title": "POBRE DIABLA (con prod. antoac)", "title": "POBRE DIABLA (feat. Yung Beef, Sar1m & prod. antoac)", "artists": ["Goa"], "album": ""},
+        {"raw_artist": "Yung Beef", "raw_title": "RELIGION", "title": "RELIGION", "artists": ["Yung Beef", "Damnpablo", "TommyJ"], "album": ""},
+        {"raw_artist": "Yung Beef, Damnpablo y TommyJ", "raw_title": "RELIGION", "title": "RELIGION", "artists": ["Yung Beef", "Damnpablo", "TommyJ"], "album": ""},
+        {"raw_artist": "Yung Beef", "raw_title": "Castlevania (feat. Goa & DP Beats)", "title": "Castlevania (feat. Goa & DP Beats)", "artists": ["Yung Beef"], "album": ""},
+        {"raw_artist": "Yung Beef y GOA", "raw_title": "Castlevania", "title": "Castlevania (feat. Goa & DP Beats)", "artists": ["Yung Beef"], "album": ""},
+        {"raw_artist": "Beauty Pikete", "raw_title": "Desconocidos (feat. Mda)", "title": "Desconocidos (feat. MDA & Iagh0st)", "artists": ["Beauty Pikete"], "album": ""},
+        {"raw_artist": "Beauty Pikete, Mda y Iagh0st", "raw_title": "Desconocidos", "title": "Desconocidos (feat. MDA & Iagh0st)", "artists": ["Beauty Pikete"], "album": ""},
+        {"raw_artist": "Pikete, Mda y Iagh0st", "raw_title": "Desconocidos", "title": "Desconocidos (feat. MDA & Iagh0st)", "artists": ["Beauty Pikete"], "album": ""},
+        {"raw_artist": "Dave y Central Cee", "raw_title": "Sprinter", "title": "Sprinter (feat. Dave)", "artists": ["Central Cee"], "album": ""},
+        {"raw_artist": "Central Cee", "raw_title": "Sprinter (feat. Dave)", "title": "Sprinter (feat. Dave)", "artists": ["Central Cee"], "album": ""},
+        {"raw_artist": "Santan Dave y Central Cee", "raw_title": "Sprinter", "title": "Sprinter (feat. Dave)", "artists": ["Central Cee"], "album": ""},
+        {"raw_artist": "Sticky M.A. y Leïti Sene", "raw_title": "2XP (con Leïti Sene y Nadddot)", "title": "2XP (feat. Nadddot)", "artists": ["Sticky M.A.", "Leïti"], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "2XP (Feat. Leïti)", "title": "2XP (feat. Nadddot)", "artists": ["Sticky M.A.", "Leïti"], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "2XP (Feat. Leïti Sene)", "title": "2XP (feat. Nadddot)", "artists": ["Sticky M.A.", "Leïti"], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "Poli M.A. (feat. Polimá Westcoast & Steve Lean)", "title": "Poli M.A. (feat. Polimá Westcoast & Steve Lean)", "artists": ["Sticky M.A."], "album": ""},
+        {"raw_artist": "Sticky M.A. y Steve Lean", "raw_title": "Poli M.A. (con Polimá Westcoast)", "title": "Poli M.A. (feat. Polimá Westcoast & Steve Lean)", "artists": ["Sticky M.A."], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "Poli M.A. (con Polimá Westcoast)", "title": "Poli M.A. (feat. Polimá Westcoast & Steve Lean)", "artists": ["Sticky M.A."], "album": ""},
+        {"raw_artist": "El Bugg", "raw_title": "Ice No Rosin (feat. Gloosito & GARZI)", "title": "Ice No Rosin (feat. Gloosito & GARZI)", "artists": ["El Bugg"], "album": ""},
+        {"raw_artist": "El Bugg, Gloosito y GARZI", "raw_title": "Ice No Rosin", "title": "Ice No Rosin (feat. Gloosito & GARZI)", "artists": ["El Bugg"], "album": ""},
+        {"raw_artist": "El Bugg - Tema", "raw_title": "Ice No Rosin", "title": "Ice No Rosin (feat. Gloosito & GARZI)", "artists": ["El Bugg"], "album": ""},
+        {"raw_artist": "SIMBA LA RUE", "raw_title": "40 GRADI", "title": "40 GRADI (feat. FT Kings)", "artists": ["SIMBA LA RUE"], "album": ""},
+        {"raw_artist": "SIMBA LA RUE", "raw_title": "40 GRADI (con FT Kings)", "title": "40 GRADI (feat. FT Kings)", "artists": ["SIMBA LA RUE"], "album": ""}
+      ]
+    },
+    "tracks_afectados": 19,
+    "plays_afectados": 200,
+    "variantes_fuente": 24,
+    "reproducciones_combinadas_despues": {
+      "POBRE DIABLA": 41,
+      "RELIGION": 40,
+      "Castlevania": 39,
+      "Desconocidos": 39,
+      "Sprinter": 39,
+      "2XP": 38,
+      "Poli M.A.": 37,
+      "Ice No Rosin": 36,
+      "40 GRADI": 34
+    }
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "cancion",
+    "caso": "Look Back At It — A Boogie wit da Hoodie / A Boogie wit da Hoodie feat. Capo Plaza",
+    "decision": "pendiente",
+    "nota": "El usuario no indicó una decisión para el caso 1 del lote."
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "cancion",
+    "caso": "BLOOD ON MY NIKEZ — Denzel Curry / Denzel Curry feat. Juicy J",
+    "decision": "pendiente",
+    "nota": "El usuario no indicó una decisión para el caso 3 del lote."
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "cancion",
+    "caso": "Ransom — Lil Tecca / Lil Tecca feat. Juice WRLD",
+    "decision": "pendiente",
+    "nota": "El usuario no indicó una decisión para el caso 6 del lote."
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "cancion",
+    "caso": "Nubes Negras, En La BarriGa, Humo y Alcohol, Venom (Baby Gang), Claymore, Millionaire y Un Corazón y Una Flecha",
+    "decision": "aplicar",
+    "regla": {
+      "track_overrides": [
+        {"raw_artist": "Yung Beef", "raw_title": "Nubes Negras (feat. Goa & damnpablo)", "title": "Nubes Negras (feat. Damnpablo)", "artists": ["Yung Beef", "Goa"], "album": ""},
+        {"raw_artist": "Yung Beef, Goa y Damnpablo", "raw_title": "Nubes Negras", "title": "Nubes Negras (feat. Damnpablo)", "artists": ["Yung Beef", "Goa"], "album": ""},
+        {"raw_artist": "Yung Beef y GOA", "raw_title": "Nubes Negras", "title": "Nubes Negras (feat. Damnpablo)", "artists": ["Yung Beef", "Goa"], "album": ""},
+        {"raw_artist": "yyy891", "raw_title": "En La BarriGa", "title": "En La BarriGa (feat. Virtual Flavor)", "artists": ["yyy891"], "album": ""},
+        {"raw_artist": "yyy891", "raw_title": "En La BarriGa (feat. Virtual Flavor)", "title": "En La BarriGa (feat. Virtual Flavor)", "artists": ["yyy891"], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "Humo y Alcohol - Feat. Jerv.AGZ, C.Tangana & Steve Lean", "title": "Humo y Alcohol (feat. Jerv.AGZ, C. Tangana, Steve Lean & Jer.AGZ)", "artists": ["Sticky M.A."], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "Humo y Alcohol (con Jerv.Agz, C. Tangana y Jer.AGZ)", "title": "Humo y Alcohol (feat. Jerv.AGZ, C. Tangana, Steve Lean & Jer.AGZ)", "artists": ["Sticky M.A."], "album": ""},
+        {"raw_artist": "Baby Gang", "raw_title": "Venom", "title": "Venom (feat. Bobo)", "artists": ["Baby Gang"], "album": ""},
+        {"raw_artist": "Baby Gang y Bobo", "raw_title": "Venom", "title": "Venom (feat. Bobo)", "artists": ["Baby Gang"], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "Claymore", "title": "Claymore (feat. Velasko & Joven Myke)", "artists": ["Sticky M.A."], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "Claymore (feat. Velasko & Joven Myke)", "title": "Claymore (feat. Velasko & Joven Myke)", "artists": ["Sticky M.A."], "album": ""},
+        {"raw_artist": "Sticky M.A.", "raw_title": "Claymore (Feat. Joven Myke)", "title": "Claymore (feat. Velasko & Joven Myke)", "artists": ["Sticky M.A."], "album": ""},
+        {"raw_artist": "Baby Gang", "raw_title": "Millionaire (feat. Guè)", "title": "Millionaire (feat. Guè)", "artists": ["Baby Gang", "Bobo"], "album": ""},
+        {"raw_artist": "Baby Gang y Bobo", "raw_title": "Millionaire (con Guè)", "title": "Millionaire (feat. Guè)", "artists": ["Baby Gang", "Bobo"], "album": ""},
+        {"raw_artist": "Yung Beef", "raw_title": "Un Corazón y Una Flecha", "title": "Un Corazón y Una Flecha (feat. Saox)", "artists": ["Yung Beef"], "album": ""},
+        {"raw_artist": "Yung Beef", "raw_title": "Un Corazón y Una Flecha (con Saox)", "title": "Un Corazón y Una Flecha (feat. Saox)", "artists": ["Yung Beef"], "album": ""}
+      ]
+    },
+    "tracks_afectados": 15,
+    "plays_afectados": 164,
+    "variantes_fuente": 16,
+    "reproducciones_combinadas_despues": {
+      "Nubes Negras": 34,
+      "En La BarriGa": 33,
+      "Humo y Alcohol": 33,
+      "Venom (Baby Gang)": 33,
+      "Claymore": 31,
+      "Millionaire": 31,
+      "Un Corazón y Una Flecha": 31
+    }
+  }
+]

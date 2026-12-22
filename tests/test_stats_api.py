@@ -1223,11 +1223,11 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
 def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.10")
-        script = client.get("/js/main.js?v=6.16")
+        styles = client.get("/css/main.css?v=6.11")
+        script = client.get("/js/main.js?v=6.17")
 
-    assert 'href="/css/main.css?v=6.10"' in response.text
-    assert 'src="/js/main.js?v=6.16"' in response.text
+    assert 'href="/css/main.css?v=6.11"' in response.text
+    assert 'src="/js/main.js?v=6.17"' in response.text
     assert 'id="artist-search" type="search"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
@@ -1255,12 +1255,12 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.10")
-        script = client.get("/js/main.js?v=6.16")
+        styles = client.get("/css/main.css?v=6.11")
+        script = client.get("/js/main.js?v=6.17")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/css/main.css?v=6.10"' in response.text
-    assert 'src="/js/main.js?v=6.16"' in response.text
+    assert 'href="/css/main.css?v=6.11"' in response.text
+    assert 'src="/js/main.js?v=6.17"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
@@ -1281,7 +1281,7 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
 
 def test_dashboard_css_modules_are_served() -> None:
     with TestClient(app) as client:
-        main_css = client.get("/css/main.css?v=6.10")
+        main_css = client.get("/css/main.css?v=6.11")
         css_modules = [
             client.get(f"/css/{name}?v=6.2")
             for name in (
@@ -1297,7 +1297,7 @@ def test_dashboard_css_modules_are_served() -> None:
     assert all(response.status_code == 200 for response in css_modules)
     assert all(response.headers["content-type"].startswith("text/css") for response in css_modules)
     assert '@import url("/css/tokens.css?v=6.2")' in main_css.text
-    assert '@import url("/css/components.css?v=6.7")' in main_css.text
+    assert '@import url("/css/components.css?v=6.8")' in main_css.text
     assert "max-height: calc(100vh - 28px); overflow: hidden;" in css_modules[3].text
 
 

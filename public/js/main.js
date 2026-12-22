@@ -2765,6 +2765,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
             <label><span>Título crudo</span><input class="settings-rule-input" data-field="raw_title" value="${escapeHtml(row.raw_title)}"></label>
             <label><span>Título y featuring (si aplica)</span><input class="settings-rule-input" data-field="title" value="${escapeHtml(row.title)}"></label>
             <label><span>Artistas principales (separados por |)</span><input class="settings-rule-input" data-field="artists" value="${escapeHtml(row.artists.join(" | "))}"></label>
+            <label><span>Álbum normalizado (opcional)</span><input class="settings-rule-input" data-field="album" value="${escapeHtml(row.album || "")}"></label>
             <button type="button" class="icon-button subtle-button" aria-label="Eliminar corrección" data-settings-action="remove-rule" data-rule-list="track_overrides" data-index="${index}">×</button>
           </div>
         `).join("") || '<p class="settings-empty">No hay correcciones puntuales.</p>';
@@ -3218,12 +3219,13 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       }));
       documentCopy.track_overrides = settingsRows(
         "track_overrides",
-        ["raw_artist", "raw_title", "title", "artists"]
+        ["raw_artist", "raw_title", "title", "artists", "album"]
       ).map(row => ({
         raw_artist: row.raw_artist,
         raw_title: row.raw_title,
         title: row.title,
-        artists: row.artists.split("|").map(value => value.trim()).filter(Boolean)
+        artists: row.artists.split("|").map(value => value.trim()).filter(Boolean),
+        album: row.album
       }));
       documentCopy.title_noise = settingsRows(
         "title_noise",
@@ -3447,7 +3449,8 @@ ed_at: new Date().toISOString(),
           raw_artist: "",
           raw_title: "",
           title: "",
-          artists: []
+          artists: [],
+          album: ""
         });
         document.getElementById("settings-track-overrides").scrollIntoView({
           behavior: "smooth",
