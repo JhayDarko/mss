@@ -722,8 +722,279 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       tablePageOffsets.clear();
     }
 
+    function appendAchievementMetrics(parent, entries) {
+      const grid = document.createElement("div");
+      grid.className = "report-summary-grid profile-achievement-metrics";
+      for (const [label, value] of entries) {
+        const card = document.createElement("div");
+        card.className = "stat-card";
+        const caption = document.createElement("span");
+        caption.className = "stat-label";
+        caption.textContent = label;
+        const total = document.createElement("strong");
+        total.className = "stat-value";
+        total.textContent = value == null ? "—" : String(value);
+        card.append(caption, total);
+        grid.append(card);
+      }
+      parent.append(grid);
+    }
+
+    function appendAchievementDetails(parent, label, count, rows, renderRow) {
+      const details = document.createElement("details");
+      details.className = "profile-achievement-details";
+      const summary = document.createElement("summary");
+      summary.textContent = `${label} · ${formatNumber(count)}`;
+      details.append(summary);
+      const list = document.createElement("ol");
+      list.className = "profile-achievement-list";
+      for (const row of rows) list.append(renderRow(row));
+      if (!rows.length) {
+        const empty = document.createElement("p");
+        empty.className = "profile-achievement-empty";
+        empty.textContent = "Aún no hay logros en esta categoría.";
+        details.append(empty);
+      } else {
+        details.append(list);
+      }
+      parent.append(details);
+    }
+
+    function achievementTrackRow(row, detail) {
+      const entry = document.createElement("li");
+      entry.className = "profile-achievement-item";
+      const title = createEntityLink(
+        "track",
+        { title: row.title, artists: row.artists || [] },
+        row.title,
+        openEntityProfile,
+      );
+      if (title) entry.append(title);
+      else entry.append(document.createTextNode(row.title || "Canción sin título"));
+      const metadata = document.createElement("span");
+      metadata.className = "profile-achievement-meta";
+      metadata.textContent = detail;
+      entry.append(metadata);
+      return entry;
+    }
+
+    function appendArtistAchievements(achievements) {
+      const container = document.getElementById("profile-achievements");
+      container.replaceChildren();
+      if (!achievements) return;
+
+      const heading = document.createElement("h3");
+      heading.textContent = "Logros y posiciones";
+      const caption = document.createElement("p");
+      caption.className = "profile-achievements-caption";
+      caption.textContent =
+        "Las posiciones actuales usan los datos disponibles hasta hoy; los hitos históricos cuentan solo semanas, meses y años completos.";
+      container.append(heading, caption);
+
+      const ranks = achievements.current_ranks || {};
+      const positionText = value => value == null ? "Fuera del ranking" : `#${formatNumber(value)}`;
+      const positions = document.createElement("section");
+      positions.className = "profile-achievement-group";
+      const positionsHeading = document.createElement("h4");
+      positionsHeading.textContent = "Posición actual de artista";
+      positions.append(positionsHeading);
+      appendAchievementMetrics(positions, [
+        ["Siempre", positionText(ranks.all_time)],
+        ["Esta semana", positionText(ranks.week)],
+        ["Este mes", positionText(ranks.month)],
+        ["Este año", positionText(ranks.year)],
+      ]);
+      container.append(positions);
+
+      const leaderWins = achievements.period_leader_wins || {};
+      const leadership = document.createElement("section");
+      leadership.className = "profile-achievement-group";
+      const leadershipHeading = document.createElement("h4");
+      leadershipHeading.textContent = "Artista más escuchado";
+      leadership.append(leadershipHeading);
+      const leaderEntries = [
+        ["week", "Semanas"],
+        ["month", "Meses"],
+        ["year", "Años"],
+      ];
+      appendAchievementMetrics(
+        leadership,
+        leaderEntries.map(([period, label]) => [
+          label,
+          formatNumber(leaderWins[period]?.count || 0),
+        ]),
+      );
+      for (const [period, label] of leaderEntries) {
+        const rows = leaderWins[period]?.periods || [];
+        appendAchievementDetails(
+          leadership,
+          `${label} como artista #1`,
+          leaderWins[period]?.count || 0,
+          rows,
+          row => {
+            const item = document.createElement("li");
+            item.textContent = `${formatDate(row.start)} · ${formatNumber(row.plays)} reproducciones`;
+            return item;
+          },
+        );
+      }
+      container.append(leadership);
+
+      const trackWins = achievements.top_track_wins || {};
+      const topSongs = document.createElement("section");
+      topSongs.className = "profile-achievement-group";
+      const topSongsHeading = document.createElement("h4");
+      topSongsHeading.textContent = "Canción más escuchada del periodo";
+      topSongs.append(topSongsHeading);
+      const songWinEntries = [
+        ["month", "Meses"],
+        ["year", "Años"],
+      ];
+      appendAchievementMetrics(
+        topSongs,
+        songWinEntries.map(([period, label]) => [
+          `${label} con canción #1`,
+          formatNumber(trackWins[period]?.count || 0),
+        ]),
+      );
+      for (const [period, label] of songWinEntries) {
+        const rows = trackWins[period]?.periods || [];
+        appendAchievementDetails(
+          topSongs,
+          `${label} con canción #1`,
+          trackWins[period]?.count || 0,
+          rows,
+          row => achievementTrackRow(
+            row,
+            `${formatDate(row.start)} · ${formatNumber(row.plays)} reproducciones`,
+          ),
+        );
+      }
+      container.append(topSongs);
+
+      const yearlyArtists = achievements.yearly_artist_ranks || [];
+      const yearlyArtistCounts = achievements.yearly_artist_counts || {};
+      const yearlyArtistSection = document.createElement("section");
+      yearlyArtistSection.className = "profile-achievement-group";
+      const yearlyArtistHeading = document.createElement("h4");
+      yearlyArtistHeading.textContent = "Puestos anuales del artista";
+      yearlyArtistSection.append(yearlyArtistHeading);
+      appendAchievementMetrics(
+        yearlyArtistSection,
+        [5, 10, 50, 100].map(limit => [
+          `Años en el top ${limit}`,
+          formatNumber(yearlyArtistCounts[`top_${limit}`] || 0),
+        ]),
+      );
+      for (const limit of [5, 10, 50, 100]) {
+        const rows = yearlyArtists.filter(row => row.position <= limit);
+        appendAchievementDetails(
+          yearlyArtistSection,
+          `Puestos anuales en el top ${limit}`,
+          yearlyArtistCounts[`top_${limit}`] || 0,
+          rows,
+          row => {
+            const item = document.createElement("li");
+            item.textContent = `${row.year} · #${formatNumber(row.position)} · ${formatNumber(row.plays)} reproducciones`;
+            return item;
+          },
+        );
+      }
+      container.append(yearlyArtistSection);
+
+      const yearlyTracks = achievements.yearly_track_ranks || [];
+      const yearlyTrackCounts = achievements.yearly_track_counts || {};
+      const yearlyTrackSection = document.createElement("section");
+      yearlyTrackSection.className = "profile-achievement-group";
+      const yearlyTrackHeading = document.createElement("h4");
+      yearlyTrackHeading.textContent = "Canciones en los tops anuales";
+      yearlyTrackSection.append(yearlyTrackHeading);
+      appendAchievementMetrics(
+        yearlyTrackSection,
+        [5, 10, 50, 100].map(limit => [
+          `Apariciones en el top ${limit}`,
+          formatNumber(yearlyTrackCounts[`top_${limit}`] || 0),
+        ]),
+      );
+      for (const limit of [5, 10, 50, 100]) {
+        const rows = yearlyTracks.filter(row => row.position <= limit);
+        appendAchievementDetails(
+          yearlyTrackSection,
+          `Canciones en el top ${limit} anual`,
+          yearlyTrackCounts[`top_${limit}`] || 0,
+          rows,
+          row => achievementTrackRow(
+            row,
+            `${row.year} · #${formatNumber(row.position)} · ${formatNumber(row.plays)} reproducciones`,
+          ),
+        );
+      }
+      container.append(yearlyTrackSection);
+
+      const certifications = achievements.certifications || {};
+      const certifiedTracks = certifications.tracks || [];
+      const certificationSection = document.createElement("section");
+      certificationSection.className = "profile-achievement-group";
+      const certificationHeading = document.createElement("h4");
+      certificationHeading.textContent = "Discos de Oro, Platino y Diamante";
+      certificationSection.append(certificationHeading);
+      appendAchievementMetrics(certificationSection, [
+        ["Discos de Oro · ≥50 reproducciones", formatNumber(certifications.gold || 0)],
+        ["Discos de Platino · ≥75 reproducciones", formatNumber(certifications.platinum || 0)],
+        ["Discos de Diamante · ≥100 reproducciones", formatNumber(certifications.diamond || 0)],
+      ]);
+      for (const [tier, label, threshold] of [
+        ["gold", "Oro", 50],
+        ["platinum", "Platino", 75],
+        ["diamond", "Diamante", 100],
+      ]) {
+        const rows = certifiedTracks.filter(row => row.plays >= threshold);
+        appendAchievementDetails(
+          certificationSection,
+          `Canciones que alcanzan disco de ${label} (≥${threshold})`,
+          certifications[tier] || 0,
+          rows,
+          row => achievementTrackRow(
+            row,
+            `${formatNumber(row.plays)} reproducciones`,
+          ),
+        );
+      }
+      container.append(certificationSection);
+
+      const allTimeTracks = achievements.all_time_track_ranks || [];
+      const allTimeTrackCounts = achievements.all_time_track_counts || {};
+      const allTimeSection = document.createElement("section");
+      allTimeSection.className = "profile-achievement-group";
+      const allTimeHeading = document.createElement("h4");
+      allTimeHeading.textContent = "Canciones actuales en el ranking histórico";
+      allTimeSection.append(allTimeHeading);
+      appendAchievementMetrics(
+        allTimeSection,
+        [5, 10, 50, 100, 200].map(limit => [
+          `Canciones en el top ${limit}`,
+          formatNumber(allTimeTrackCounts[`top_${limit}`] || 0),
+        ]),
+      );
+      for (const limit of [5, 10, 50, 100, 200]) {
+        const rows = allTimeTracks.filter(row => row.position <= limit);
+        appendAchievementDetails(
+          allTimeSection,
+          `Canciones en el top ${limit} histórico`,
+          allTimeTrackCounts[`top_${limit}`] || 0,
+          rows,
+          row => achievementTrackRow(
+            row,
+            `#${formatNumber(row.position)} · ${formatNumber(row.plays)} reproducciones`,
+          ),
+        );
+      }
+      container.append(allTimeSection);
+    }
+
     async function openEntityProfile(profile, item, value) {
       const dialog = document.getElementById("entity-profile-dialog");
+      document.getElementById("profile-achievements").replaceChildren();
       const kind = { artist: "PERFIL DE ARTISTA", track: "PERFIL DE CANCIÓN", album: "PERFIL DE ÁLBUM" }[profile];
       document.getElementById("profile-kind").textContent = kind;
       document.getElementById("profile-title").textContent = String(value || "Detalle");
@@ -749,9 +1020,9 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
             ["Canciones distintas", formatNumber(data.tracks)],
             ["Álbumes", formatNumber(data.albums)],
             ["Primera escucha", formatDateTime(data.first_play)],
-            ["Última escucha", formatDateTime(data.last_play)],
-            ["Duración real", "No disponible en el CSV"]
+            ["Última escucha", formatDateTime(data.last_play)]
           ]);
+          appendArtistAchievements(data.achievements);
           document.getElementById("profile-primary-list-title").textContent = "Temas principales";
           renderPaginatedTable("profile-primary-list", data.top_tracks, [
             { label: "Canción", key: "title", profile: "track" },
@@ -782,8 +1053,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
               data.album ? { profile: "album", item: { album: data.album } } : undefined
             ],
             ["Primera escucha", formatDateTime(data.first_play)],
-            ["Última escucha", formatDateTime(data.last_play)],
-            ["Duración real", "No disponible en el CSV"]
+            ["Última escucha", formatDateTime(data.last_play)]
           ]);
           document.getElementById("profile-primary-list-title").textContent = "Créditos";
           renderPaginatedTable("profile-primary-list", (data.artists || []).map(name => ({ name })), [
@@ -807,8 +1077,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
             ["Canciones distintas", formatNumber(data.tracks)],
             ["Artistas", data.artists, { profileList: "artist" }],
             ["Primera escucha", formatDateTime(data.first_play)],
-            ["Última escucha", formatDateTime(data.last_play)],
-            ["Duración real", "No disponible en el CSV"]
+            ["Última escucha", formatDateTime(data.last_play)]
           ]);
           document.getElementById("profile-primary-list-title").textContent = "Temas del álbum";
           renderPaginatedTable("profile-primary-list", data.top_tracks, [
@@ -822,6 +1091,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
           ]);
         }
       } catch (error) {
+        document.getElementById("profile-achievements").replaceChildren();
         renderStatCards("profile-summary", [["Estado", error instanceof Error ? error.message : "No se pudo cargar el perfil"]]);
       }
     }

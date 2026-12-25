@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from app import app
 from core.normalize import load_rules
 from core.stats_sql import (
+    _get_artist_achievements,
     get_activity,
     get_album_profile,
     get_artist_lifecycle,
@@ -83,6 +84,88 @@ class ResultCursor:
 
     def fetchall(self):
         return next(self.results)
+
+
+def test_artist_achievements_count_ranks_wins_and_track_certifications() -> None:
+    cursor = ResultCursor(
+        [
+            [
+                {"period": "all_time", "position": 12},
+                {"period": "week", "position": 2},
+            ],
+            [
+                {"period": "week", "period_start": date(2025, 1, 3), "plays": 10},
+                {"period": "week", "period_start": date(2025, 1, 10), "plays": 12},
+                {"period": "year", "period_start": date(2024, 1, 1), "plays": 80},
+            ],
+            [
+                {
+                    "period": "month",
+                    "period_start": date(2024, 5, 1),
+                    "title": "Tema mensual",
+                    "artists": ["Artista"],
+                    "plays": 20,
+                }
+            ],
+            [
+                {"year": 2024, "position": 1, "plays": 100},
+                {"year": 2023, "position": 8, "plays": 80},
+                {"year": 2022, "position": 101, "plays": 50},
+            ],
+            [
+                {
+                    "year": 2024,
+                    "position": 3,
+                    "title": "Tema anual",
+                    "artists": ["Artista"],
+                    "plays": 70,
+                },
+                {
+                    "year": 2023,
+                    "position": 100,
+                    "title": "Otro tema",
+                    "artists": ["Artista"],
+                    "plays": 55,
+                },
+            ],
+            [
+                {"position": 1, "title": "Diamante", "artists": ["Artista"], "plays": 120},
+                {"position": 3, "title": "Platino", "artists": ["Artista"], "plays": 80},
+                {"position": 201, "title": "Oro", "artists": ["Artista"], "plays": 55},
+            ],
+        ]
+    )
+
+    achievements = _get_artist_achievements(cursor, 7, "UTC")
+
+    assert achievements["current_ranks"] == {"all_time": 12, "week": 2}
+    assert achievements["period_leader_wins"]["week"]["count"] == 2
+    assert achievements["period_leader_wins"]["year"]["count"] == 1
+    assert achievements["top_track_wins"]["month"]["count"] == 1
+    assert achievements["yearly_artist_counts"] == {
+        "top_5": 1,
+        "top_10": 2,
+        "top_50": 2,
+        "top_100": 2,
+    }
+    assert achievements["yearly_track_counts"]["top_100"] == 2
+    assert achievements["all_time_track_counts"] == {
+        "top_5": 2,
+        "top_10": 2,
+        "top_50": 2,
+        "top_100": 2,
+        "top_200": 2,
+    }
+    assert achievements["certifications"] == {
+        "gold": 3,
+        "platinum": 2,
+        "diamond": 1,
+        "tracks": [
+            {"position": 1, "title": "Diamante", "artists": ["Artista"], "plays": 120},
+            {"position": 3, "title": "Platino", "artists": ["Artista"], "plays": 80},
+            {"position": 201, "title": "Oro", "artists": ["Artista"], "plays": 55},
+        ],
+    }
 
 
 class PanoLogCursor:
@@ -1122,6 +1205,10 @@ def test_dashboard_phase1_visual_fixes(monkeypatch) -> None:
     assert 'event.target === document.getElementById("entity-profile-dialog")' in html
     assert 'th.scope = "col"' in html
     assert 'caption.className = "sr-only"' in html
+    assert "No disponible en el CSV" not in html
+    assert 'id="profile-achievements"' in html
+    assert "Discos de Oro, Platino y Diamante" in html
+    assert "medalla" not in html.casefold()
 
 
 def test_dashboard_phase2_navigation_and_scope(monkeypatch) -> None:
@@ -1223,11 +1310,11 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
 def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.11")
-        script = client.get("/js/main.js?v=6.17")
+        styles = client.get("/css/main.css?v=6.12")
+        script = client.get("/js/main.js?v=6.19")
 
-    assert 'href="/css/main.css?v=6.11"' in response.text
-    assert 'src="/js/main.js?v=6.17"' in response.text
+    assert 'href="/css/main.css?v=6.12"' in response.text
+    assert 'src="/js/main.js?v=6.19"' in response.text
     assert 'id="artist-search" type="search"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
@@ -1255,12 +1342,12 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.11")
-        script = client.get("/js/main.js?v=6.17")
+        styles = client.get("/css/main.css?v=6.12")
+        script = client.get("/js/main.js?v=6.19")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/css/main.css?v=6.11"' in response.text
-    assert 'src="/js/main.js?v=6.17"' in response.text
+    assert 'href="/css/main.css?v=6.12"' in response.text
+    assert 'src="/js/main.js?v=6.19"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
@@ -1281,7 +1368,7 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
 
 def test_dashboard_css_modules_are_served() -> None:
     with TestClient(app) as client:
-        main_css = client.get("/css/main.css?v=6.11")
+        main_css = client.get("/css/main.css?v=6.12")
         css_modules = [
             client.get(f"/css/{name}?v=6.2")
             for name in (
@@ -1297,7 +1384,7 @@ def test_dashboard_css_modules_are_served() -> None:
     assert all(response.status_code == 200 for response in css_modules)
     assert all(response.headers["content-type"].startswith("text/css") for response in css_modules)
     assert '@import url("/css/tokens.css?v=6.2")' in main_css.text
-    assert '@import url("/css/components.css?v=6.8")' in main_css.text
+    assert '@import url("/css/components.css?v=6.9")' in main_css.text
     assert "max-height: calc(100vh - 28px); overflow: hidden;" in css_modules[3].text
 
 

@@ -947,6 +947,306 @@ offset %s
     return list(cursor.fetchall())
 
 
+def _get_artist_achievements(
+    cursor: Cursor[Any],
+    artist_id: int,
+    timezone_name: str,
+) -> dict[str, Any]:
+    local_today = datetime.now(ZoneInfo(timezone_name)).date()
+    current_ranges = {
+        period: resolve_date_range(period, None, None, timezone_name, today=local_today)
+        for period in ("week", "month", "year")
+    }
+    periods = [
+        (
+            period,
+            date_range.start.date(),
+            date_range.end_exclusive.date(),
+        )
+        for period, date_range in current_ranges.items()
+        if date_range is not None
+    ]
+    period_values = ", ".join(
+        ["(%s::text, %s::date, %s::date)"] * len(periods)
+    )
+    period_params = tuple(value for row in periods for value in row)
+
+    cursor.execute(
+        f"""
+with current_periods(period, start_day, end_day) as (
+    values {period_values}
+),
+rank_inputs as (
+    select 'all_time'::text as period, artist_id, plays
+    from public.total_artist
+    where role = 'all'
+    union all
+    select current_periods.period, daily_artist.artist_id,
+           sum(daily_artist.plays)::bigint as plays
+    from current_periods
+    join public.daily_artist
+      on daily_artist.day >= current_periods.start_day
+     and daily_artist.day < current_periods.end_day
+    group by current_periods.period, daily_artist.artist_id
+),
+ranked as (
+    select rank_inputs.period, rank_inputs.artist_id,
+           row_number() over (
+               partition by rank_inputs.period
+               order by rank_inputs.plays desc, artists.name_key
+           ) as position
+    from rank_inputs
+    join public.artists on artists.id = rank_inputs.artist_id
+)
+select period, position
+from ranked
+where artist_id = %s
+""",
+        (*period_params, artist_id),
+    )
+    current_ranks = {row["period"]: row["position"] for row in cursor.fetchall()}
+
+    current_period_starts = {
+        period: date_range.start.date()
+        for period, date_range in current_ranges.items()
+        if date_range is not None
+    }
+    cursor.execute(
+        """
+select period, period_start, top_artist_plays as plays
+from public.period_report
+where top_artist_id = %s
+  and period in ('week', 'month', 'year')
+  and (
+      (period = 'week' and period_start < %s)
+      or (period = 'month' and period_start < %s)
+      or (period = 'year' and period_start < %s)
+  )
+order by period, period_start desc
+""",
+        (
+            artist_id,
+            current_period_starts["week"],
+            current_period_starts["month"],
+            current_period_starts["year"],
+        ),
+    )
+    leader_rows = list(cursor.fetchall())
+    period_leader_wins = {
+        period: {
+            "count": sum(row["period"] == period for row in leader_rows),
+            "periods": [
+                {"start": row["period_start"], "plays": row["plays"]}
+                for row in leader_rows
+                if row["period"] == period
+            ],
+        }
+        for period in ("week", "month", "year")
+    }
+
+    cursor.execute(
+        """
+select report.period, report.period_start,
+       report.top_group_title as title,
+       track_group.artist_names as artists,
+       report.top_group_plays as plays
+from public.period_report as report
+join public.track_group
+  on track_group.id = report.top_group_id
+where report.period in ('month', 'year')
+  and (
+      (report.period = 'month' and report.period_start < %s)
+      or (report.period = 'year' and report.period_start < %s)
+  )
+  and exists (
+      select 1
+      from public.track_group_map
+      join public.track_artists
+        on track_artists.track_id = track_group_map.track_id
+      where track_group_map.group_id = report.top_group_id
+        and track_artists.artist_id = %s
+  )
+order by report.period, report.period_start desc
+""",
+        (
+            current_period_starts["month"],
+            current_period_starts["year"],
+            artist_id,
+        ),
+    )
+    top_track_win_rows = list(cursor.fetchall())
+    top_track_wins = {
+        period: {
+            "count": sum(row["period"] == period for row in top_track_win_rows),
+            "periods": [
+                {
+                    "start": row["period_start"],
+                    "title": row["title"],
+                    "artists": row["artists"],
+                    "plays": row["plays"],
+                }
+                for row in top_track_win_rows
+                if row["period"] == period
+            ],
+        }
+        for period in ("month", "year")
+    }
+
+    current_year_start = date(local_today.year, 1, 1)
+    cursor.execute(
+        """
+with annual_artist_plays as (
+    select extract(year from daily_artist.day)::int as year,
+           daily_artist.artist_id,
+           sum(daily_artist.plays)::bigint as plays
+    from public.daily_artist
+    where daily_artist.day < %s
+    group by extract(year from daily_artist.day)::int, daily_artist.artist_id
+),
+ranked as (
+    select annual_artist_plays.year, annual_artist_plays.artist_id,
+           annual_artist_plays.plays,
+           row_number() over (
+               partition by annual_artist_plays.year
+               order by annual_artist_plays.plays desc, artists.name_key
+           ) as position
+    from annual_artist_plays
+    join public.artists on artists.id = annual_artist_plays.artist_id
+)
+select year, position, plays
+from ranked
+where artist_id = %s
+order by year desc
+""",
+        (current_year_start, artist_id),
+    )
+    yearly_artist_ranks = list(cursor.fetchall())
+
+    cursor.execute(
+        """
+with annual_track_plays as (
+    select extract(year from daily_group.day)::int as year,
+           daily_group.group_id,
+           min(daily_group.title) as title,
+           track_group.artist_names as artists,
+           track_group.artist_keys,
+           sum(daily_group.plays)::bigint as plays
+    from public.daily_group
+    join public.track_group on track_group.id = daily_group.group_id
+    where daily_group.day < %s
+    group by extract(year from daily_group.day)::int, daily_group.group_id,
+             track_group.artist_names, track_group.artist_keys
+),
+ranked as (
+    select annual_track_plays.year, annual_track_plays.group_id,
+           annual_track_plays.title, annual_track_plays.artists,
+           annual_track_plays.artist_keys, annual_track_plays.plays,
+           row_number() over (
+               partition by annual_track_plays.year
+               order by annual_track_plays.plays desc,
+                        lower(annual_track_plays.title),
+                        annual_track_plays.artist_keys
+           ) as position
+    from annual_track_plays
+)
+select ranked.year, ranked.position, ranked.title, ranked.artists, ranked.plays
+from ranked
+where ranked.position <= 100
+  and exists (
+      select 1
+      from public.track_group_map
+      join public.track_artists
+        on track_artists.track_id = track_group_map.track_id
+      where track_group_map.group_id = ranked.group_id
+        and track_artists.artist_id = %s
+  )
+order by ranked.year desc, ranked.position
+""",
+        (current_year_start, artist_id),
+    )
+    yearly_track_ranks = list(cursor.fetchall())
+
+    cursor.execute(
+        """
+with ranked_tracks as (
+    select totals.group_id, track_group.title,
+           track_group.artist_names as artists,
+           totals.plays,
+           row_number() over (
+               order by totals.plays desc, lower(track_group.title),
+                        track_group.artist_keys
+           ) as position
+    from public.total_group as totals
+    join public.track_group on track_group.id = totals.group_id
+)
+select position, title, artists, plays
+from ranked_tracks
+where (position <= 200 or plays >= 50)
+  and exists (
+      select 1
+      from public.track_group
+      join public.track_group_map
+        on track_group_map.group_id = track_group.id
+      join public.track_artists
+        on track_artists.track_id = track_group_map.track_id
+      where track_group.id = ranked_tracks.group_id
+        and track_artists.artist_id = %s
+  )
+order by position
+""",
+        (artist_id,),
+    )
+    artist_ranked_tracks = list(cursor.fetchall())
+
+    yearly_artist_counts = {
+        f"top_{threshold}": sum(
+            row["position"] <= threshold for row in yearly_artist_ranks
+        )
+        for threshold in (5, 10, 50, 100)
+    }
+    yearly_track_counts = {
+        f"top_{threshold}": sum(
+            row["position"] <= threshold for row in yearly_track_ranks
+        )
+        for threshold in (5, 10, 50, 100)
+    }
+    all_time_track_counts = {
+        f"top_{threshold}": sum(
+            row["position"] <= threshold for row in artist_ranked_tracks
+        )
+        for threshold in (5, 10, 50, 100, 200)
+    }
+    certification_tracks = [
+        row for row in artist_ranked_tracks if row["plays"] >= 50
+    ]
+    certifications = {
+        "gold": sum(row["plays"] >= 50 for row in certification_tracks),
+        "platinum": sum(row["plays"] >= 75 for row in certification_tracks),
+        "diamond": sum(row["plays"] >= 100 for row in certification_tracks),
+        "tracks": certification_tracks,
+    }
+
+    return {
+        "current_ranks": current_ranks,
+        "period_leader_wins": period_leader_wins,
+        "top_track_wins": top_track_wins,
+        "yearly_artist_ranks": yearly_artist_ranks,
+        "yearly_artist_counts": yearly_artist_counts,
+        "yearly_track_ranks": yearly_track_ranks,
+        "yearly_track_counts": yearly_track_counts,
+        "all_time_track_ranks": [
+            row for row in artist_ranked_tracks if row["position"] <= 200
+        ],
+        "all_time_track_counts": all_time_track_counts,
+        "certifications": certifications,
+        "certification_thresholds": {
+            "gold": 50,
+            "platinum": 75,
+            "diamond": 100,
+        },
+    }
+
+
 def get_artist_profile(
     cursor: Cursor[Any],
     date_range: DateRange | None,
@@ -965,7 +1265,8 @@ def get_artist_profile(
     where name_key = %s
 ),
 artist_profile as (
-    select am.name,
+    select am.id as artist_id,
+           am.name,
            count(distinct p.id) as plays,
            count(distinct timezone(%s, p.played_at)::date) as active_days,
            count(distinct (t.title_key, t.artist_keys)) as tracks,
@@ -1056,6 +1357,12 @@ limit %s
         (*params, key, limit),
     )
     recent = list(cursor.fetchall())
+    profile_artist_id = int(profile.pop("artist_id"))
+    profile["achievements"] = _get_artist_achievements(
+        cursor,
+        profile_artist_id,
+        timezone_name,
+    )
     return {
         **profile,
         "top_tracks": top_tracks,
