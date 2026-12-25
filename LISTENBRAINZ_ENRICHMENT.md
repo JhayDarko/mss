@@ -57,6 +57,32 @@ registros marcados sin resultados, añade `--retry-no-match`. Un fallo HTTP o de
 red detiene el proceso sin registrar falsamente el caso como “sin resultados”;
 vuelve a ejecutar el comando para continuar.
 
+## Enriquecimiento de Deezer e iTunes
+
+Para completar los metadatos que falten, el proceso reanudable consulta primero
+Deezer y usa iTunes Search como alternativa cuando Deezer no ofrece una
+coincidencia exacta y no ambigua. Solo completa duración, año, tipo de
+lanzamiento y géneros ausentes; conserva los valores existentes. Las
+coincidencias dudosas y los casos sin resultados quedan registrados para evitar
+repetir búsquedas. Los errores de red detienen la ejecución y no se guardan como
+“sin resultados”.
+
+La tabla de estado se crea automáticamente al ejecutar el script. También se
+puede aplicar la migración `db/migrations/003_storefront_track_enrichment.sql`
+por adelantado. Para probar en un lote pequeño y continuar hasta completar el
+catálogo:
+
+```powershell
+py -3.13 scripts/enrich_storefronts.py --limit 100
+py -3.13 scripts/enrich_storefronts.py
+```
+
+La búsqueda de iTunes usa Colombia (`CO`) por defecto; `--itunes-country` permite
+indicar otro código de país de dos letras. `--retry-final` vuelve a consultar
+casos previamente marcados sin resultados o para revisión. Las coincidencias
+automáticas exitosas se excluyen de la cola futura de MusicBrainz para evitar
+que se sobrescriba su enriquecimiento.
+
 ## Worker automático
 
 Para mantener el enriquecimiento activo sin bloquear la app, ejecuta el worker

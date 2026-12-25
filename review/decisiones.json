@@ -576,5 +576,53 @@
     },
     "reproducciones_antes": 121864,
     "reproducciones_despues": 121863
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "limpieza_reproducciones",
+    "caso": "Eliminar duplicados cercanos y recortar bucles consecutivos",
+    "decision": "aplicar",
+    "criterios": {
+      "duplicados": "Mismo título y mismo conjunto normalizado de artistas no productores; dentro de 60 segundos se conserva la reproducción anterior",
+      "bucles": "Conservar las primeras cinco reproducciones consecutivas; separar secuencias por pausas superiores a 30 minutos"
+    },
+    "duplicados_60_segundos_eliminados": 125,
+    "reproducciones_de_bucle_eliminadas": 7,
+    "reproducciones_antes": 121863,
+    "reproducciones_despues": 121731,
+    "evidencia": "reports/limpieza_reproducciones_eliminadas_2026-12-22.csv"
+  },
+  {
+    "fecha": "2026-12-22",
+    "tipo": "limpieza_reproducciones",
+    "caso": "Eliminar duplicados cercanos con variantes de créditos",
+    "decision": "aplicar",
+    "criterios": {
+      "titulo": "Mismo título normalizado",
+      "solapamiento_artistas_minimo": 0.5,
+      "intervalo_maximo_segundos": 60,
+      "reproduccion_conservada": "La anterior"
+    },
+    "reproducciones_eliminadas": 8,
+    "reproducciones_antes": 121731,
+    "reproducciones_despues": 121723,
+    "evidencia": "reports/limpieza_reproducciones_eliminadas_2026-12-22.csv"
+  },
+  {
+    "fecha": "2026-12-25",
+    "tipo": "limpieza_reproducciones",
+    "caso": "Eliminar reproducciones importadas de YouTube seguidas por otro scrobble en menos de 30 segundos",
+    "decision": "aplicar",
+    "criterios": {
+      "alcance": "Solo reproducciones importadas desde reports/watch-history.csv en los dos periodos registrados",
+      "identificacion": "Coincidencia exacta de fecha, artista, álbum y título originales",
+      "umbral_segundos": 30,
+      "comparacion": "Scrobble cronológicamente siguiente en toda la base, sin importar la canción",
+      "reproduccion_eliminada": "La anterior; diferencias de exactamente 30 segundos no se eliminan"
+    },
+    "reproducciones_eliminadas": 1229,
+    "reproducciones_antes": 122216,
+    "reproducciones_despues": 120987,
+    "evidencia": "reports/limpieza_scrobbles_youtube_siguiente_menos_30s_2026-12-25.csv"
   }
 ]

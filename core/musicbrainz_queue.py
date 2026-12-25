@@ -85,6 +85,11 @@ def enqueue_track(
                 and reviews.entity_id = tracks.id
                 and reviews.status in ('pending', 'dismissed', 'no_match')
           )
+          and not exists (
+              select 1 from public.track_storefront_enrichment as storefront
+              where storefront.track_id = tracks.id
+                and storefront.status = 'matched'
+          )
         on conflict (entity_type, entity_id) do nothing
         """,
         (priority, track_id),
@@ -145,6 +150,11 @@ def seed_enrichment_queue(cursor: psycopg.Cursor[Any]) -> dict[str, int]:
               where reviews.entity_type = 'track'
                 and reviews.entity_id = tracks.id
                 and reviews.status in ('pending', 'dismissed', 'no_match')
+          )
+          and not exists (
+              select 1 from public.track_storefront_enrichment as storefront
+              where storefront.track_id = tracks.id
+                and storefront.status = 'matched'
           )
         on conflict (entity_type, entity_id) do nothing
         """

@@ -75,6 +75,29 @@ create index track_enrichment_release_year_idx
     on track_enrichment(release_year);
 alter table track_enrichment enable row level security;
 
+create table track_storefront_enrichment (
+    track_id bigint primary key references tracks(id) on delete cascade,
+    status text not null check (
+        status in ('deezer_no_match', 'matched', 'no_match', 'review')
+    ),
+    provider text check (provider in ('deezer', 'itunes')),
+    deezer_track_id bigint,
+    deezer_album_id bigint,
+    deezer_artist_id bigint,
+    itunes_track_id bigint,
+    itunes_collection_id bigint,
+    itunes_artist_id bigint,
+    candidates jsonb not null default '[]'::jsonb,
+    reason text not null default '',
+    deezer_checked_at timestamptz,
+    itunes_checked_at timestamptz,
+    updated_at timestamptz not null default now(),
+    check (status <> 'matched' or provider is not null)
+);
+create index track_storefront_enrichment_status_idx
+    on track_storefront_enrichment(status, updated_at);
+alter table track_storefront_enrichment enable row level security;
+
 create table artist_enrichment (
     artist_id bigint primary key references artists(id) on delete cascade,
     artist_mbid text,
