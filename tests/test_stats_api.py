@@ -1202,7 +1202,8 @@ def test_dashboard_phase1_visual_fixes(monkeypatch) -> None:
     assert 'useGrouping: "always"' in html
     assert '--muted: #56665d;' in html
     assert 'var(--overlay)' in html
-    assert 'event.target === document.getElementById("entity-profile-dialog")' in html
+    assert 'id="entity-profile-page"' in html
+    assert 'id="profile-back"' in html
     assert 'th.scope = "col"' in html
     assert 'caption.className = "sr-only"' in html
     assert "No disponible en el CSV" not in html

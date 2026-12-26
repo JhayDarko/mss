@@ -66,13 +66,16 @@
     .entity-link.entity-link-inline { display: inline; width: auto; min-height: 0; padding: 0; vertical-align: baseline; }
     .entity-link.rank-title { min-height: calc(var(--touch-min) + var(--space-1)); }
     .entity-link:hover { color: var(--emerald-ink); text-decoration: underline; text-underline-offset: 3px; }
-    .entity-profile-dialog { width: min(980px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow: hidden; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
-    .entity-profile-dialog::backdrop { background: var(--overlay); backdrop-filter: blur(8px); }
-    .profile-shell { max-height: calc(100vh - 28px); overflow: auto; }
-    .profile-header { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: start; justify-content: space-between; gap: var(--space-4); padding: var(--space-5) var(--space-5) var(--space-4); border-bottom: 1px solid var(--border); background: var(--surface); }
+    body.profile-page-active #dashboard-main > :not(#entity-profile-page) { display: none !important; }
+    body.profile-page-active #entity-profile-page { display: block; }
+    .entity-profile-page[hidden] { display: none; }
+    .profile-header { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) 0; border-bottom: 1px solid var(--border); }
+    .profile-heading { min-width: 0; flex: 1; }
     .profile-header h2 { margin: var(--space-1) 0 0; font-size: var(--fs-xl); }
-    .profile-close { flex: 0 0 auto; }
-    .profile-content { padding: var(--space-4) var(--space-5) var(--space-5); }
+    .profile-back { flex: 0 0 auto; }
+    .profile-feedback { margin: var(--space-3) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+    .profile-feedback.is-error { color: #e78374; }
+    .profile-content { padding: var(--space-4) 0 var(--space-5); }
     .profile-summary { margin-bottom: var(--space-4); }
     .profile-achievements { display: grid; gap: var(--space-3); margin-bottom: var(--space-4); }
     .profile-achievements > h3 { margin: 0; font-size: var(--fs-lg); }
