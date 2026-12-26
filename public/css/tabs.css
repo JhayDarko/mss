@@ -17,6 +17,8 @@
       html { scroll-padding-bottom: calc(var(--space-8) + env(safe-area-inset-bottom)); }
       .shell { padding: var(--space-3) var(--space-3) var(--space-6); }
       .masthead { gap: var(--space-1); padding: var(--space-2) 0 var(--space-3); }
+      body.profile-page-active .masthead { align-items: flex-start; flex-wrap: wrap; }
+      body.profile-page-active .masthead-actions { width: 100%; justify-content: flex-end; }
       .brand { gap: var(--space-2); }
       .brand-symbol { width: 42px; height: 42px; flex-basis: 42px; }
       .brand-caption { font-size: var(--fs-xs); }
@@ -109,7 +111,13 @@
       .settings-summary { line-height: 1.5; }
       .now-pill { max-width: 90px; min-height: 44px; padding: 0 var(--space-2); }
       .now-playing-popover-content { position: fixed; top: 60px; right: 14px; }
-      .profile-header { align-items: start; flex-direction: column; gap: var(--space-3); }
+      .profile-header { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4) 0; }
+      .profile-navigation { width: 100%; }
+      .profile-back, .profile-home { flex: 1 1 auto; }
+      .profile-period { grid-template-columns: minmax(0, 1fr); padding: var(--space-3); }
+      .profile-period select { width: 100%; }
+      .profile-custom-range { display: grid; grid-template-columns: minmax(0, 1fr); }
+      .profile-custom-range input, .profile-custom-range button { width: 100%; }
       .profile-content { padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); }
       .activity-day { width: 14px; height: 14px; }
       .activity-day-placeholder { width: 14px; height: 14px; }

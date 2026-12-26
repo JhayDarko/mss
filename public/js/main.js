@@ -25,7 +25,7 @@ import {
 import {
   createProfileHash,
   parseProfileHash
-} from "./ui/profile-route.js?v=6.20";
+} from "./ui/profile-route.js?v=6.23";
 import { renderRankList as renderRankListUi } from "./ui/rank-list.js?v=6.3";
 import { renderStatCards as renderStatCardsUi } from "./ui/stat-card.js?v=6.3";
 import { setDashboardInert } from "./ui/dialog.js?v=6.2";
@@ -51,6 +51,9 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     const dashboardDocumentTitle = document.title;
     let activeEntityProfile = null;
     let profileRequestRevision = 0;
+    let lastRenderedProfileKey = "";
+    let pendingProfileHomeHash = null;
+    let profileReturnFocus = null;
     let lastHandledLocation = "";
     const NOW_PLAYING_INTERVAL_MS = 1_000;
     const dashboardSnapshotStorageKey = "mss-dashboard-snapshot-v1";
@@ -94,6 +97,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     let settingsReviewSearchTimer = null;
     let settingsEditingReviewId = null;
     let settingsReturnTab = "tab-summary";
+    let settingsReturnHash = null;
     let settingsMode = false;
     const apiClient = createApiClient({
       getApiKey: () => apiKey,
@@ -133,7 +137,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
           console.warn("No se pudo actualizar el perfil guardado.", error);
           setProfileFeedback(
             "No se pudo actualizar; se muestran los últimos datos guardados.",
-            { error: true },
+            { error: true, retry: true },
           );
           return;
         }
@@ -176,6 +180,9 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         album: "/api/album-profile",
       };
       if (requestUrl.pathname !== pathByProfile[route.profile]) return false;
+      for (const key of ["range", "from", "to"]) {
+        if (requestUrl.searchParams.get(key) !== (route.range?.[key] || null)) return false;
+      }
       if (route.profile === "artist" || route.profile === "album") {
         return requestUrl.searchParams.get("name")
           === (route.profile === "artist" ? route.item.name : route.item.album);
@@ -185,9 +192,18 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
           === JSON.stringify(route.item.artists);
     }
 
-    function setProfileFeedback(message, { error = false } = {}) {
+    function setProfileFeedback(message, { error = false, retry = false } = {}) {
       const status = document.getElementById("profile-feedback");
-      status.textContent = message;
+      status.replaceChildren();
+      if (message) status.append(document.createTextNode(message));
+      if (retry) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary-button";
+        button.dataset.profileAction = "retry";
+        button.textContent = "Reintentar";
+        status.append(button);
+      }
       status.classList.toggle("is-error", error);
       status.hidden = !message;
     }
@@ -349,6 +365,118 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         toDate: document.getElementById("to-date"),
         rangeSelect: document.getElementById("range-select")
       });
+    }
+
+    function currentProfileRange() {
+      if (activeEntityProfile?.range
+        && document.body.classList.contains("profile-page-active")) {
+        return activeEntityProfile.range;
+      }
+      const params = rangeParams();
+      if (params.has("from") && params.has("to")) {
+        return { from: params.get("from"), to: params.get("to") };
+      }
+      return { range: params.get("range") || "all" };
+    }
+
+    function applyProfileRange(range) {
+      const profileRangeSelect = document.getElementById("profile-range-select");
+      const customRange = document.getElementById("profile-custom-range");
+      const fromDate = document.getElementById("profile-from-date");
+      const toDate = document.getElementById("profile-to-date");
+      if (range?.from && range?.to) {
+        profileRangeSelect.value = "custom";
+        customRange.hidden = false;
+        fromDate.value = range.from;
+        toDate.value = range.to;
+        toDate.min = range.from;
+        fromDate.max = range.to;
+        document.getElementById("profile-period-caption").textContent =
+          `Estadísticas del ${formatDate(range.from)} al ${formatDate(range.to)}.`;
+      } else {
+        const requestedRange = range?.range || "all";
+        profileRangeSelect.value = [...profileRangeSelect.options]
+          .some(option => option.value === requestedRange)
+          ? requestedRange
+          : "all";
+        customRange.hidden = true;
+        fromDate.value = "";
+        toDate.value = "";
+        fromDate.removeAttribute("max");
+        toDate.removeAttribute("min");
+        const selectedOption = profileRangeSelect.selectedOptions[0];
+        document.getElementById("profile-period-caption").textContent =
+          `Estadísticas limitadas a «${selectedOption.textContent.toLowerCase()}».`;
+      }
+    }
+
+    function syncDashboardRange(range) {
+      const fromDate = document.getElementById("from-date");
+      const toDate = document.getElementById("to-date");
+      const rangeSelect = document.getElementById("range-select");
+      if (range.from && range.to) {
+        fromDate.value = range.from;
+        toDate.value = range.to;
+        toDate.min = range.from;
+        fromDate.max = range.to;
+      } else {
+        fromDate.value = "";
+        toDate.value = "";
+        fromDate.removeAttribute("max");
+        toDate.removeAttribute("min");
+        rangeSelect.value = range.range || "all";
+      }
+      document.querySelectorAll(".period-chip").forEach(button => {
+        button.setAttribute(
+          "aria-pressed",
+          String(!range.from && button.dataset.range === range.range),
+        );
+      });
+    }
+
+    function setProfileRange(route, range) {
+      const nextRoute = { ...route, range };
+      const nextHash = createProfileHash(
+        route.profile,
+        route.item,
+        route.value,
+        range,
+      );
+      history.replaceState(history.state, "", nextHash);
+      lastHandledLocation = location.href;
+      activeEntityProfile = nextRoute;
+      syncDashboardRange(range);
+      applyProfileRange(range);
+      void renderEntityProfile(nextRoute, { focus: false, rangeIsSynced: true });
+    }
+
+    function updateProfileNavigation() {
+      const state = history.state;
+      const backButton = document.getElementById("profile-back");
+      const returnRoute = parseProfileHash(state?.returnHash || "");
+      backButton.hidden = !state?.mssProfileRoute || !state.canGoBack;
+      backButton.textContent = returnRoute
+        ? "← Perfil anterior"
+        : "← Atrás";
+    }
+
+    function goToProfileDashboard() {
+      const state = history.state;
+      const dashboardHash = state?.dashboardHash || "#summary";
+      const depth = Math.max(0, Number(state?.profileDepth) || 0);
+      if (state?.mssProfileRoute && state.hasDashboardEntry && depth > 0) {
+        history.go(-depth);
+        return;
+      }
+      if (state?.mssProfileRoute && depth > 0) {
+        pendingProfileHomeHash = dashboardHash;
+        history.go(-depth);
+        return;
+      }
+      history.replaceState(null, "", dashboardHash);
+      lastHandledLocation = "";
+      handleLocationChange();
+      window.scrollTo({ top: 0, behavior: "instant" });
     }
 
     function movePanelContents(sourceSelector, targetSelector) {
@@ -1050,16 +1178,44 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     }
 
     async function openEntityProfile(profile, item, value) {
-      const hash = createProfileHash(profile, item, value);
+      let range;
+      try {
+        range = currentProfileRange();
+      } catch (error) {
+        showError(error instanceof Error ? error.message : "Selecciona un periodo válido antes de abrir el perfil.");
+        return;
+      }
+      if (!parseProfileHash(location.hash)
+        && document.activeElement instanceof HTMLElement
+        && document.activeElement !== document.body) {
+        profileReturnFocus = document.activeElement;
+      }
+      const hash = createProfileHash(profile, item, value, range);
       if (hash !== location.hash) {
-        const returnHash = location.hash === "#settings"
-          ? `#${settingsReturnTab.replace("tab-", "")}`
-          : location.hash || "#summary";
+        const previousRoute = parseProfileHash(location.hash);
+        const dashboardHash = history.state?.mssProfileRoute
+          ? history.state.dashboardHash || "#summary"
+          : location.hash === "#settings"
+            ? `#${settingsReturnTab.replace("tab-", "")}`
+            : tabFromHash() ? location.hash : "#summary";
+        const hasDashboardEntry = history.state?.mssProfileRoute
+          ? Boolean(history.state.hasDashboardEntry)
+          : !previousRoute && Boolean(tabFromHash() || location.hash === "#settings");
         history.pushState(
-          { mssProfileRoute: true, returnHash, canGoBack: true },
+          {
+            mssProfileRoute: true,
+            returnHash: location.hash || dashboardHash,
+            dashboardHash,
+            hasDashboardEntry,
+            profileDepth: previousRoute
+              ? Math.max(0, Number(history.state?.profileDepth) || 0) + 1
+              : 1,
+            canGoBack: true,
+          },
           "",
           hash,
         );
+        window.scrollTo({ top: 0, behavior: "instant" });
       }
       lastHandledLocation = location.href;
       const route = parseProfileHash(hash);
@@ -1075,7 +1231,8 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       document.getElementById("entity-profile-page").hidden = false;
       document.getElementById("panel-settings").hidden = true;
       document.getElementById("appbar").hidden = true;
-      if (focus) document.getElementById("profile-back").focus({ preventScroll: true });
+      updateProfileNavigation();
+      if (focus) document.getElementById("profile-title").focus({ preventScroll: true });
     }
 
     function leaveEntityProfilePage() {
@@ -1093,11 +1250,46 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       document.title = `${value} · mss`;
     }
 
-    async function renderEntityProfile(route, { focus = true } = {}) {
+    async function renderEntityProfile(route, {
+      focus = true,
+      refresh = false,
+      rangeIsSynced = false
+    } = {}) {
       if (!route || !apiKey) return;
+      if (!route.range) {
+        route = { ...route, range: currentProfileRange() };
+        history.replaceState(
+          history.state,
+          "",
+          createProfileHash(route.profile, route.item, route.value, route.range),
+        );
+        lastHandledLocation = location.href;
+      }
+      if (!rangeIsSynced) syncDashboardRange(route.range);
+      applyProfileRange(route.range);
       hideGate();
       showEntityProfilePage(route, { focus });
       const revision = ++profileRequestRevision;
+      const profileKey = createProfileHash(
+        route.profile,
+        route.item,
+        route.value,
+        route.range,
+      );
+      if (lastRenderedProfileKey !== profileKey) {
+        tablePageOffsets.set("profile-primary-list", 0);
+        tablePageOffsets.set("profile-recent-list", 0);
+        lastRenderedProfileKey = profileKey;
+      }
+      for (const id of ["profile-primary-list-pager", "profile-recent-list-pager"]) {
+        const pager = document.getElementById(id);
+        if (pager) {
+          pager.replaceChildren();
+          pager.hidden = true;
+        }
+      }
+      const profilePage = document.getElementById("entity-profile-page");
+      profilePage.setAttribute("aria-busy", "true");
       document.getElementById("profile-achievements").replaceChildren();
       const kind = {
         artist: "PERFIL DE ARTISTA",
@@ -1105,18 +1297,18 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         album: "PERFIL DE ÁLBUM",
       }[route.profile];
       document.getElementById("profile-kind").textContent = kind;
-      document.getElementById("profile-title").textContent = String(route.value || "Detalle");
+      setProfileTitle(route.value);
       renderStatCards("profile-summary", [["Cargando", "Perfil"]]);
       document.getElementById("profile-primary-list").replaceChildren();
       document.getElementById("profile-recent-list").replaceChildren();
-      setProfileFeedback("");
+      setProfileFeedback("Cargando perfil…");
 
-      const params = rangeParams();
+      const params = new URLSearchParams(route.range);
       try {
         let data;
         if (route.profile === "artist") {
           params.set("name", route.item.name);
-          data = await request("artist-profile", params);
+          data = await request("artist-profile", params, { refresh });
           if (revision !== profileRequestRevision) return;
           setProfileTitle(data.name || route.value);
           renderStatCards("profile-summary", [
@@ -1142,7 +1334,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         } else if (route.profile === "track") {
           params.set("title", route.item.title);
           for (const artist of route.item.artists) params.append("artists", artist);
-          data = await request("track-profile", params);
+          data = await request("track-profile", params, { refresh });
           if (revision !== profileRequestRevision) return;
           setProfileTitle(data.title || route.value);
           renderStatCards("profile-summary", [
@@ -1167,7 +1359,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
           ]);
         } else {
           params.set("name", route.item.album);
-          data = await request("album-profile", params);
+          data = await request("album-profile", params, { refresh });
           if (revision !== profileRequestRevision) return;
           setProfileTitle(data.album || route.value);
           renderStatCards("profile-summary", [
@@ -1194,6 +1386,14 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         if (revision !== profileRequestRevision) return;
         document.getElementById("profile-achievements").replaceChildren();
         renderStatCards("profile-summary", [["Estado", error instanceof Error ? error.message : "No se pudo cargar el perfil"]]);
+        setProfileFeedback(
+          error instanceof Error ? error.message : "No se pudo cargar el perfil.",
+          { error: true, retry: true },
+        );
+      } finally {
+        if (revision === profileRequestRevision) {
+          profilePage.setAttribute("aria-busy", "false");
+        }
       }
     }
 
@@ -4010,6 +4210,7 @@ ed_at: new Date().toISOString(),
     function openSettings({ load = true, updateHash = true } = {}) {
       leaveEntityProfilePage();
       if (!settingsMode) {
+        settingsReturnHash = parseProfileHash(location.hash) ? location.hash : null;
         settingsReturnTab = document.querySelector('.section-nav [role="tab"][aria-selected="true"]')?.id
           || "tab-summary";
       }
@@ -4032,6 +4233,18 @@ ed_at: new Date().toISOString(),
     }
 
     function closeSettings({ load = true, updateHash = true } = {}) {
+      if (settingsReturnHash && parseProfileHash(settingsReturnHash)) {
+        settingsReturnHash = null;
+        if (updateHash) {
+          history.back();
+        } else {
+          history.replaceState(null, "", "#summary");
+          lastHandledLocation = "";
+          handleLocationChange();
+        }
+        return;
+      }
+      settingsReturnHash = null;
       const target = document.getElementById(settingsReturnTab)
         || document.getElementById("tab-summary");
       activateTab(target, { load, focus: false });
@@ -4058,6 +4271,14 @@ ed_at: new Date().toISOString(),
       startNowPlayingPolling();
     });
     document.getElementById("refresh-button").addEventListener("click", () => {
+      if (activeEntityProfile) {
+        void renderEntityProfile(activeEntityProfile, {
+          focus: false,
+          refresh: true,
+          rangeIsSynced: true,
+        });
+        return;
+      }
       resetTablePages();
       loadDashboard({ refresh: true });
     });
@@ -4214,10 +4435,41 @@ ed_at: new Date().toISOString(),
         history.back();
         return;
       }
-      const returnHash = history.state?.returnHash || "#summary";
-      history.replaceState(null, "", returnHash);
-      lastHandledLocation = "";
-      handleLocationChange();
+      goToProfileDashboard();
+    });
+    document.getElementById("profile-home").addEventListener("click", goToProfileDashboard);
+    document.getElementById("profile-range-select").addEventListener("change", event => {
+      const range = event.currentTarget.value;
+      if (range === "custom") {
+        document.getElementById("profile-custom-range").hidden = false;
+        setProfileFeedback("Selecciona las dos fechas y pulsa Aplicar.");
+        document.getElementById("profile-from-date").focus();
+        return;
+      }
+      if (activeEntityProfile && range) {
+        setProfileRange(activeEntityProfile, { range });
+      }
+    });
+    document.getElementById("profile-apply-dates").addEventListener("click", () => {
+      const from = document.getElementById("profile-from-date").value;
+      const to = document.getElementById("profile-to-date").value;
+      if (!from || !to || from > to) {
+        setProfileFeedback("Selecciona una fecha inicial y final válidas.", { error: true });
+        return;
+      }
+      if (activeEntityProfile) {
+        setProfileRange(activeEntityProfile, { from, to });
+      }
+    });
+    document.getElementById("entity-profile-page").addEventListener("click", event => {
+      const retryButton = event.target.closest('[data-profile-action="retry"]');
+      if (retryButton && activeEntityProfile) {
+        void renderEntityProfile(activeEntityProfile, {
+          focus: false,
+          refresh: true,
+          rangeIsSynced: true,
+        });
+      }
     });
     for (const [button, profile, field] of [
       [nowPlayingTrack, "track", "track"],
@@ -4472,32 +4724,70 @@ ed_at: new Date().toISOString(),
       const key = location.hash.slice(1);
       return tabButtons.find(button => button.id === `tab-${key}`) || null;
     }
+    function ensureProfileHistoryState() {
+      const current = history.state && typeof history.state === "object"
+        ? history.state
+        : {};
+      if (!current.mssProfileRoute) {
+        history.replaceState(
+          {
+            ...current,
+            mssProfileRoute: true,
+            returnHash: "#summary",
+            dashboardHash: "#summary",
+            hasDashboardEntry: false,
+            profileDepth: 0,
+            canGoBack: false,
+          },
+          "",
+          location.href,
+        );
+        return;
+      }
+      const returnHash = current.returnHash || "#summary";
+      const dashboardHash = current.dashboardHash
+        || (parseProfileHash(returnHash) ? "#summary" : returnHash);
+      history.replaceState(
+        {
+          ...current,
+          returnHash,
+          dashboardHash,
+          hasDashboardEntry: Boolean(current.hasDashboardEntry ?? current.canGoBack),
+          profileDepth: Math.max(0, Number(current.profileDepth) || (current.canGoBack ? 1 : 0)),
+        },
+        "",
+        location.href,
+      );
+    }
+
     function handleLocationChange() {
       if (lastHandledLocation === location.href) return;
       lastHandledLocation = location.href;
       const profileRoute = parseProfileHash(location.hash);
       if (profileRoute) {
-        if (!history.state?.mssProfileRoute) {
-          history.replaceState(
-            {
-              ...(history.state && typeof history.state === "object" ? history.state : {}),
-              mssProfileRoute: true,
-              returnHash: "#summary",
-              canGoBack: false,
-            },
-            "",
-            location.href,
-          );
+        if (pendingProfileHomeHash) {
+          const dashboardHash = pendingProfileHomeHash;
+          pendingProfileHomeHash = null;
+          history.replaceState(null, "", dashboardHash);
+          lastHandledLocation = "";
+          handleLocationChange();
+          return;
         }
+        ensureProfileHistoryState();
         if (apiKey) void renderEntityProfile(profileRoute);
         return;
       }
+      const returningFromProfile = document.body.classList.contains("profile-page-active");
       leaveEntityProfilePage();
       const hashTab = tabFromHash();
       if (location.hash === "#settings") {
         openSettings({ updateHash: false });
       } else if (hashTab) {
         activateTab(hashTab);
+        if (returningFromProfile && profileReturnFocus?.isConnected) {
+          profileReturnFocus.focus({ preventScroll: true });
+          profileReturnFocus = null;
+        }
       }
     }
 
@@ -4513,18 +4803,7 @@ ed_at: new Date().toISOString(),
     const savedHistoryTab = document.getElementById(dashboardState.historyTabId);
     if (historyTabButtons.includes(savedHistoryTab)) activateHistoryTab(savedHistoryTab);
     if (initialSettingsRoute) openSettings({ load: false, updateHash: false });
-    if (initialProfileRoute && !history.state?.mssProfileRoute) {
-      history.replaceState(
-        {
-          ...(history.state && typeof history.state === "object" ? history.state : {}),
-          mssProfileRoute: true,
-          returnHash: "#summary",
-          canGoBack: false,
-        },
-        "",
-        location.href,
-      );
-    }
+    if (initialProfileRoute) ensureProfileHistoryState();
     lastHandledLocation = location.href;
     window.addEventListener("hashchange", handleLocationChange);
     window.addEventListener("popstate", handleLocationChange);
