@@ -9,26 +9,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/css/main.css?v=6.24">
+  <link rel="stylesheet" href="/css/main.css?v=6.25">
 </head>
 <body>
-  <div class="key-gate" id="key-gate" role="dialog" aria-modal="true" aria-labelledby="key-title">
-    <div class="key-card">
-      <div class="login-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M6 17V12M12 17V8M18 17V4"></path>
-        </svg>
-      </div>
-      <h2 id="key-title">Tu música, en datos.</h2>
-      <p>Introduce tu clave privada para abrir tus estadísticas. Se guarda solo en este navegador.</p>
-      <form class="key-form" id="key-form">
-        <input id="api-key" type="password" autocomplete="current-password" placeholder="Clave de acceso" required>
-        <button class="primary-button" type="submit">Ver mis estadísticas</button>
-        <div class="key-error" id="key-error" aria-live="polite"></div>
-      </form>
-    </div>
-  </div>
-
   <main class="shell" id="dashboard-main">
     <header class="masthead">
       <div class="brand">
@@ -66,11 +49,6 @@
         <button class="icon-button subtle-button" id="refresh-button" type="button" aria-label="Actualizar datos" title="Actualizar datos">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20 7v5h-5M4 17v-5h5"></path><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"></path>
-          </svg>
-        </button>
-        <button class="icon-button subtle-button" id="logout-button" type="button" aria-label="Cerrar sesión" title="Cerrar sesión">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M10 17l5-5-5-5M15 12H3"></path><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"></path>
           </svg>
         </button>
       </div>
@@ -718,7 +696,9 @@
             <button class="settings-back" id="settings-back" type="button">← Volver a estadísticas</button>
             <div class="eyebrow">AJUSTES · NORMALIZACIÓN</div>
             <h2>Revisión y reglas musicales</h2>
-            <p>Edita créditos, alias y reglas. Los cambios se guardan como borrador; la vista previa muestra el impacto antes de aplicarlos al historial.</p>
+            <p>La consulta de estadísticas e historial es pública. Para guardar o aplicar cambios en los ajustes, introduce una clave de administración; se usa solo en este navegador y no se guarda.</p>
+            <label for="settings-admin-key">Clave de administración (opcional)</label>
+            <input id="settings-admin-key" type="password" autocomplete="current-password">
           </div>
         </div>
         <div class="settings-summary" id="settings-summary"></div>
@@ -888,6 +868,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script type="module" src="/js/main.js?v=6.24"></script>
+  <script type="module" src="/js/main.js?v=6.25"></script>
 </body>
 </html>

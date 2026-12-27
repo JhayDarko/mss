@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { webcrypto } from "node:crypto";
 import { createApiClient } from "../public/js/api.js";
-
-globalThis.crypto ??= webcrypto;
 
 function fakeIndexedDB() {
   const records = new Map();
@@ -60,20 +57,22 @@ const params = new URLSearchParams({ range: "all" });
 
 test("persists responses, returns stale data immediately, and revalidates by ETag", async () => {
   const indexedDBImpl = fakeIndexedDB();
+  let initialHeaders;
   const firstClient = createApiClient({
-    getApiKey: () => "account-one",
-    onUnauthorized() {},
-    fetchImpl: async () => new Response(
-      JSON.stringify({ total_plays: 10 }),
-      { headers: { ETag: 'W/"v1"' } },
-    ),
-    indexedDBImpl,
-    cryptoImpl: webcrypto
+    fetchImpl: async (_url, options) => {
+      initialHeaders = options.headers;
+      return new Response(
+        JSON.stringify({ total_plays: 10 }),
+        { headers: { ETag: 'W/"v1"' } },
+      );
+    },
+    indexedDBImpl
   });
   assert.deepEqual(
     await firstClient.request("summary", params),
     { total_plays: 10 },
   );
+  assert.deepEqual(initialHeaders, {});
   const record = [...indexedDBImpl.records.values()][0];
   record.storedAt = Date.now() - 120_000;
 
@@ -81,8 +80,6 @@ test("persists responses, returns stale data immediately, and revalidates by ETa
   let requestHeaders;
   const revalidated = [];
   const secondClient = createApiClient({
-    getApiKey: () => "account-one",
-    onUnauthorized() {},
     onRevalidated: result => revalidated.push(result),
     fetchImpl: async (_url, options) => {
       requestHeaders = options.headers;
@@ -93,8 +90,7 @@ test("persists responses, returns stale data immediately, and revalidates by ETa
         ));
       });
     },
-    indexedDBImpl,
-    cryptoImpl: webcrypto
+    indexedDBImpl
   });
 
   assert.deepEqual(
@@ -107,35 +103,29 @@ test("persists responses, returns stale data immediately, and revalidates by ETa
   assert.deepEqual(revalidated, [{ changed: true, url: "/api/summary?range=all" }]);
 
   const thirdClient = createApiClient({
-    getApiKey: () => "account-one",
-    onUnauthorized() {},
     fetchImpl: async () => {
       throw new Error("Fresh IndexedDB data should avoid another request.");
     },
-    indexedDBImpl,
-    cryptoImpl: webcrypto
+    indexedDBImpl
   });
   assert.deepEqual(
     await thirdClient.request("summary", params),
     { total_plays: 11 },
   );
 
-  let otherAccountFetched = false;
-  const otherAccountClient = createApiClient({
-    getApiKey: () => "account-two",
-    onUnauthorized() {},
+  let anotherViewerFetched = false;
+  const anotherViewerClient = createApiClient({
     fetchImpl: async () => {
-      otherAccountFetched = true;
+      anotherViewerFetched = true;
       return new Response(JSON.stringify({ total_plays: 0 }));
     },
-    indexedDBImpl,
-    cryptoImpl: webcrypto
+    indexedDBImpl
   });
   assert.deepEqual(
-    await otherAccountClient.request("summary", params),
-    { total_plays: 0 },
+    await anotherViewerClient.request("summary", params),
+    { total_plays: 11 },
   );
-  assert.equal(otherAccountFetched, true);
+  assert.equal(anotherViewerFetched, false);
 });
 
 test("skipPersistentCache fetches a fresh profile instead of returning stored data", async () => {
@@ -145,28 +135,22 @@ test("skipPersistentCache fetches a fresh profile instead of returning stored da
     name: "Rondodasosa"
   });
   const firstClient = createApiClient({
-    getApiKey: () => "account-one",
-    onUnauthorized() {},
     fetchImpl: async () => new Response(
       JSON.stringify({ top_tracks: [{ title: "ADERALL" }] }),
     ),
-    indexedDBImpl,
-    cryptoImpl: webcrypto
+    indexedDBImpl
   });
   await firstClient.request("artist-profile", profileParams);
 
   let fetchCount = 0;
   const secondClient = createApiClient({
-    getApiKey: () => "account-one",
-    onUnauthorized() {},
     fetchImpl: async () => {
       fetchCount += 1;
       return new Response(
         JSON.stringify({ top_tracks: [{ title: "Eurovision" }] }),
       );
     },
-    indexedDBImpl,
-    cryptoImpl: webcrypto
+    indexedDBImpl
   });
 
   assert.deepEqual(

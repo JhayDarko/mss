@@ -551,44 +551,18 @@ def test_custom_range_requires_both_dates() -> None:
         raise AssertionError("Expected a partial custom range to be rejected")
 
 
-def test_protected_api_requires_a_valid_key(monkeypatch) -> None:
-    monkeypatch.setenv("APP_API_KEY", "expected-secret")
-
-    with TestClient(app) as client:
-        missing_key = client.get("/api/summary")
-        wrong_key = client.get(
-            "/api/summary",
-            headers={"X-API-Key": "wrong-secret"},
-        )
-
-    assert missing_key.status_code == 401
-    assert wrong_key.status_code == 401
-
-
-def test_protected_api_fails_closed_without_a_configured_key(monkeypatch) -> None:
+def test_read_only_api_is_public_without_a_configured_key(monkeypatch) -> None:
     monkeypatch.delenv("APP_API_KEY", raising=False)
+    monkeypatch.setattr("app._query_database", lambda operation: {"plays": 7})
 
     with TestClient(app) as client:
-        response = client.get(
-            "/api/summary",
-            headers={"X-API-Key": "anything"},
-        )
+        response = client.get("/api/summary")
 
-    assert response.status_code == 503
-    assert "secret" not in response.text.casefold()
-
-
-def test_now_playing_api_requires_dashboard_key(monkeypatch) -> None:
-    monkeypatch.setenv("APP_API_KEY", "expected-secret")
-
-    with TestClient(app) as client:
-        response = client.get("/api/now-playing")
-
-    assert response.status_code == 401
+    assert response.status_code == 200
+    assert response.json() == {"plays": 7}
 
 
 def test_now_playing_api_returns_the_latest_fresh_pano_track(monkeypatch) -> None:
-    monkeypatch.setenv("APP_API_KEY", "expected-secret")
     cursor = PanoLogCursor(
         [{
             "listen_type": "playing_now",
@@ -602,7 +576,6 @@ def test_now_playing_api_returns_the_latest_fresh_pano_track(monkeypatch) -> Non
     with TestClient(app) as client:
         response = client.get(
             "/api/now-playing",
-            headers={"X-API-Key": "expected-secret"},
         )
 
     assert response.status_code == 200
@@ -1183,8 +1156,9 @@ def test_obsessions_reject_unsupported_period(monkeypatch) -> None:
     assert response.status_code == 422
 
 
-def test_new_analytics_routes_require_the_api_key(monkeypatch) -> None:
-    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+def test_new_analytics_routes_are_public(monkeypatch) -> None:
+    monkeypatch.delenv("APP_API_KEY", raising=False)
+    monkeypatch.setattr("app._query_database", lambda operation: {"public": True})
 
     with TestClient(app) as client:
         responses = [
@@ -1194,20 +1168,22 @@ def test_new_analytics_routes_require_the_api_key(monkeypatch) -> None:
             client.get("/api/data-quality"),
         ]
 
-    assert [response.status_code for response in responses] == [401, 401, 401, 401]
+    assert [response.status_code for response in responses] == [200, 200, 200, 200]
 
 
-def test_enrichment_route_requires_the_api_key(monkeypatch) -> None:
-    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+def test_enrichment_route_is_public(monkeypatch) -> None:
+    monkeypatch.delenv("APP_API_KEY", raising=False)
+    monkeypatch.setattr("app._query_database", lambda operation: {"public": True})
 
     with TestClient(app) as client:
         response = client.get("/api/enrichment")
 
-    assert response.status_code == 401
+    assert response.status_code == 200
 
 
-def test_entity_profile_routes_require_the_api_key(monkeypatch) -> None:
-    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+def test_entity_profile_routes_are_public(monkeypatch) -> None:
+    monkeypatch.delenv("APP_API_KEY", raising=False)
+    monkeypatch.setattr("app._query_database", lambda operation: {"public": True})
 
     with TestClient(app) as client:
         responses = [
@@ -1216,10 +1192,10 @@ def test_entity_profile_routes_require_the_api_key(monkeypatch) -> None:
             client.get("/api/album-profile?name=Trenches%20Baby"),
         ]
 
-    assert [response.status_code for response in responses] == [401, 401, 401]
+    assert [response.status_code for response in responses] == [200, 200, 200]
 
 
-def test_dashboard_is_served_without_exposing_statistics(monkeypatch) -> None:
+def test_dashboard_is_served_without_a_login_gate(monkeypatch) -> None:
     monkeypatch.delenv("APP_API_KEY", raising=False)
 
     with TestClient(app) as client:
@@ -1227,6 +1203,8 @@ def test_dashboard_is_served_without_exposing_statistics(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert "Tu música, en datos." in response.text
+    assert 'id="key-gate"' not in response.text
+    assert 'id="settings-admin-key"' in response.text
 
 
 def test_dashboard_element_ids_are_unique(monkeypatch) -> None:
@@ -1357,8 +1335,8 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
     assert "Ver datos del gráfico" in html
     assert "animation-iteration-count: 1 !important" in html
     assert "setPanelBusy(activeTab, true)" in html
-    assert 'gate.addEventListener("keydown"' in html
-    assert "setDashboardInert(true);" in html
+    assert 'id="key-gate"' not in html
+    assert "setDashboardInert(true);" not in html
     assert "max-width: var(--content-max)" in styles.text
     assert "Tu año en scrobbles" not in response.text
     assert "scrobble" not in response.text.casefold()
@@ -1373,11 +1351,11 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
 def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.24")
-        script = client.get("/js/main.js?v=6.24")
+        styles = client.get("/css/main.css?v=6.25")
+        script = client.get("/js/main.js?v=6.25")
 
-    assert 'href="/css/main.css?v=6.24"' in response.text
-    assert 'src="/js/main.js?v=6.24"' in response.text
+    assert 'href="/css/main.css?v=6.25"' in response.text
+    assert 'src="/js/main.js?v=6.25"' in response.text
     assert 'id="artist-search" type="search"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
@@ -1405,12 +1383,12 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.24")
-        script = client.get("/js/main.js?v=6.24")
+        styles = client.get("/css/main.css?v=6.25")
+        script = client.get("/js/main.js?v=6.25")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/css/main.css?v=6.24"' in response.text
-    assert 'src="/js/main.js?v=6.24"' in response.text
+    assert 'href="/css/main.css?v=6.25"' in response.text
+    assert 'src="/js/main.js?v=6.25"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
@@ -1431,7 +1409,7 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
 
 def test_dashboard_css_modules_are_served() -> None:
     with TestClient(app) as client:
-        main_css = client.get("/css/main.css?v=6.24")
+        main_css = client.get("/css/main.css?v=6.25")
         css_modules = [
             client.get(f"/css/{name}?v=6.2")
             for name in (
@@ -1447,7 +1425,7 @@ def test_dashboard_css_modules_are_served() -> None:
     assert all(response.status_code == 200 for response in css_modules)
     assert all(response.headers["content-type"].startswith("text/css") for response in css_modules)
     assert '@import url("/css/tokens.css?v=6.2")' in main_css.text
-    assert '@import url("/css/components.css?v=6.24")' in main_css.text
+    assert '@import url("/css/components.css?v=6.25")' in main_css.text
     assert "body.profile-page-active #entity-profile-page { display: block; }" in css_modules[3].text
 
 

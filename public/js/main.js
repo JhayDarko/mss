@@ -1,4 +1,4 @@
-import { createApiClient } from "./api.js?v=6.3";
+import { createApiClient } from "./api.js?v=6.4";
 import {
   formatArtists,
   formatDate,
@@ -25,17 +25,13 @@ import {
 import {
   createProfileHash,
   parseProfileHash
-} from "./ui/profile-route.js?v=6.24";
+} from "./ui/profile-route.js?v=6.25";
 import { renderRankList as renderRankListUi } from "./ui/rank-list.js?v=6.3";
 import { renderStatCards as renderStatCardsUi } from "./ui/stat-card.js?v=6.3";
-import { setDashboardInert } from "./ui/dialog.js?v=6.2";
 import { attachRovingTabNavigation } from "./ui/tabs.js?v=6.2";
 import { getRangeParams } from "./ui/period.js?v=6.2";
 import { getViewByPanelId } from "./views/registry.js?v=6.2";
 
-    const gate = document.getElementById("key-gate");
-    const keyInput = document.getElementById("api-key");
-    const keyError = document.getElementById("key-error");
     const pageError = document.getElementById("page-error");
     const pageErrorMessage = document.getElementById("page-error-message");
     const loadStatus = document.getElementById("load-status");
@@ -65,7 +61,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     const weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
     const shortWeekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
     const weekDayOrder = [5, 6, 7, 1, 2, 3, 4];
-    let apiKey = localStorage.getItem("mss-api-key") || "";
+    localStorage.removeItem("mss-api-key");
     let dashboardRevision = 0;
     let reportRevision = 0;
     let artistSearchTimer = null;
@@ -73,7 +69,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     let reportHistoryPeriod = "";
     let reportHistoryHasMore = false;
     let lastRenderedTab = null;
-    let gateReturnFocus = null;
     let nowPlayingTimer = null;
     let nowPlayingFailures = 0;
     let nowPlayingRevision = 0;
@@ -96,12 +91,11 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     let settingsTrackSearchTimer = null;
     let settingsReviewSearchTimer = null;
     let settingsEditingReviewId = null;
+    let settingsAdminKey = "";
     let settingsReturnTab = "tab-summary";
     let settingsReturnHash = null;
     let settingsMode = false;
     const apiClient = createApiClient({
-      getApiKey: () => apiKey,
-      onUnauthorized: () => invalidateKey(),
       onStale: ({ url }) => {
         if (isActiveProfileApiUrl(url)) {
           setProfileFeedback("Cargando los datos más recientes…");
@@ -238,35 +232,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       };
     }
 
-    function showGate(message = "") {
-      if (!gate.classList.contains("open")) {
-        gateReturnFocus = document.activeElement instanceof HTMLElement
-          && document.activeElement !== document.body
-          && !gate.contains(document.activeElement)
-          ? document.activeElement
-          : null;
-      }
-      gate.classList.add("open");
-      setDashboardInert(true);
-      document.body.classList.remove("is-loading");
-      document.querySelectorAll(".tab-panel[aria-busy='true']").forEach(panel => {
-        panel.setAttribute("aria-busy", "false");
-      });
-      keyError.textContent = message;
-      keyInput.focus();
-    }
-
-    function hideGate() {
-      gate.classList.remove("open");
-      setDashboardInert(false);
-      keyError.textContent = "";
-      const target = gateReturnFocus;
-      gateReturnFocus = null;
-      if (target) {
-        requestAnimationFrame(() => target.focus({ preventScroll: true }));
-      }
-    }
-
     function renderYearShortcuts(years) {
       const container = document.getElementById("range-year-shortcuts");
       container.replaceChildren();
@@ -322,34 +287,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         message,
         onRetry || (() => loadDashboard({ refresh: true })),
       );
-    }
-
-    gate.addEventListener("keydown", event => {
-      if (event.key !== "Tab") return;
-      const focusable = [...gate.querySelectorAll('input:not([disabled]), button:not([disabled]), select:not([disabled]), a[href]')];
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable.at(-1);
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    });
-
-    function invalidateKey() {
-      apiKey = "";
-      localStorage.removeItem("mss-api-key");
-      clearDashboardSnapshot();
-      apiClient.clearCache({ clearPersistentCache: true });
-      dashboardHasStaleData = false;
-      dashboardRevision++;
-      reportRevision++;
-      stopNowPlayingPolling();
-      document.body.classList.remove("is-loading");
-      showGate("La clave no es válida o ya no está configurada.");
     }
 
     function rangeParams() {
@@ -678,7 +615,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     }
 
     async function loadNowPlaying() {
-      if (!apiKey || nowPlayingRequestPending) return;
+      if (nowPlayingRequestPending) return;
       nowPlayingRequestPending = true;
       const revision = ++nowPlayingRevision;
       try {
@@ -687,7 +624,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         nowPlayingFailures = 0;
         renderNowPlaying(data);
       } catch {
-        if (revision !== nowPlayingRevision || !apiKey) return;
+        if (revision !== nowPlayingRevision) return;
         nowPlayingFailures += 1;
         currentNowPlaying = null;
         nowPlayingCard.dataset.state = "error";
@@ -705,7 +642,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     function scheduleNowPlaying() {
       if (nowPlayingTimer !== null) window.clearTimeout(nowPlayingTimer);
       nowPlayingTimer = null;
-      if (!apiKey || document.hidden) return;
+      if (document.hidden) return;
       const delay = NOW_PLAYING_INTERVAL_MS * Math.min(2 ** nowPlayingFailures, 6);
       nowPlayingTimer = window.setTimeout(async () => {
         nowPlayingTimer = null;
@@ -717,24 +654,16 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     function startNowPlayingPolling() {
       if (nowPlayingTimer !== null) window.clearTimeout(nowPlayingTimer);
       nowPlayingTimer = null;
-      if (apiKey && !document.hidden) {
+      if (!document.hidden) {
         void loadNowPlaying().finally(scheduleNowPlaying);
       }
-    }
-
-    function stopNowPlayingPolling() {
-      if (nowPlayingTimer !== null) window.clearTimeout(nowPlayingTimer);
-      nowPlayingTimer = null;
-      nowPlayingFailures = 0;
-      nowPlayingRevision++;
-      renderNowPlaying({ playing: false });
     }
 
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         if (nowPlayingTimer !== null) window.clearTimeout(nowPlayingTimer);
         nowPlayingTimer = null;
-      } else if (apiKey) {
+      } else {
         void loadNowPlaying().finally(scheduleNowPlaying);
       }
     });
@@ -1320,7 +1249,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       refresh = false,
       rangeIsSynced = false
     } = {}) {
-      if (!route || !apiKey) return;
+      if (!route) return;
       if (!route.range) {
         route = { ...route, range: currentProfileRange() };
         history.replaceState(
@@ -1332,7 +1261,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       }
       if (!rangeIsSynced) syncDashboardRange(route.range);
       applyProfileRange(route.range);
-      hideGate();
       showEntityProfilePage(route, { focus });
       const revision = ++profileRequestRevision;
       const profileKey = createProfileHash(
@@ -3321,7 +3249,10 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
 
     async function settingsFetch(path = "", { method = "GET", body, query = "" } = {}) {
       const suffix = query ? `?${query}` : "";
-      const headers = { "X-API-Key": apiKey };
+      const headers = {};
+      if (method !== "GET" && settingsAdminKey) {
+        headers["X-API-Key"] = settingsAdminKey;
+      }
       const options = { method, headers };
       if (body !== undefined) {
         headers["Content-Type"] = "application/json";
@@ -3329,8 +3260,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       }
       const response = await fetch(`/api/settings${path}${suffix}`, options);
       if (response.status === 401) {
-        invalidateKey();
-        throw new Error("La clave no es válida.");
+        throw new Error("Clave de administración no válida; los datos se pueden consultar sin clave.");
       }
       let payload = {};
       try {
@@ -3619,15 +3549,10 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     }
 
     async function loadDashboard({ refresh = false } = {}) {
-      if (!apiKey) {
-        showGate();
-        return;
-      }
       if (refresh) {
         apiClient.clearCache({ bypassPersistentCache: true });
       }
       const revision = ++dashboardRevision;
-      hideGate();
       showError("");
       document.body.classList.add("is-loading");
       let activeTab = "panel-summary";
@@ -3740,7 +3665,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     }
 
     function scheduleDashboardPrefetch() {
-      if (dashboardPrefetchScheduled || !apiKey) return;
+      if (dashboardPrefetchScheduled) return;
       dashboardPrefetchScheduled = true;
       const prefetch = () => {
         for (const range of ["7d", "30d", "year", "all"]) {
@@ -3794,7 +3719,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
     }
 
     function prefetchPanel(panelId) {
-      if (!apiKey) return;
       const params = rangeParams();
       if (panelId === "panel-summary") {
         const summaryParams = new URLSearchParams(params);
@@ -4166,7 +4090,6 @@ ed_at: new Date().toISOString(),
     }
 
     async function loadReportTab({ refresh = false, bootstrap } = {}) {
-      if (!apiKey) return;
       const revision = ++reportRevision;
       const period = bootstrap?.report?.period
         || document.getElementById("report-period").value;
@@ -4270,7 +4193,7 @@ ed_at: new Date().toISOString(),
       }
       lastHandledLocation = location.href;
       if (focus) button.focus({ preventScroll: true });
-      if (apiKey && load) loadDashboard();
+      if (load) loadDashboard();
     }
 
     function openSettings({ load = true, updateHash = true } = {}) {
@@ -4295,7 +4218,7 @@ ed_at: new Date().toISOString(),
         history.pushState(null, "", "#settings");
       }
       lastHandledLocation = location.href;
-      if (apiKey && load) loadDashboard();
+      if (load) loadDashboard();
     }
 
     function closeSettings({ load = true, updateHash = true } = {}) {
@@ -4320,21 +4243,8 @@ ed_at: new Date().toISOString(),
       lastHandledLocation = location.href;
     }
 
-    document.getElementById("key-form").addEventListener("submit", event => {
-      event.preventDefault();
-      apiKey = keyInput.value.trim();
-      if (!apiKey) return;
-      clearDashboardSnapshot();
-      apiClient.clearCache({ clearPersistentCache: true });
-      dashboardHasStaleData = false;
-      localStorage.setItem("mss-api-key", apiKey);
-      const profileRoute = parseProfileHash(location.hash);
-      if (profileRoute) {
-        void renderEntityProfile(profileRoute);
-      } else {
-        loadDashboard();
-      }
-      startNowPlayingPolling();
+    document.getElementById("settings-admin-key").addEventListener("input", event => {
+      settingsAdminKey = event.currentTarget.value.trim();
     });
     document.getElementById("refresh-button").addEventListener("click", () => {
       if (activeEntityProfile) {
@@ -4347,15 +4257,6 @@ ed_at: new Date().toISOString(),
       }
       resetTablePages();
       loadDashboard({ refresh: true });
-    });
-    document.getElementById("logout-button").addEventListener("click", () => {
-      apiKey = "";
-      localStorage.removeItem("mss-api-key");
-      clearDashboardSnapshot();
-      apiClient.clearCache({ clearPersistentCache: true });
-      dashboardHasStaleData = false;
-      stopNowPlayingPolling();
-      showGate();
     });
     document.getElementById("settings-button").addEventListener("click", () => openSettings());
     document.getElementById("settings-back").addEventListener("click", () => closeSettings());
@@ -4840,7 +4741,7 @@ ed_at: new Date().toISOString(),
           return;
         }
         ensureProfileHistoryState();
-        if (apiKey) void renderEntityProfile(profileRoute);
+        void renderEntityProfile(profileRoute);
         return;
       }
       const returningFromProfile = document.body.classList.contains("profile-page-active");
@@ -4873,13 +4774,9 @@ ed_at: new Date().toISOString(),
     lastHandledLocation = location.href;
     window.addEventListener("hashchange", handleLocationChange);
     window.addEventListener("popstate", handleLocationChange);
-    if (apiKey) {
-      if (initialProfileRoute) {
-        void renderEntityProfile(initialProfileRoute);
-      } else {
-        loadDashboard();
-      }
-      startNowPlayingPolling();
+    if (initialProfileRoute) {
+      void renderEntityProfile(initialProfileRoute);
     } else {
-      showGate();
+      loadDashboard();
     }
+    startNowPlayingPolling();

@@ -263,15 +263,3 @@
     .settings-rule-row .icon-button { width: 44px; min-width: 44px; height: 44px; border-radius: var(--radius-sm); color: #e78374; font-size: var(--fs-lg); }
     .settings-add-button { margin-top: var(--space-3); min-height: 44px; }
     .settings-empty { margin: 0; padding: var(--space-4) var(--space-2); color: var(--muted); font-size: var(--fs-sm); text-align: center; }
-
-    .key-gate { position: fixed; inset: 0; z-index: var(--z-gate); display: none; place-items: center; padding: var(--space-4); background: var(--overlay); backdrop-filter: blur(8px); }
-    .key-gate.open { display: grid; }
-    .key-card { width: min(100%, 430px); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); }
-    .key-card h2 { margin: var(--space-3) 0 var(--space-2); }
-    .key-card p { margin: 0 0 var(--space-4); font-size: var(--fs-base); }
-    .key-form { display: grid; gap: var(--space-2); }
-    .key-form input { width: 100%; }
-    .key-error { min-height: 1.25em; color: #e78374; font-size: var(--fs-sm); }
-    .login-mark { display: grid; place-items: center; width: 44px; height: 44px; border: 1.5px solid var(--emerald); border-radius: 50%; color: var(--emerald); }
-    .login-mark svg { width: 24px; height: 24px; }
-

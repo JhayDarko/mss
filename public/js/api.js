@@ -3,14 +3,11 @@ const CACHE_STORE = "responses";
 const PERSISTENT_CACHE_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
 
 export function createApiClient({
-  getApiKey,
-  onUnauthorized,
   onStale = () => {},
   onRevalidated = () => {},
   onRevalidationError = () => {},
   fetchImpl = fetch,
-  indexedDBImpl = globalThis.indexedDB,
-  cryptoImpl = globalThis.crypto
+  indexedDBImpl = globalThis.indexedDB
 }) {
   const responseCache = new Map();
   const responseCacheTimes = new Map();
@@ -50,23 +47,6 @@ export function createApiClient({
       warnStorage(error);
     });
     return databasePromise;
-  }
-
-  async function cacheNamespace(apiKey) {
-    if (!cryptoImpl?.subtle || !globalThis.TextEncoder) {
-      warnStorage(new Error("Web Crypto no está disponible."));
-      return null;
-    }
-    try {
-      const bytes = new TextEncoder().encode(apiKey);
-      const digest = await cryptoImpl.subtle.digest("SHA-256", bytes);
-      return [...new Uint8Array(digest)]
-        .map(value => value.toString(16).padStart(2, "0"))
-        .join("");
-    } catch (error) {
-      warnStorage(error);
-      return null;
-    }
   }
 
   async function readPersistent(key) {
@@ -132,21 +112,17 @@ export function createApiClient({
     }
   }
 
-  async function fetchPayload(url, key, apiKey, namespace, cached, generation) {
-    const headers = { "X-API-Key": apiKey };
+  async function fetchPayload(url, key, cached, generation) {
+    const headers = {};
     if (cached?.etag) headers["If-None-Match"] = cached.etag;
     const response = await fetchImpl(url, { headers });
-    if (response.status === 401) {
-      if (generation === requestGeneration) onUnauthorized();
-      throw new Error("La clave no es válida.");
-    }
     if (response.status === 304) {
       if (!cached) throw new Error("El servidor devolvió 304 sin una copia local.");
       const record = { ...cached, storedAt: Date.now() };
       if (generation === requestGeneration) {
         responseCache.set(key, record.payload);
         responseCacheTimes.set(key, record.storedAt);
-        if (namespace) await writePersistent(record);
+        await writePersistent(record);
         onRevalidated({ changed: false, url });
       }
       return record.payload;
@@ -163,9 +139,7 @@ export function createApiClient({
     if (generation === requestGeneration) {
       responseCache.set(key, payload);
       responseCacheTimes.set(key, storedAt);
-      if (namespace) {
-        await writePersistent({ key, etag, payload, storedAt });
-      }
+      await writePersistent({ key, etag, payload, storedAt });
     }
     const changed = Boolean(cached) && (
       cached.etag && etag
@@ -181,9 +155,7 @@ export function createApiClient({
     skipPersistentCache = false
   } = {}) {
     const url = `/api/${path}?${params.toString()}`;
-    const apiKey = getApiKey();
-    const namespace = await cacheNamespace(apiKey);
-    const key = `${namespace || "session"}|${url}`;
+    const key = `public|${url}`;
     if (!refresh && responseCache.has(key)) {
       const cachedAt = responseCacheTimes.get(key) || 0;
       if (Date.now() - cachedAt < responseCacheTtl) {
@@ -197,7 +169,7 @@ export function createApiClient({
     const generation = requestGeneration;
     const pending = (async () => {
       let stored = !refresh && !skipPersistentCache
-        && !persistentCacheBypassed && namespace
+        && !persistentCacheBypassed
         ? await readPersistent(key)
         : null;
       if (stored && Date.now() - stored.storedAt > PERSISTENT_CACHE_MAX_AGE) {
@@ -213,8 +185,6 @@ export function createApiClient({
         const background = fetchPayload(
           url,
           key,
-          apiKey,
-          namespace,
           stored,
           generation,
         );
@@ -232,7 +202,7 @@ export function createApiClient({
         );
         return stored.payload;
       }
-      return fetchPayload(url, key, apiKey, namespace, null, generation);
+      return fetchPayload(url, key, null, generation);
     })();
     inFlightRequests.set(key, pending);
     try {

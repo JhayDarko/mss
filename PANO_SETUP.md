@@ -14,10 +14,12 @@ Configura en Vercel:
 - `PANO_SCROBBLER_TOKEN`: token secreto que usarás en Pano.
 - `CRON_SECRET`: secreto independiente para autorizar el cron de retención.
 - `DATABASE_URL`: URL PostgreSQL con permiso de escritura.
-- `APP_API_KEY`: clave para el dashboard.
+- `APP_API_KEY` (opcional): clave para editar Ajustes y consultar el registro técnico de ingesta.
 - `APP_TIMEZONE`: zona horaria, por ejemplo `America/Bogota`.
 
 No publiques ninguno de estos secretos en capturas, Git ni en mensajes.
+Las estadísticas y el historial del dashboard son públicos y no requieren clave.
+No despliegues esta versión si no quieres que esos datos sean visibles para cualquiera.
 
 ## Configuración en Pano Scrobbler
 
@@ -42,10 +44,10 @@ No publiques ninguno de estos secretos en capturas, Git ni en mensajes.
 - Para inicializar estas tablas en una instalación nueva, configura
   `DATABASE_URL_ADMIN` en `.env` y ejecuta `py -3.13 scripts/setup_settings.py`.
   El script no sobrescribe las reglas si la configuración ya existe.
-- La pestaña **Ajustes** usa `APP_API_KEY`. Permite editar revisiones, alias y
-  reglas; guarda los cambios como borrador y muestra una vista previa antes de
-  aplicar la reconstrucción de títulos y créditos normalizados. La aplicación
-  no modifica los datos crudos de artista y título ni las reproducciones.
+- La pestaña **Ajustes** permite consultar las reglas y revisiones públicamente.
+  Para editar, previsualizar o aplicar cambios se requiere `APP_API_KEY`; la clave
+  se introduce en Ajustes y no se guarda en el navegador. Las operaciones de
+  ingesta y cron mantienen sus propios tokens.
 - El CSV no aporta duración real, por lo que el receptor no calcula minutos escuchados.
 - Las peticiones sin un `PANO_SCROBBLER_TOKEN` válido se rechazan sin guardarse
   en el registro de ingesta.

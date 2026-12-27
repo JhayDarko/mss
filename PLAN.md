@@ -72,7 +72,7 @@ Importante: **layout plano** (sin `src/`), y el módulo `core/` se importa desde
 4. **Conteo:** un tema con varios artistas cuenta **una reproducción completa para cada artista** (principales y featurings).
 5. **Zona horaria:** guardar en UTC; agrupar por día/semana/mes con `APP_TIMEZONE` (por defecto `America/Bogota`). Semana de viernes a jueves, siguiendo el calendario de Billboard.
 6. Unicode intacto: leer UTF-8 (tolerar BOM), normalizar a NFC, no eliminar emoji, kana ni símbolos.
-7. **Seguridad mínima pero obligatoria:** el dashboard y la API (salvo `/api/health`) exigen la clave `APP_API_KEY`. **RLS activado** en todas las tablas sin políticas. Ningún secreto en Git ni en logs; errores genéricos (sin cadenas de conexión).
+7. **Acceso público de solo lectura:** el dashboard y los endpoints GET de estadísticas exponen el historial públicamente, sin clave. Los cambios en Ajustes y el registro técnico de ingesta siguen protegidos por `APP_API_KEY`; la ingesta de Pano y el cron usan sus tokens separados. **RLS activado** en todas las tablas sin políticas. Ningún secreto en Git ni en logs; errores genéricos (sin cadenas de conexión).
 
 ---
 
@@ -228,7 +228,7 @@ Estas métricas usan únicamente los scrobbles normalizados ya disponibles. No s
 
 ### API (solo lectura, `app.py`)
 `GET /api/health` (abierto; responde 200 si la base responde y 503 con mensaje genérico si no) · `/api/summary` · `/api/top?entity=artist|track|album&role=&metric=&limit=&offset=` · `/api/timeline?by=day|week|month|year` · `/api/activity` · `/api/records` · `/api/recap` · `/api/report-history?period=week|month|quarter|year` · `/api/period-leaders?period=week|month` · `/api/new-artists` · `/api/streaks` · `/api/obsessions?period=day|week` · `/api/collabs` · `/api/recent?limit=` · `/api/sessions` · `/api/artist-lifecycle` · `/api/inactive-artists` · `/api/marathons` · `/api/comparisons` · `/api/milestones` · `/api/data-quality`.
-Todas (salvo health) con cabecera `X-API-Key: <APP_API_KEY>`. Respuestas JSON, errores uniformes, parámetros validados.
+Los endpoints GET de estadísticas son públicos y de solo lectura. Las mutaciones de Ajustes y el registro técnico de ingesta requieren `X-API-Key: <APP_API_KEY>`. Respuestas JSON, errores uniformes, parámetros validados.
 
 ### Conexión a la base desde Vercel
 `psycopg.connect(DATABASE_URL, prepare_threshold=None)` con la URL del **pooler en modo transacción**, `sslmode=require`, una conexión por petición (sin pools grandes). Los scripts locales usan la URL del **pooler en modo sesión** o la directa (`DATABASE_URL_ADMIN`).
@@ -239,14 +239,14 @@ Todas (salvo health) con cabecera `X-API-Key: <APP_API_KEY>`. Respuestas JSON, e
 
 Una sola página, HTML + JS sin build, con Chart.js desde un CDN (cdnjs o jsdelivr, versión fija). Seguir el manual de identidad visual: bosque `#0B1F17`, pino `#14382A`, esmeralda `#17B26A`, menta `#8FE3B2`, marfil `#F4F1E8` y oro `#D9B66B` solo para récords/favoritos; Fraunces en titulares/cifras, Inter en interfaz, logo de ecualizador circular, radios de 20 px en tarjetas y botones tipo píldora. Ofrecer modos oscuro y claro.
 
-Al abrir pide la clave y la guarda en `localStorage`. Organizar el contenido en pestañas; selector de rango (presets + fechas personalizadas) y controles de ranking se actualizan automáticamente. Permitir navegar rankings completos por páginas, alternar entre tamaños 10/20/50/100 y consultar el recap del año en curso, informes históricos semanal/mensual/trimestral/anual y el informe general. Incluir calendario de actividad, gráficos de evolución y hábitos, mapa horario, récords, descubrimientos, rachas, obsesiones, colaboraciones, sesiones, comparativas, hitos, calidad y recientes. El recap se puede compartir como texto desde el navegador. Evitar truncar nombres y títulos; debe verse bien en laptop y celular, con animaciones discretas y respeto por `prefers-reduced-motion`. Toda cifra debe llevar nombre/unidad y periodo; no inventar duración real, géneros ni datos que el esquema no contiene.
+La consulta no requiere clave; el contenido de estadísticas e historial es público. Organizar el contenido en pestañas; selector de rango (presets + fechas personalizadas) y controles de ranking se actualizan automáticamente. Permitir navegar rankings completos por páginas, alternar entre tamaños 10/20/50/100 y consultar el recap del año en curso, informes históricos semanal/mensual/trimestral/anual y el informe general. Incluir calendario de actividad, gráficos de evolución y hábitos, mapa horario, récords, descubrimientos, rachas, obsesiones, colaboraciones, sesiones, comparativas, hitos, calidad y recientes. El recap se puede compartir como texto desde el navegador. Evitar truncar nombres y títulos; debe verse bien en laptop y celular, con animaciones discretas y respeto por `prefers-reduced-motion`. Toda cifra debe llevar nombre/unidad y periodo; no inventar duración real, géneros ni datos que el esquema no contiene.
 
 ---
 
 ## 8. Despliegue
 
 1. **Supabase:** proyecto nuevo (o limpiar las tablas del intento anterior: la base está vacía). Ejecutar `db/schema.sql` en el SQL Editor. Copiar: *Transaction pooler* (para Vercel) y *Session pooler* o *Direct* (para scripts locales). El usuario del pooler es `postgres.[PROJECT-REF]`.
-2. **Variables** (`.env` local; en Vercel: Settings → Environment Variables): `DATABASE_URL` (pooler transacción), `DATABASE_URL_ADMIN` (solo local), `APP_API_KEY`, `APP_TIMEZONE`.
+2. **Variables** (`.env` local; en Vercel: Settings → Environment Variables): `DATABASE_URL` (pooler transacción), `DATABASE_URL_ADMIN` (solo local), `APP_API_KEY` (solo para operaciones administrativas), `APP_TIMEZONE`.
 3. **Vercel:** importar el repo de GitHub (privado). `app.py` en la raíz con `app = FastAPI()` es el entrypoint por defecto. `requirements.txt` solo con dependencias de runtime. `.vercelignore` excluye `data/`, `tests/`, `scripts/`, `out/`, `reports/`.
 4. La app **no ejecuta migraciones** ni importaciones: eso se hace desde mi PC.
 5. Probar `GET /api/health` en el dominio de producción (en el plan Hobby los previews piden login de Vercel).
@@ -269,7 +269,7 @@ Estructura de la sección 2, `.gitignore` (incluir `data/`, `.env`, `out/`, `rep
 
 ### M3 — Estadísticas, API y dashboard desplegados
 `core/stats_sql.py`, `app.py`, `public/index.html`; probar local con `uvicorn app:app --reload` y luego desplegar.
-**Aceptación:** en Vercel, `/api/health` da 200; el dashboard pide la clave y muestra todas las estadísticas de la sección 6 con rangos personalizados; sin la clave la API responde 401.
+**Aceptación:** en Vercel, `/api/health` da 200; el dashboard y los endpoints GET de estadísticas funcionan sin clave y muestran todas las estadísticas de la sección 6 con rangos personalizados; las operaciones administrativas y el registro técnico de ingesta siguen respondiendo 401 sin `APP_API_KEY`.
 
 ### M4 — Cierre del MVP
 `README.md` con: cómo actualizar datos (bajar export nuevo → `import_csv.py`), cómo editar reglas, cómo desplegar.

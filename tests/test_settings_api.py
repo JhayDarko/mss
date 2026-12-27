@@ -38,7 +38,7 @@ def _initial_rules() -> dict[str, object]:
 
 
 def test_settings_api_returns_active_and_draft_rules(monkeypatch) -> None:
-    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+    monkeypatch.delenv("APP_API_KEY", raising=False)
     rules = _initial_rules()
     cursor = SettingsReadCursor(
         [
@@ -57,10 +57,7 @@ def test_settings_api_returns_active_and_draft_rules(monkeypatch) -> None:
     monkeypatch.setattr("app._query_database", lambda operation: operation(cursor))
 
     with TestClient(app) as client:
-        response = client.get(
-            "/api/settings",
-            headers={"X-API-Key": "expected-secret"},
-        )
+        response = client.get("/api/settings")
 
     assert response.status_code == 200
     assert response.json()["active_rules"] == rules
@@ -70,13 +67,18 @@ def test_settings_api_returns_active_and_draft_rules(monkeypatch) -> None:
     assert response.json()["pending_enrichment_reviews"] == 3
 
 
-def test_settings_api_rejects_missing_api_key(monkeypatch) -> None:
+def test_settings_mutations_still_require_admin_key(monkeypatch) -> None:
     monkeypatch.setenv("APP_API_KEY", "expected-secret")
 
     with TestClient(app) as client:
-        response = client.get("/api/settings")
+        response = client.put(
+            "/api/settings/rules/draft",
+            json={"draft_version": 4, "rules": _initial_rules()},
+        )
+        pano_log = client.get("/api/pano-log")
 
     assert response.status_code == 401
+    assert pano_log.status_code == 401
 
 
 def test_save_settings_draft_updates_only_the_expected_version(monkeypatch) -> None:

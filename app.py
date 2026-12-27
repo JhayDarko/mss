@@ -1,4 +1,4 @@
-"""FastAPI application for the private Last.fm statistics dashboard."""
+"""FastAPI application for the public Last.fm statistics dashboard."""
 
 from __future__ import annotations
 
@@ -348,7 +348,7 @@ def _write_database(operation: Callable[[Any], Result]) -> Result:
     return _run_database_operation(operation, use_cache=False)
 
 
-def require_api_key(
+def require_admin_key(
     api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
 ) -> None:
     configured_key = os.environ.get("APP_API_KEY")
@@ -611,7 +611,7 @@ def pano_submit_listens(
     return _write_database(ingest)
 
 
-@app.get("/api/pano-log", dependencies=[Depends(require_api_key)])
+@app.get("/api/pano-log", dependencies=[Depends(require_admin_key)])
 def pano_log(limit: Annotated[int, Query(ge=1, le=500)] = 100) -> list[dict[str, Any]]:
     def query(cursor: Any) -> list[dict[str, Any]]:
         cursor.execute(
@@ -655,7 +655,7 @@ def cleanup_pano_ingest_log(
     return _write_database(delete_expired_logs)
 
 
-@app.get("/api/now-playing", dependencies=[Depends(require_api_key)])
+@app.get("/api/now-playing")
 def now_playing(response: Response) -> dict[str, Any]:
     response.headers["Cache-Control"] = "private, max-age=5"
 
@@ -743,7 +743,7 @@ def now_playing(response: Response) -> dict[str, Any]:
     return _query_database(query)
 
 
-@app.get("/api/summary", dependencies=[Depends(require_api_key)])
+@app.get("/api/summary")
 def summary(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
 ) -> dict[str, Any]:
@@ -752,7 +752,7 @@ def summary(
     )
 
 
-@app.get("/api/top", dependencies=[Depends(require_api_key)])
+@app.get("/api/top")
 def top(
     entity: Entity,
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
@@ -797,7 +797,7 @@ def top(
     )
 
 
-@app.get("/api/artist-profile", dependencies=[Depends(require_api_key)])
+@app.get("/api/artist-profile")
 def artist_profile(
     name: str,
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
@@ -814,7 +814,7 @@ def artist_profile(
     )
 
 
-@app.get("/api/track-profile", dependencies=[Depends(require_api_key)])
+@app.get("/api/track-profile")
 def track_profile(
     title: str,
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
@@ -833,7 +833,7 @@ def track_profile(
     )
 
 
-@app.get("/api/album-profile", dependencies=[Depends(require_api_key)])
+@app.get("/api/album-profile")
 def album_profile(
     name: str,
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
@@ -850,7 +850,7 @@ def album_profile(
     )
 
 
-@app.get("/api/timeline", dependencies=[Depends(require_api_key)])
+@app.get("/api/timeline")
 def timeline(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
     by: TimelineUnit = "day",
@@ -865,7 +865,7 @@ def timeline(
     )
 
 
-@app.get("/api/activity", dependencies=[Depends(require_api_key)])
+@app.get("/api/activity")
 def activity(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
 ) -> dict[str, Any]:
@@ -874,7 +874,7 @@ def activity(
     )
 
 
-@app.get("/api/sessions", dependencies=[Depends(require_api_key)])
+@app.get("/api/sessions")
 def sessions(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
 ) -> dict[str, Any]:
@@ -883,7 +883,7 @@ def sessions(
     )
 
 
-@app.get("/api/artist-lifecycle", dependencies=[Depends(require_api_key)])
+@app.get("/api/artist-lifecycle")
 def artist_lifecycle(
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[dict[str, Any]]:
@@ -897,7 +897,7 @@ def artist_lifecycle(
     )
 
 
-@app.get("/api/inactive-artists", dependencies=[Depends(require_api_key)])
+@app.get("/api/inactive-artists")
 def inactive_artists(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[dict[str, Any]]:
@@ -911,7 +911,7 @@ def inactive_artists(
     )
 
 
-@app.get("/api/marathons", dependencies=[Depends(require_api_key)])
+@app.get("/api/marathons")
 def artist_marathons(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -921,19 +921,19 @@ def artist_marathons(
     )
 
 
-@app.get("/api/comparisons", dependencies=[Depends(require_api_key)])
+@app.get("/api/comparisons")
 def comparisons() -> dict[str, Any]:
     return _query_database(
         lambda cursor: get_comparisons(cursor, _timezone_name())
     )
 
 
-@app.get("/api/milestones", dependencies=[Depends(require_api_key)])
+@app.get("/api/milestones")
 def milestones() -> dict[str, Any]:
     return _query_database(get_milestones)
 
 
-@app.get("/api/enrichment", dependencies=[Depends(require_api_key)])
+@app.get("/api/enrichment")
 def enrichment(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
 ) -> dict[str, Any]:
@@ -945,14 +945,14 @@ def enrichment(
     )
 
 
-@app.get("/api/data-quality", dependencies=[Depends(require_api_key)])
+@app.get("/api/data-quality")
 def data_quality() -> dict[str, Any]:
     return _query_database(
         lambda cursor: get_data_quality(cursor, load_active_rules(cursor))
     )
 
 
-@app.get("/api/bootstrap/{view}", dependencies=[Depends(require_api_key)])
+@app.get("/api/bootstrap/{view}")
 def bootstrap_view(
     view: Literal["summary", "habits", "history"],
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
@@ -1067,7 +1067,7 @@ def _settings_rule_counts(document: dict[str, Any]) -> dict[str, int]:
     }
 
 
-@app.get("/api/settings", dependencies=[Depends(require_api_key)])
+@app.get("/api/settings")
 def settings() -> dict[str, Any]:
     def query(cursor: Any) -> dict[str, Any]:
         cursor.execute(
@@ -1121,7 +1121,6 @@ def settings() -> dict[str, Any]:
 
 @app.get(
     "/api/settings/enrichment-reviews",
-    dependencies=[Depends(require_api_key)],
 )
 def settings_enrichment_reviews(
     status: Annotated[
@@ -1174,7 +1173,7 @@ def settings_enrichment_reviews(
 
 @app.post(
     "/api/settings/enrichment-reviews/{review_id}/resolve",
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_admin_key)],
 )
 def resolve_enrichment_review(
     review_id: int,
@@ -1372,7 +1371,7 @@ def resolve_enrichment_review(
     return _write_database(resolve)
 
 
-@app.get("/api/settings/reviews", dependencies=[Depends(require_api_key)])
+@app.get("/api/settings/reviews")
 def settings_reviews(
     status: Annotated[str, Query(pattern="^(pending|accepted|all)$")] = "pending",
     search: Annotated[str, Query(max_length=120)] = "",
@@ -1465,7 +1464,7 @@ def settings_reviews(
     return _query_database(query)
 
 
-@app.get("/api/settings/tracks", dependencies=[Depends(require_api_key)])
+@app.get("/api/settings/tracks")
 def settings_tracks(
     search: Annotated[str, Query(max_length=120)] = "",
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
@@ -1533,7 +1532,7 @@ def settings_tracks(
     return _query_database(query)
 
 
-@app.put("/api/settings/rules/draft", dependencies=[Depends(require_api_key)])
+@app.put("/api/settings/rules/draft", dependencies=[Depends(require_admin_key)])
 def save_settings_draft(payload: dict[str, Any]) -> dict[str, int]:
     version = payload.get("draft_version")
     document = payload.get("rules")
@@ -1581,7 +1580,7 @@ def save_settings_draft(payload: dict[str, Any]) -> dict[str, int]:
     return _write_database(update)
 
 
-@app.post("/api/settings/preview", dependencies=[Depends(require_api_key)])
+@app.post("/api/settings/preview", dependencies=[Depends(require_admin_key)])
 def preview_settings() -> dict[str, Any]:
     def preview(cursor: Any) -> dict[str, Any]:
         cursor.execute(
@@ -1618,7 +1617,7 @@ def preview_settings() -> dict[str, Any]:
     return _query_database(preview)
 
 
-@app.post("/api/settings/apply", dependencies=[Depends(require_api_key)])
+@app.post("/api/settings/apply", dependencies=[Depends(require_admin_key)])
 def apply_settings(payload: dict[str, Any]) -> dict[str, int]:
     version = payload.get("draft_version")
     preview_token = payload.get("preview_token")
@@ -1692,7 +1691,7 @@ def apply_settings(payload: dict[str, Any]) -> dict[str, int]:
 
 @app.post(
     "/api/settings/reviews/{track_id}/accept",
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_admin_key)],
 )
 def accept_settings_review(
     track_id: int,
@@ -1730,7 +1729,7 @@ def accept_settings_review(
     return _write_database(accept)
 
 
-@app.get("/api/new-artists", dependencies=[Depends(require_api_key)])
+@app.get("/api/new-artists")
 def new_artists(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
 ) -> list[dict[str, Any]]:
@@ -1739,7 +1738,7 @@ def new_artists(
     )
 
 
-@app.get("/api/streaks", dependencies=[Depends(require_api_key)])
+@app.get("/api/streaks")
 def streaks(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
 ) -> dict[str, Any]:
@@ -1748,7 +1747,7 @@ def streaks(
     )
 
 
-@app.get("/api/records", dependencies=[Depends(require_api_key)])
+@app.get("/api/records")
 def records(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
 ) -> dict[str, Any]:
@@ -1757,7 +1756,7 @@ def records(
     )
 
 
-@app.get("/api/recap", dependencies=[Depends(require_api_key)])
+@app.get("/api/recap")
 def recap(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
 ) -> list[dict[str, Any]]:
@@ -1766,7 +1765,7 @@ def recap(
     )
 
 
-@app.get("/api/yearly-highlights", dependencies=[Depends(require_api_key)])
+@app.get("/api/yearly-highlights")
 def yearly_highlights(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
 ) -> dict[str, Any]:
@@ -1791,7 +1790,7 @@ def yearly_highlights(
     )
 
 
-@app.get("/api/report-history", dependencies=[Depends(require_api_key)])
+@app.get("/api/report-history")
 def report_history(
     period: ReportPeriod,
     limit: Annotated[int, Query(ge=1, le=120)] = 120,
@@ -1808,7 +1807,7 @@ def report_history(
     )
 
 
-@app.get("/api/period-leaders", dependencies=[Depends(require_api_key)])
+@app.get("/api/period-leaders")
 def period_leaders(
     period: LeaderPeriod,
 ) -> list[dict[str, Any]]:
@@ -1821,7 +1820,7 @@ def period_leaders(
     )
 
 
-@app.get("/api/obsessions", dependencies=[Depends(require_api_key)])
+@app.get("/api/obsessions")
 def obsessions(
     limit: Annotated[int, Query(ge=1, le=100)] = 10,
     period: ObsessionsPeriod = "day",
@@ -1836,7 +1835,7 @@ def obsessions(
     )
 
 
-@app.get("/api/collabs", dependencies=[Depends(require_api_key)])
+@app.get("/api/collabs")
 def collaborations(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
     limit: Annotated[int, Query(ge=1, le=100)] = 10,
@@ -1846,7 +1845,7 @@ def collaborations(
     )
 
 
-@app.get("/api/recent", dependencies=[Depends(require_api_key)])
+@app.get("/api/recent")
 def recent(
     date_range: Annotated[DateRange | None, Depends(get_date_range)],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
