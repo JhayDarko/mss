@@ -1414,6 +1414,13 @@ limit 1
             "active_days": 0,
             "first_play": None,
             "last_play": None,
+            "achievements": {
+                "current_ranks": {"all_time": None, "year": None},
+                "top_song_wins": {
+                    "month": {"count": 0, "periods": []},
+                    "year": {"count": 0, "periods": []},
+                },
+            },
             "recent": [],
         }
 
@@ -1433,7 +1440,98 @@ limit %s
 """,
         (*params, title, artist_keys, artist_keys, limit),
     )
-    return {**profile, "recent": list(cursor.fetchall())}
+    recent = list(cursor.fetchall())
+    resolved_artist_keys = sorted(
+        name_key(artist) for artist in profile["artists"] if name_key(artist)
+    )
+    local_today = datetime.now(ZoneInfo(timezone_name)).date()
+    current_month_start = local_today.replace(day=1)
+    current_year_start = local_today.replace(month=1, day=1)
+    cursor.execute(
+        """
+with matching_groups as (
+    select id from public.track_group
+    where title_key = lower(btrim(%s))
+      and artist_keys = %s::text[]
+),
+ranked_all_time as (
+    select totals.group_id,
+           row_number() over (
+               order by totals.plays desc, lower(track_group.title),
+                        track_group.artist_keys
+           ) as position
+    from public.total_group as totals
+    join public.track_group on track_group.id = totals.group_id
+),
+year_group_plays as (
+    select daily_group.group_id, sum(daily_group.plays)::bigint as plays
+    from public.daily_group
+    where daily_group.day >= %s and daily_group.day < %s
+    group by daily_group.group_id
+),
+ranked_year as (
+    select year_group_plays.group_id,
+           row_number() over (
+               order by year_group_plays.plays desc,
+                        lower(track_group.title), track_group.artist_keys
+           ) as position
+    from year_group_plays
+    join public.track_group on track_group.id = year_group_plays.group_id
+)
+select
+    (select position from ranked_all_time
+     join matching_groups on matching_groups.id = ranked_all_time.group_id)
+        as all_time,
+    (select position from ranked_year
+     join matching_groups on matching_groups.id = ranked_year.group_id)
+        as year
+""",
+        (
+            profile["title"],
+            resolved_artist_keys,
+            current_year_start,
+            local_today + timedelta(days=1),
+        ),
+    )
+    ranks = cursor.fetchone() or {"all_time": None, "year": None}
+
+    cursor.execute(
+        """
+select period, period_start, top_group_plays as plays
+from public.period_report
+where top_group_id = (
+    select id from public.track_group
+    where title_key = lower(btrim(%s))
+      and artist_keys = %s::text[]
+)
+  and (
+      (period = 'month' and period_start < %s)
+      or (period = 'year' and period_start < %s)
+  )
+order by period, period_start desc
+""",
+        (profile["title"], resolved_artist_keys, current_month_start, current_year_start),
+    )
+    win_rows = list(cursor.fetchall())
+    top_song_wins = {
+        period: {
+            "count": sum(row["period"] == period for row in win_rows),
+            "periods": [
+                {"start": row["period_start"], "plays": row["plays"]}
+                for row in win_rows
+                if row["period"] == period
+            ],
+        }
+        for period in ("month", "year")
+    }
+    return {
+        **profile,
+        "achievements": {
+            "current_ranks": ranks,
+            "top_song_wins": top_song_wins,
+        },
+        "recent": recent,
+    }
 
 
 def get_album_profile(

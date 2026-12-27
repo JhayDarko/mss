@@ -33,6 +33,7 @@ from core.stats_sql import (
     get_summary,
     get_timeline,
     get_top,
+    get_track_profile,
     get_yearly_highlights,
     get_yearly_recap,
     resolve_date_range,
@@ -84,6 +85,65 @@ class ResultCursor:
 
     def fetchall(self):
         return next(self.results)
+
+
+def test_track_profile_includes_current_positions_and_historical_number_one_periods() -> None:
+    cursor = ResultCursor(
+        [
+            {
+                "title": "CELL",
+                "artists": ["Nko"],
+                "album": "Test",
+                "plays": 25,
+                "active_days": 12,
+                "first_play": None,
+                "last_play": None,
+            },
+            [],
+            {"all_time": 3, "year": 1},
+            [
+                {"period": "month", "period_start": date(2025, 4, 1), "plays": 15},
+                {"period": "year", "period_start": date(2024, 1, 1), "plays": 90},
+            ],
+        ]
+    )
+
+    profile = get_track_profile(cursor, None, "CELL", ["Nko"], "America/Bogota")
+
+    assert profile["achievements"] == {
+        "current_ranks": {"all_time": 3, "year": 1},
+        "top_song_wins": {
+            "month": {
+                "count": 1,
+                "periods": [{"start": date(2025, 4, 1), "plays": 15}],
+            },
+            "year": {
+                "count": 1,
+                "periods": [{"start": date(2024, 1, 1), "plays": 90}],
+            },
+        },
+    }
+    rank_query, rank_params = cursor.statements[2]
+    assert "public.total_group" in rank_query
+    assert "public.daily_group" in rank_query
+    assert "row_number()" in rank_query
+    assert rank_params[:2] == ("CELL", ["nko"])
+    win_query, win_params = cursor.statements[3]
+    assert "public.period_report" in win_query
+    assert win_params[:2] == ("CELL", ["nko"])
+
+
+def test_track_profile_without_matching_scrobbles_returns_empty_achievements() -> None:
+    cursor = ResultCursor([None])
+
+    profile = get_track_profile(cursor, None, "Unknown", [], "America/Bogota")
+
+    assert profile["achievements"]["current_ranks"] == {
+        "all_time": None,
+        "year": None,
+    }
+    assert profile["achievements"]["top_song_wins"]["month"]["count"] == 0
+    assert len(cursor.statements) == 1
 
 
 def test_artist_achievements_count_ranks_wins_and_track_certifications() -> None:
@@ -1313,11 +1373,11 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
 def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.23")
-        script = client.get("/js/main.js?v=6.23")
+        styles = client.get("/css/main.css?v=6.24")
+        script = client.get("/js/main.js?v=6.24")
 
-    assert 'href="/css/main.css?v=6.23"' in response.text
-    assert 'src="/js/main.js?v=6.23"' in response.text
+    assert 'href="/css/main.css?v=6.24"' in response.text
+    assert 'src="/js/main.js?v=6.24"' in response.text
     assert 'id="artist-search" type="search"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
@@ -1345,12 +1405,12 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.23")
-        script = client.get("/js/main.js?v=6.23")
+        styles = client.get("/css/main.css?v=6.24")
+        script = client.get("/js/main.js?v=6.24")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/css/main.css?v=6.23"' in response.text
-    assert 'src="/js/main.js?v=6.23"' in response.text
+    assert 'href="/css/main.css?v=6.24"' in response.text
+    assert 'src="/js/main.js?v=6.24"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
@@ -1371,7 +1431,7 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
 
 def test_dashboard_css_modules_are_served() -> None:
     with TestClient(app) as client:
-        main_css = client.get("/css/main.css?v=6.23")
+        main_css = client.get("/css/main.css?v=6.24")
         css_modules = [
             client.get(f"/css/{name}?v=6.2")
             for name in (
@@ -1387,7 +1447,7 @@ def test_dashboard_css_modules_are_served() -> None:
     assert all(response.status_code == 200 for response in css_modules)
     assert all(response.headers["content-type"].startswith("text/css") for response in css_modules)
     assert '@import url("/css/tokens.css?v=6.2")' in main_css.text
-    assert '@import url("/css/components.css?v=6.23")' in main_css.text
+    assert '@import url("/css/components.css?v=6.24")' in main_css.text
     assert "body.profile-page-active #entity-profile-page { display: block; }" in css_modules[3].text
 
 

@@ -25,7 +25,7 @@ import {
 import {
   createProfileHash,
   parseProfileHash
-} from "./ui/profile-route.js?v=6.23";
+} from "./ui/profile-route.js?v=6.24";
 import { renderRankList as renderRankListUi } from "./ui/rank-list.js?v=6.3";
 import { renderStatCards as renderStatCardsUi } from "./ui/stat-card.js?v=6.3";
 import { setDashboardInert } from "./ui/dialog.js?v=6.2";
@@ -1177,6 +1177,71 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       container.append(allTimeSection);
     }
 
+    function appendTrackAchievements(achievements) {
+      const container = document.getElementById("profile-achievements");
+      container.replaceChildren();
+      if (!achievements) return;
+
+      const heading = document.createElement("h3");
+      heading.textContent = "Posiciones y logros";
+      const caption = document.createElement("p");
+      caption.className = "profile-achievements-caption";
+      caption.textContent =
+        "Las posiciones actuales incluyen las reproducciones disponibles hasta hoy; los hitos cuentan solo meses y años completos.";
+      container.append(heading, caption);
+
+      const positionText = value =>
+        value == null ? "Fuera del ranking" : `#${formatNumber(value)}`;
+      const positions = document.createElement("section");
+      positions.className = "profile-achievement-group";
+      const positionsHeading = document.createElement("h4");
+      positionsHeading.textContent = "Posición actual de la canción";
+      positions.append(positionsHeading);
+      const ranks = achievements.current_ranks || {};
+      appendAchievementMetrics(positions, [
+        ["Siempre", positionText(ranks.all_time)],
+        ["Este año", positionText(ranks.year)],
+      ]);
+      container.append(positions);
+
+      const wins = achievements.top_song_wins || {};
+      const leadership = document.createElement("section");
+      leadership.className = "profile-achievement-group";
+      const leadershipHeading = document.createElement("h4");
+      leadershipHeading.textContent = "Canción más escuchada";
+      leadership.append(leadershipHeading);
+      const periods = [
+        ["month", "Mes"],
+        ["year", "Año"],
+      ];
+      appendAchievementMetrics(
+        leadership,
+        periods.map(([period, label]) => {
+          const count = wins[period]?.count || 0;
+          return [
+            `Canción del ${label.toLowerCase()}`,
+            count ? `Sí · ${formatNumber(count)} ${count === 1 ? "vez" : "veces"}` : "Nunca",
+          ];
+        }),
+      );
+      for (const [period, label] of periods) {
+        const rows = wins[period]?.periods || [];
+        appendAchievementDetails(
+          leadership,
+          `${label === "Mes" ? "Meses" : "Años"} como canción #1`,
+          wins[period]?.count || 0,
+          rows,
+          row => {
+            const item = document.createElement("li");
+            item.textContent =
+              `${formatDate(row.start)} · ${formatNumber(row.plays)} reproducciones`;
+            return item;
+          },
+        );
+      }
+      container.append(leadership);
+    }
+
     async function openEntityProfile(profile, item, value) {
       let range;
       try {
@@ -1349,6 +1414,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
             ["Primera escucha", formatDateTime(data.first_play)],
             ["Última escucha", formatDateTime(data.last_play)]
           ]);
+          appendTrackAchievements(data.achievements);
           document.getElementById("profile-primary-list-title").textContent = "Créditos";
           renderPaginatedTable("profile-primary-list", (data.artists || []).map(name => ({ name })), [
             { label: "Artista", key: "name", profile: "artist" }
