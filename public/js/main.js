@@ -2131,6 +2131,106 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       return new URLSearchParams({ from: `${year}-01-01`, to: `${year}-12-31` });
     }
 
+    const annualRankingPageSize = 100;
+    const annualRankingMaxOffset = 1_000_000;
+    let annualRankingEntity = "artist";
+    let annualRankingOffset = 0;
+    let annualRankingRevision = 0;
+
+    async function loadAnnualRankingPage(year, offset = 0) {
+      const revision = ++annualRankingRevision;
+      annualRankingOffset = offset;
+      const table = document.getElementById("annual-ranking-table");
+      const status = document.getElementById("annual-ranking-status");
+      const previousButton = document.getElementById("annual-ranking-previous");
+      const nextButton = document.getElementById("annual-ranking-next");
+      const retryButton = document.getElementById("annual-ranking-retry");
+      const tablePanel = document.getElementById("annual-ranking-table-panel");
+      const tab = document.querySelector(
+        `[data-annual-ranking="${annualRankingEntity}"]`,
+      );
+
+      if (!year) {
+        table.replaceChildren();
+        status.textContent = "No hay años disponibles para consultar.";
+        previousButton.disabled = true;
+        nextButton.hidden = true;
+        retryButton.hidden = true;
+        return;
+      }
+
+      status.textContent = `Cargando ranking de ${year}…`;
+      previousButton.disabled = true;
+      nextButton.hidden = true;
+      retryButton.hidden = true;
+      const params = yearRangeParams(year);
+      params.set("entity", annualRankingEntity);
+      params.set("limit", String(annualRankingPageSize + 1));
+      params.set("offset", String(offset));
+
+      try {
+        const rows = await request("top", params);
+        if (revision !== annualRankingRevision) return;
+        const pageRows = rows.slice(0, annualRankingPageSize);
+        const columns = [
+          { label: "#", rank: true },
+          ...(annualRankingEntity === "artist"
+            ? [{ label: "Artista", key: "name", profile: "artist" }]
+            : annualRankingEntity === "track"
+              ? [
+                  { label: "Canción", key: "title", profile: "track" },
+                  { label: "Artistas", key: "artists", profileList: "artist" }
+                ]
+              : [
+                  { label: "Álbum", key: "album", profile: "album" },
+                  { label: "Artistas", key: "artists", profileList: "artist" }
+                ]),
+          { label: "Reproducciones", key: "plays", numeric: true, format: formatNumber }
+        ];
+        if (pageRows.length) {
+          renderTable("annual-ranking-table", pageRows, columns, offset);
+        } else {
+          table.replaceChildren();
+        }
+        const firstPosition = offset + 1;
+        const lastPosition = offset + pageRows.length;
+        status.textContent = pageRows.length
+          ? `Puestos ${formatNumber(firstPosition)}–${formatNumber(lastPosition)} · ${year}`
+          : `No hay reproducciones en el ranking de ${year}.`;
+        if (rows.length > annualRankingPageSize && offset >= annualRankingMaxOffset) {
+          status.textContent += " · Se alcanzó el límite de paginación.";
+        }
+        previousButton.disabled = offset === 0;
+        nextButton.hidden = rows.length <= annualRankingPageSize
+          || offset >= annualRankingMaxOffset;
+        retryButton.hidden = true;
+        if (tab) tablePanel.setAttribute("aria-labelledby", tab.id);
+      } catch (error) {
+        if (revision !== annualRankingRevision) return;
+        table.replaceChildren();
+        status.textContent = error instanceof Error
+          ? `No se pudo cargar el ranking: ${error.message}`
+          : "No se pudo cargar el ranking anual.";
+        previousButton.disabled = offset === 0;
+        nextButton.hidden = true;
+        retryButton.hidden = false;
+      }
+    }
+
+    function activateAnnualRankingTab(button, { focus = false } = {}) {
+      for (const item of document.querySelectorAll("#annual-ranking-tabs [role='tab']")) {
+        const selected = item === button;
+        item.setAttribute("aria-selected", String(selected));
+        item.tabIndex = selected ? 0 : -1;
+      }
+      annualRankingEntity = button.dataset.annualRanking;
+      annualRankingOffset = 0;
+      document.getElementById("annual-ranking-table-panel")
+        .setAttribute("aria-labelledby", button.id);
+      if (focus) button.focus({ preventScroll: true });
+      void loadAnnualRankingPage(document.getElementById("recap-year").value);
+    }
+
     function renderStatCards(containerId, entries) {
       renderStatCardsUi(containerId, entries, openEntityProfile);
     }
@@ -2274,6 +2374,36 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
           return row;
         },
         "No hubo artistas con más reproducciones que el año anterior.",
+      ));
+
+      const topGrowthPercent = highlights?.top_growth_percent
+        ? [highlights.top_growth_percent]
+        : [];
+      container.append(createPanel(
+        "Mayor crecimiento porcentual",
+        "Entre artistas con reproducciones el año anterior; los artistas nuevos se muestran aparte.",
+        topGrowthPercent,
+        item => {
+          const row = document.createElement("li");
+          row.className = "annual-recap-row";
+          const name = document.createElement("span");
+          name.className = "annual-recap-name";
+          const link = createEntityLink(
+            "artist",
+            { name: item.name },
+            item.name,
+            openEntityProfile,
+            { inline: true },
+          );
+          if (link) name.append(link);
+          else name.textContent = item.name;
+          const detail = document.createElement("span");
+          detail.className = "annual-recap-detail";
+          detail.textContent = `${formatDecimal(item.growth_percent)}% · +${formatNumber(item.increase)} (${formatNumber(item.previous_plays)} → ${formatNumber(item.plays)})`;
+          row.append(name, detail);
+          return row;
+        },
+        "No hubo artistas con reproducciones en aumento frente al año anterior.",
       ));
 
       const newTracks = highlights?.new_tracks || [];
@@ -4139,6 +4269,7 @@ ed_at: new Date().toISOString(),
         renderCurrentYearRecap(currentYear, year, yearHighlights);
         renderAnnualRecapHighlights(yearHighlights, year);
         renderYearRecap(yearRecap);
+        void loadAnnualRankingPage(year);
         tablePageOffsets.set("report-history-table", 0);
         reportHistoryRows = history;
         reportHistoryPeriod = period;
@@ -4580,6 +4711,26 @@ ed_at: new Date().toISOString(),
       loadReportTab();
     });
     document.getElementById("recap-year").addEventListener("change", () => loadReportTab());
+    const annualRankingTabList = document.getElementById("annual-ranking-tabs");
+    attachRovingTabNavigation(annualRankingTabList, activateAnnualRankingTab);
+    document.getElementById("annual-ranking-previous").addEventListener("click", () => {
+      void loadAnnualRankingPage(
+        document.getElementById("recap-year").value,
+        Math.max(0, annualRankingOffset - annualRankingPageSize),
+      );
+    });
+    document.getElementById("annual-ranking-next").addEventListener("click", () => {
+      void loadAnnualRankingPage(
+        document.getElementById("recap-year").value,
+        annualRankingOffset + annualRankingPageSize,
+      );
+    });
+    document.getElementById("annual-ranking-retry").addEventListener("click", () => {
+      void loadAnnualRankingPage(
+        document.getElementById("recap-year").value,
+        annualRankingOffset,
+      );
+    });
     document.getElementById("retry-load").addEventListener("click", () => loadDashboard({ refresh: true }));
     document.getElementById("share-recap").addEventListener("click", async () => {
       const title = document.getElementById("current-year-title").textContent;

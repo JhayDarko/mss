@@ -759,7 +759,7 @@ def top(
     role: ArtistRole = "all",
     metric: Metric = "plays",
     limit: Annotated[int, Query(ge=1, le=101)] = 10,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    offset: Annotated[int, Query(ge=0, le=1000000)] = 0,
     search: Annotated[str, Query(max_length=100)] = "",
 ) -> list[dict[str, Any]]:
     allowed_metrics = {

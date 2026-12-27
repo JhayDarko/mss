@@ -482,6 +482,27 @@
         <div class="report-summary-grid" id="current-year-summary"></div>
       </article>
       <div class="annual-recap-grid" id="annual-recap-highlights"></div>
+      <article class="panel annual-ranking-panel">
+        <div class="panel-header">
+          <div><h3>Rankings completos</h3><p>Consulta todas las posiciones de artistas, canciones y álbumes del año seleccionado.</p></div>
+        </div>
+        <div class="rank-tabs" id="annual-ranking-tabs" role="tablist" aria-label="Tipo de ranking anual">
+          <button class="rank-tab" id="annual-ranking-artists-tab" type="button" role="tab" aria-selected="true" aria-controls="annual-ranking-table-panel" tabindex="0" data-annual-ranking="artist">Artistas</button>
+          <button class="rank-tab" id="annual-ranking-tracks-tab" type="button" role="tab" aria-selected="false" aria-controls="annual-ranking-table-panel" tabindex="-1" data-annual-ranking="track">Canciones</button>
+          <button class="rank-tab" id="annual-ranking-albums-tab" type="button" role="tab" aria-selected="false" aria-controls="annual-ranking-table-panel" tabindex="-1" data-annual-ranking="album">Álbumes</button>
+        </div>
+        <div class="rank-pane" id="annual-ranking-table-panel" role="tabpanel" aria-labelledby="annual-ranking-artists-tab">
+          <div class="table-wrap" id="annual-ranking-table"></div>
+        </div>
+        <div class="table-pager">
+          <span id="annual-ranking-status" aria-live="polite">Selecciona un año para consultar su ranking.</span>
+          <div class="pager-actions">
+            <button type="button" id="annual-ranking-previous" disabled>Anterior</button>
+            <button type="button" id="annual-ranking-next" hidden>Siguiente</button>
+            <button type="button" id="annual-ranking-retry" hidden>Reintentar</button>
+          </div>
+        </div>
+      </article>
       <div class="year-grid" id="year-recap-grid"></div>
     </section>
 
@@ -868,6 +889,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script type="module" src="/js/main.js?v=6.25"></script>
+  <script type="module" src="/js/main.js?v=6.26"></script>
 </body>
 </html>

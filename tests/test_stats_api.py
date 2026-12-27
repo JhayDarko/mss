@@ -340,15 +340,37 @@ def test_yearly_highlights_include_new_items_growth_words_and_moments() -> None:
     expected = {
         "year": 2025,
         "new_artists": [{"name": "Artista nuevo", "plays": 12}],
-        "growing_artists": [{"name": "Artista en crecimiento", "increase": 8}],
+        "growing_artists": [
+            {"name": "Artista en crecimiento", "plays": 30, "previous_plays": 22,
+             "increase": 8, "growth_percent": 36.4}
+        ],
+        "top_growth_percent": {
+            "name": "Crecimiento porcentual mayor",
+            "plays": 3,
+            "previous_plays": 1,
+            "increase": 2,
+            "growth_percent": 200.0,
+        },
         "new_tracks": [{"title": "Canción nueva", "plays": 7}],
         "title_words": [{"word": "noche", "tracks": 3}],
         "moments": {"longest_streak": 4},
     }
+    growth_rows = [
+        {
+            **expected["growing_artists"][0],
+            "absolute_rank": 1,
+            "percentage_rank": 2,
+        },
+        {
+            **expected["top_growth_percent"],
+            "absolute_rank": 6,
+            "percentage_rank": 1,
+        },
+    ]
     cursor = ResultCursor(
         [
             expected["new_artists"],
-            expected["growing_artists"],
+            growth_rows,
             expected["new_tracks"],
             expected["title_words"],
             expected["moments"],
@@ -360,6 +382,8 @@ def test_yearly_highlights_include_new_items_growth_words_and_moments() -> None:
     assert len(cursor.statements) == 5
     growth_query, growth_params = cursor.statements[1]
     assert "where years.previous_plays > 0" in growth_query
+    assert "order by growth_percent desc" in growth_query
+    assert "where absolute_rank <= 5 or percentage_rank = 1" in growth_query
     assert growth_params == (
         date(2024, 1, 1),
         date(2025, 1, 1),
@@ -749,11 +773,33 @@ def test_top_rejects_offsets_outside_the_supported_range(monkeypatch) -> None:
 
     with TestClient(app) as client:
         response = client.get(
-            "/api/top?entity=artist&offset=10001",
+            "/api/top?entity=artist&offset=1000001",
             headers={"X-API-Key": "expected-secret"},
         )
 
     assert response.status_code == 422
+
+
+def test_top_accepts_large_offsets_for_complete_rankings(monkeypatch) -> None:
+    import app as application
+
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+    monkeypatch.setattr(application, "_timezone_name", lambda: "UTC")
+    cursor = RecordingCursor()
+    monkeypatch.setattr(
+        application,
+        "_query_database",
+        lambda operation: operation(cursor),
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/top?entity=track&limit=101&offset=10100",
+            headers={"X-API-Key": "expected-secret"},
+        )
+
+    assert response.status_code == 200
+    assert cursor.params == (101, 10100)
 
 
 def test_report_history_rejects_unknown_periods(monkeypatch) -> None:
@@ -1297,6 +1343,10 @@ def test_dashboard_phase3_chart_rankings_and_report_controls(monkeypatch) -> Non
     assert 'role="tablist" aria-label="Tipo de ranking"' in html
     assert 'id="ranking-year"' not in html
     assert 'id="recap-year"' in html
+    assert 'id="annual-ranking-tabs"' in html
+    assert 'data-annual-ranking="track"' in html
+    assert "loadAnnualRankingPage(year)" in html
+    assert '"Mayor crecimiento porcentual"' in html
     assert "history-details-grid" in html
     assert 'id="retry-load"' in html
     assert "year-bar-value-labels" in html
@@ -1352,10 +1402,10 @@ def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.25")
-        script = client.get("/js/main.js?v=6.25")
+        script = client.get("/js/main.js?v=6.26")
 
     assert 'href="/css/main.css?v=6.25"' in response.text
-    assert 'src="/js/main.js?v=6.25"' in response.text
+    assert 'src="/js/main.js?v=6.26"' in response.text
     assert 'id="artist-search" type="search"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
@@ -1384,11 +1434,11 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.25")
-        script = client.get("/js/main.js?v=6.25")
+        script = client.get("/js/main.js?v=6.26")
         chart = client.get("/vendor/chart.umd.min.js")
 
     assert 'href="/css/main.css?v=6.25"' in response.text
-    assert 'src="/js/main.js?v=6.25"' in response.text
+    assert 'src="/js/main.js?v=6.26"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200

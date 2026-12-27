@@ -2206,21 +2206,37 @@ with artist_years as (
     from public.daily_artist
     where day >= %s and day < %s
     group by artist_id
+),
+growth_metrics as (
+    select artist.name, artist.name_key,
+           years.current_plays as plays,
+           years.previous_plays,
+           (years.current_plays - years.previous_plays)::bigint as increase,
+           round(
+               (years.current_plays - years.previous_plays)::numeric * 100
+               / years.previous_plays,
+               1
+           ) as growth_percent
+    from artist_years as years
+    join public.artists as artist on artist.id = years.artist_id
+    where years.previous_plays > 0
+      and years.current_plays > years.previous_plays
+),
+ranked_growth as (
+    select *,
+           row_number() over (
+               order by increase desc, plays desc, name_key
+           ) as absolute_rank,
+           row_number() over (
+               order by growth_percent desc, increase desc, plays desc, name_key
+           ) as percentage_rank
+    from growth_metrics
 )
-select artist.name, years.current_plays as plays,
-       years.previous_plays,
-       (years.current_plays - years.previous_plays)::bigint as increase,
-       round(
-           (years.current_plays - years.previous_plays)::numeric * 100
-           / years.previous_plays,
-           1
-       ) as growth_percent
-from artist_years as years
-join public.artists as artist on artist.id = years.artist_id
-where years.previous_plays > 0
-  and years.current_plays > years.previous_plays
-order by increase desc, years.current_plays desc, artist.name_key
-limit 5
+select name, plays, previous_plays, increase, growth_percent,
+       absolute_rank, percentage_rank
+from ranked_growth
+where absolute_rank <= 5 or percentage_rank = 1
+order by absolute_rank, percentage_rank
 """,
         (
             previous_year_start,
@@ -2231,7 +2247,24 @@ limit 5
             year_end,
         ),
     )
-    growing_artists = list(cursor.fetchall())
+    growth_rows = list(cursor.fetchall())
+    growing_artists = [
+        {key: row[key] for key in row if key not in {"absolute_rank", "percentage_rank"}}
+        for row in growth_rows
+        if row["absolute_rank"] <= 5
+    ]
+    top_growth_percent = next(
+        (
+            {
+                key: row[key]
+                for key in row
+                if key not in {"absolute_rank", "percentage_rank"}
+            }
+            for row in growth_rows
+            if row["percentage_rank"] == 1
+        ),
+        None,
+    )
 
     cursor.execute(
         """
@@ -2399,6 +2432,7 @@ select
         "year": year_start.year,
         "new_artists": new_artists,
         "growing_artists": growing_artists,
+        "top_growth_percent": top_growth_percent,
         "new_tracks": new_tracks,
         "title_words": title_words,
         "moments": moments,
