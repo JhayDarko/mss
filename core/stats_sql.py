@@ -2235,7 +2235,7 @@ ranked_growth as (
 select name, plays, previous_plays, increase, growth_percent,
        absolute_rank, percentage_rank
 from ranked_growth
-where absolute_rank <= 5 or percentage_rank = 1
+where absolute_rank <= 5 or percentage_rank <= 5
 order by absolute_rank, percentage_rank
 """,
         (
@@ -2253,18 +2253,15 @@ order by absolute_rank, percentage_rank
         for row in growth_rows
         if row["absolute_rank"] <= 5
     ]
-    top_growth_percent = next(
-        (
-            {
-                key: row[key]
-                for key in row
-                if key not in {"absolute_rank", "percentage_rank"}
-            }
-            for row in growth_rows
-            if row["percentage_rank"] == 1
-        ),
-        None,
-    )
+    top_growth_percent = [
+        {
+            key: row[key]
+            for key in row
+            if key not in {"absolute_rank", "percentage_rank"}
+        }
+        for row in sorted(growth_rows, key=lambda item: item["percentage_rank"])
+        if row["percentage_rank"] <= 5
+    ]
 
     cursor.execute(
         """

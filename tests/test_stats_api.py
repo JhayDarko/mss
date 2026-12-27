@@ -341,16 +341,24 @@ def test_yearly_highlights_include_new_items_growth_words_and_moments() -> None:
         "year": 2025,
         "new_artists": [{"name": "Artista nuevo", "plays": 12}],
         "growing_artists": [
-            {"name": "Artista en crecimiento", "plays": 30, "previous_plays": 22,
-             "increase": 8, "growth_percent": 36.4}
+            {
+                "name": "Artista en crecimiento",
+                "plays": 30,
+                "previous_plays": 22,
+                "increase": 8,
+                "growth_percent": 36.4,
+            }
         ],
-        "top_growth_percent": {
-            "name": "Crecimiento porcentual mayor",
-            "plays": 3,
-            "previous_plays": 1,
-            "increase": 2,
-            "growth_percent": 200.0,
-        },
+        "top_growth_percent": [
+            {
+                "name": f"Artista porcentaje {rank}",
+                "plays": rank + 5,
+                "previous_plays": rank,
+                "increase": 5,
+                "growth_percent": round(500.0 / rank, 1),
+            }
+            for rank in range(1, 6)
+        ],
         "new_tracks": [{"title": "Canción nueva", "plays": 7}],
         "title_words": [{"word": "noche", "tracks": 3}],
         "moments": {"longest_streak": 4},
@@ -359,14 +367,18 @@ def test_yearly_highlights_include_new_items_growth_words_and_moments() -> None:
         {
             **expected["growing_artists"][0],
             "absolute_rank": 1,
-            "percentage_rank": 2,
+            "percentage_rank": 6,
         },
-        {
-            **expected["top_growth_percent"],
-            "absolute_rank": 6,
-            "percentage_rank": 1,
-        },
+        *[
+            {
+                **artist,
+                "absolute_rank": 11 - rank,
+                "percentage_rank": rank,
+            }
+            for rank, artist in enumerate(expected["top_growth_percent"], start=1)
+        ],
     ]
+    growth_rows.sort(key=lambda row: row["absolute_rank"])
     cursor = ResultCursor(
         [
             expected["new_artists"],
@@ -383,7 +395,7 @@ def test_yearly_highlights_include_new_items_growth_words_and_moments() -> None:
     growth_query, growth_params = cursor.statements[1]
     assert "where years.previous_plays > 0" in growth_query
     assert "order by growth_percent desc" in growth_query
-    assert "where absolute_rank <= 5 or percentage_rank = 1" in growth_query
+    assert "where absolute_rank <= 5 or percentage_rank <= 5" in growth_query
     assert growth_params == (
         date(2024, 1, 1),
         date(2025, 1, 1),
@@ -1347,7 +1359,7 @@ def test_dashboard_phase3_chart_rankings_and_report_controls(monkeypatch) -> Non
     assert 'data-annual-ranking="track"' in html
     assert "const annualRankingPageSize = 10;" in html
     assert "loadAnnualRankingPage(year)" in html
-    assert '"Mayor crecimiento porcentual"' in html
+    assert '"Artistas con mayor crecimiento porcentual"' in html
     assert "history-details-grid" in html
     assert 'id="retry-load"' in html
     assert "year-bar-value-labels" in html

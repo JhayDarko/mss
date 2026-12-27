@@ -2376,12 +2376,10 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         "No hubo artistas con más reproducciones que el año anterior.",
       ));
 
-      const topGrowthPercent = highlights?.top_growth_percent
-        ? [highlights.top_growth_percent]
-        : [];
+      const topGrowthPercent = highlights?.top_growth_percent || [];
       container.append(createPanel(
-        "Mayor crecimiento porcentual",
-        "Entre artistas con reproducciones el año anterior; los artistas nuevos se muestran aparte.",
+        "Artistas con mayor crecimiento porcentual",
+        "Top 5 entre artistas con reproducciones el año anterior; los artistas nuevos se muestran aparte.",
         topGrowthPercent,
         item => {
           const row = document.createElement("li");
