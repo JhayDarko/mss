@@ -1415,10 +1415,10 @@ def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.25")
-        script = client.get("/js/main.js?v=6.27")
+        script = client.get("/js/main.js?v=6.28")
 
     assert 'href="/css/main.css?v=6.25"' in response.text
-    assert 'src="/js/main.js?v=6.27"' in response.text
+    assert 'src="/js/main.js?v=6.28"' in response.text
     assert 'id="artist-search" type="search"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
@@ -1447,11 +1447,11 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.25")
-        script = client.get("/js/main.js?v=6.27")
+        script = client.get("/js/main.js?v=6.28")
         chart = client.get("/vendor/chart.umd.min.js")
 
     assert 'href="/css/main.css?v=6.25"' in response.text
-    assert 'src="/js/main.js?v=6.27"' in response.text
+    assert 'src="/js/main.js?v=6.28"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
