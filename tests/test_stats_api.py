@@ -1345,6 +1345,7 @@ def test_dashboard_phase3_chart_rankings_and_report_controls(monkeypatch) -> Non
     assert 'id="recap-year"' in html
     assert 'id="annual-ranking-tabs"' in html
     assert 'data-annual-ranking="track"' in html
+    assert "const annualRankingPageSize = 10;" in html
     assert "loadAnnualRankingPage(year)" in html
     assert '"Mayor crecimiento porcentual"' in html
     assert "history-details-grid" in html
@@ -1402,10 +1403,10 @@ def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.25")
-        script = client.get("/js/main.js?v=6.26")
+        script = client.get("/js/main.js?v=6.27")
 
     assert 'href="/css/main.css?v=6.25"' in response.text
-    assert 'src="/js/main.js?v=6.26"' in response.text
+    assert 'src="/js/main.js?v=6.27"' in response.text
     assert 'id="artist-search" type="search"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
@@ -1434,11 +1435,11 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
     with TestClient(app) as client:
         response = client.get("/")
         styles = client.get("/css/main.css?v=6.25")
-        script = client.get("/js/main.js?v=6.26")
+        script = client.get("/js/main.js?v=6.27")
         chart = client.get("/vendor/chart.umd.min.js")
 
     assert 'href="/css/main.css?v=6.25"' in response.text
-    assert 'src="/js/main.js?v=6.26"' in response.text
+    assert 'src="/js/main.js?v=6.27"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200

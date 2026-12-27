@@ -2131,7 +2131,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       return new URLSearchParams({ from: `${year}-01-01`, to: `${year}-12-31` });
     }
 
-    const annualRankingPageSize = 100;
+    const annualRankingPageSize = 10;
     const annualRankingMaxOffset = 1_000_000;
     let annualRankingEntity = "artist";
     let annualRankingOffset = 0;
