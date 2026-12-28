@@ -14,6 +14,18 @@ from core.achievements.catalog import (
     TRACK_FAMILIES,
     validate_catalog,
 )
+from core.achievements.metrics import (
+    ARTIST_METRICS_SQL,
+    TRACK_METRICS_SQL,
+    refresh_achievement_metrics,
+)
+from core.achievements.scoring import (
+    level_for_points,
+    rarity_for_holders,
+    score_unlocks,
+)
+from core.achievements.service import refresh_achievements
+from core.achievements.unlocks import calculate_unlocks, refresh_achievement_unlocks
 from scripts.achievements_calibrate import (
     _full_years_between,
     _quantile,
@@ -203,7 +215,7 @@ def test_calibrator_uses_rollups_and_applies_discovery_guard() -> None:
                 "devotees": 354,
             }
 
-        def execute(self, query: str, params: tuple[object, ...] = ()) -> None:
+        def execute(self, query: str, _params: tuple[object, ...] = ()) -> None:
             self.statements.append(query)
 
         def fetchall(self):
@@ -237,3 +249,348 @@ def test_calibrator_uses_rollups_and_applies_discovery_guard() -> None:
             GLOBAL_METRICS_SQL,
         )
     )
+
+
+def test_score_unlocks_accumulate_tier_points_and_assign_entity_levels() -> None:
+    result = score_unlocks(
+        [
+            {"entity_type": "artist", "entity_id": 5, "tier": 1},
+            {"entity_type": "artist", "entity_id": 5, "tier": 2},
+            {"entity_type": "artist", "entity_id": 5, "tier": 3},
+            {"entity_type": "track", "entity_id": 8, "tier": 3},
+            {"entity_type": "global", "entity_id": 0, "tier": 5},
+        ]
+    )
+
+    assert result == [
+        ("artist", 5, 130, 2, 3),
+        ("global", 0, 385, 2, 1),
+        ("track", 8, 85, 0, 1),
+    ]
+    assert level_for_points(2_400, COLLECTOR_LEVELS) == 6
+
+
+def test_rarity_threshold_edges_match_catalog_definition() -> None:
+    assert rarity_for_holders(30, 100) == (30.0, "Común")
+    assert rarity_for_holders(10, 100) == (10.0, "Poco común")
+    assert rarity_for_holders(3, 100) == (3.0, "Raro")
+    assert rarity_for_holders(1, 100) == (1.0, "Épico")
+    assert rarity_for_holders(0, 100) == (0.0, "Legendario")
+    assert rarity_for_holders(1, 0) == (0.0, "Legendario")
+
+
+def test_metric_refresh_uses_rollups_and_only_updates_affected_entities() -> None:
+    from datetime import date
+
+    cursor = type(
+        "Cursor",
+        (),
+        {
+            "statements": [],
+            "execute": lambda self, query, params=(): self.statements.append(
+                (query, params)
+            ),
+        },
+    )()
+
+    refresh_achievement_metrics(cursor, date(2025, 1, 1), date(2024, 12, 1))
+
+    assert cursor.statements == [
+        (
+            ARTIST_METRICS_SQL,
+            (
+                date(2025, 1, 1),
+                date(2025, 1, 1),
+                date(2025, 1, 1),
+                date(2024, 12, 1),
+                date(2024, 12, 1),
+            ),
+        ),
+        (
+            TRACK_METRICS_SQL,
+            (date(2025, 1, 1), date(2025, 1, 1), date(2024, 12, 1), date(2024, 12, 1)),
+        ),
+    ]
+    assert "public.plays" not in ARTIST_METRICS_SQL
+    assert "public.plays" not in TRACK_METRICS_SQL
+
+
+class UnlockCursor:
+    def __init__(self, rows: list[list[dict[str, object]]]) -> None:
+        self.rows = iter(rows)
+        self.statements: list[tuple[str, tuple[object, ...]]] = []
+
+    def execute(self, query: str, _params: tuple[object, ...] = ()) -> None:
+        self.statements.append((query, _params))
+
+    def executemany(
+        self,
+        query: str,
+        params_seq: list[tuple[object, ...]],
+    ) -> None:
+        self.statements.append((query, tuple(params_seq)))
+
+    def fetchall(self) -> list[dict[str, object]]:
+        return next(self.rows)
+
+    def fetchone(self) -> dict[str, object]:
+        from datetime import date
+
+        return {"day": date(2023, 1, 1)}
+
+
+def test_unlock_dates_use_daily_total_and_loyalty_requires_50_not_100_plays() -> None:
+    from datetime import date
+
+    cursor = UnlockCursor(
+        [
+            [
+                {"artist_id": 1, "day": date(2023, 1, 1), "plays": 1_000},
+                {"artist_id": 1, "day": date(2023, 1, 2), "plays": 1},
+                {"artist_id": 2, "day": date(2023, 2, 10), "plays": 25},
+                {"artist_id": 2, "day": date(2023, 2, 11), "plays": 25},
+                {"artist_id": 2, "day": date(2024, 2, 10), "plays": 1},
+            ],
+            [
+                {"group_id": 10, "day": date(2023, 1, 1), "plays": 3},
+                {"group_id": 10, "day": date(2023, 1, 2), "plays": 1},
+                {"group_id": 10, "day": date(2023, 1, 3), "plays": 1},
+                {"group_id": 10, "day": date(2023, 1, 5), "plays": 20},
+            ],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [
+                {"day": date(2023, 1, 1), "plays": 600},
+                {"day": date(2023, 1, 2), "plays": 400},
+                {"day": date(2023, 2, 10), "plays": 25},
+                {"day": date(2023, 2, 11), "plays": 25},
+                {"day": date(2024, 2, 10), "plays": 1},
+            ],
+            [
+                {"first_day": date(2023, 1, 1)},
+                {"first_day": date(2023, 2, 10)},
+            ],
+            [{"first_day": date(2023, 1, 1)}],
+            [{"day": date(2023, 1, 1)}],
+        ]
+    )
+
+    unlocks = calculate_unlocks(cursor, date(2024, 2, 12))
+    by_key = {
+        (
+            unlock["entity_type"],
+            unlock["entity_id"],
+            unlock["code"],
+            unlock["tier"],
+        ): unlock["unlocked_on"]
+        for unlock in unlocks
+    }
+
+    assert by_key[("global", 0, "global_plays", 1)] == date(2023, 1, 2)
+    assert by_key[("artist", 2, "artist_loyalty", 1)] == date(2024, 2, 10)
+    assert ("artist", 1, "artist_takeoff", 1) not in by_key
+    assert ("artist", 1, "artist_loyalty", 1) not in by_key
+    assert by_key[("track", 10, "track_loop", 1)] == date(2023, 1, 1)
+    assert by_key[("track", 10, "track_streak", 1)] == date(2023, 1, 3)
+    assert by_key[("track", 10, "track_certification", 1)] == date(2023, 1, 5)
+
+
+def test_unlock_refresh_preserves_detection_and_seen_timestamps_on_conflict(
+    monkeypatch,
+) -> None:
+    from datetime import date
+
+    from core.achievements import unlocks as unlock_module
+
+    monkeypatch.setattr(
+        unlock_module,
+        "calculate_unlocks",
+        lambda _cursor, _today, **_kwargs: [
+            {
+                "entity_type": "artist",
+                "entity_id": 5,
+                "code": "artist_devotion",
+                "tier": 1,
+                "value": 25,
+                "unlocked_on": date(2025, 1, 1),
+                "evidence": {},
+                "catalog_version": CATALOG_VERSION,
+            }
+        ],
+    )
+    cursor = UnlockCursor([])
+
+    refresh_achievement_unlocks(cursor, date(2025, 1, 1))
+
+    upsert_sql = next(
+        query
+        for query, _ in cursor.statements
+        if "on conflict (entity_type, entity_id, code, tier) do update" in query
+    )
+    update_clause = upsert_sql.split("do update", maxsplit=1)[1]
+    assert "seen_at" not in update_clause
+    assert "detected_at" not in update_clause
+    candidate_row = cursor.statements[1][1][0]
+    assert getattr(candidate_row[6], "obj", None) == {}
+
+
+def test_incremental_unlock_refresh_limits_recalculation_to_changed_entities(
+    monkeypatch,
+) -> None:
+    from datetime import date
+
+    from core.achievements import unlocks as unlock_module
+
+    requested: dict[str, object] = {}
+
+    def calculate(_cursor, _today, *, artist_ids, track_ids):
+        requested["artist_ids"] = artist_ids
+        requested["track_ids"] = track_ids
+        return []
+
+    monkeypatch.setattr(unlock_module, "calculate_unlocks", calculate)
+    cursor = UnlockCursor(
+        [
+            [{"artist_id": 2}, {"artist_id": 3}],
+            [{"group_id": 10}, {"group_id": 11}],
+        ]
+    )
+
+    refresh_achievement_unlocks(
+        cursor,
+        date(2025, 1, 1),
+        from_day=date(2024, 12, 31),
+    )
+
+    assert requested == {"artist_ids": [2, 3], "track_ids": [10, 11]}
+    delete_sql, delete_params = cursor.statements[-1]
+    assert "existing.entity_id = any(%s::bigint[])" in delete_sql
+    assert delete_params == (False, [2, 3], [10, 11])
+
+
+def test_achievement_service_marks_first_refresh_as_initial_fill(monkeypatch) -> None:
+    from datetime import date
+
+    from core.achievements import service
+
+    class StateCursor:
+        def __init__(self) -> None:
+            self.state = None
+            self.statements: list[str] = []
+
+        def execute(self, query: str, _params: tuple[object, ...] = ()) -> None:
+            self.statements.append(query)
+
+        def fetchone(self):
+            return self.state
+
+    calls: list[tuple[str, object]] = []
+    monkeypatch.setattr(
+        service,
+        "refresh_achievement_metrics",
+        lambda _cursor, _today, from_day: calls.append(("metrics", from_day)),
+    )
+    monkeypatch.setattr(
+        service,
+        "refresh_achievement_unlocks",
+        lambda _cursor, _today, *, initial_fill, from_day: calls.append(
+            ("unlocks", (initial_fill, from_day))
+        ),
+    )
+    monkeypatch.setattr(
+        service,
+        "refresh_achievement_scores",
+        lambda _cursor: calls.append(("scores", None)),
+    )
+
+    cursor = StateCursor()
+    refresh_achievements(cursor, date(2025, 1, 1))
+
+    assert calls == [
+        ("metrics", None),
+        ("unlocks", (True, None)),
+        ("scores", None),
+    ]
+    assert len(cursor.statements) == 3
+
+
+def test_achievement_service_keeps_incremental_refresh_for_current_catalog(
+    monkeypatch,
+) -> None:
+    from datetime import date
+
+    from core.achievements import service
+
+    class StateCursor:
+        def __init__(self) -> None:
+            self.statements: list[str] = []
+
+        def execute(self, query: str, _params: tuple[object, ...] = ()) -> None:
+            self.statements.append(query)
+
+        def fetchone(self):
+            return {"catalog_version": CATALOG_VERSION}
+
+    from_day = date(2024, 12, 31)
+    calls: list[tuple[str, object]] = []
+    monkeypatch.setattr(
+        service,
+        "refresh_achievement_metrics",
+        lambda _cursor, _today, changed_since: calls.append(("metrics", changed_since)),
+    )
+    monkeypatch.setattr(
+        service,
+        "refresh_achievement_unlocks",
+        lambda _cursor, _today, *, initial_fill, from_day: calls.append(
+            ("unlocks", (initial_fill, from_day))
+        ),
+    )
+    monkeypatch.setattr(
+        service,
+        "refresh_achievement_scores",
+        lambda _cursor: calls.append(("scores", None)),
+    )
+
+    refresh_achievements(StateCursor(), date(2025, 1, 1), from_day=from_day)
+
+    assert calls == [
+        ("metrics", from_day),
+        ("unlocks", (False, from_day)),
+        ("scores", None),
+    ]
+
+
+def test_incremental_rollup_refresh_runs_achievements_after_rollups(
+    monkeypatch,
+) -> None:
+    from datetime import date
+
+    from core import rollups
+
+    calls: list[tuple[str, object]] = []
+
+    class Cursor:
+        def execute(self, query: str, params: tuple[object, ...]) -> None:
+            calls.append(("rollup", (query, params)))
+
+    monkeypatch.setattr(
+        rollups,
+        "refresh_achievements",
+        lambda _cursor, today, *, from_day=None: calls.append(
+            ("achievements", (today, from_day))
+        ),
+    )
+    from_day = date(2024, 12, 31)
+
+    rollups.refresh_days(Cursor(), from_day, "UTC")
+
+    assert calls[0] == (
+        "rollup",
+        ("select public.refresh_days(%s, %s)", (from_day, "UTC")),
+    )
+    today, refreshed_from = calls[1][1]
+    assert isinstance(today, date)
+    assert refreshed_from == from_day
