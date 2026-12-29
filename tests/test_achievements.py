@@ -1,5 +1,14 @@
 from __future__ import annotations
 
+from core.achievements.api import (
+    AmbiguousTrackMatch,
+    get_achievement_catalog,
+    get_achievement_leaders,
+    get_achievement_overview,
+    get_artist_achievement_profile,
+    get_recent_achievement_unlocks,
+    get_track_achievement_profile,
+)
 from core.achievements.catalog import (
     ARTIST_FAMILIES,
     ARTIST_LEVELS,
@@ -594,3 +603,390 @@ def test_incremental_rollup_refresh_runs_achievements_after_rollups(
     today, refreshed_from = calls[1][1]
     assert isinstance(today, date)
     assert refreshed_from == from_day
+
+
+def test_artist_achievement_api_returns_progress_and_unlock_history() -> None:
+    from datetime import date
+
+    artist = {
+        "artist_id": 5,
+        "name": "Artista",
+        "plays": 950,
+        "active_days": 200,
+        "active_months": 30,
+        "first_day": date(2023, 2, 10),
+        "last_day": date(2024, 2, 9),
+        "days_to_100": 20,
+        "longest_streak": 14,
+        "peak_day_plays": 20,
+        "tracks": 40,
+        "hit_tracks": 5,
+        "collaborators": 15,
+        "week_wins": 3,
+        "month_wins": 2,
+        "year_top10": 1,
+        "year_wins": 1,
+        "points": 2030,
+        "level": 5,
+        "medals": 31,
+    }
+    unlocked_devotion = [
+        {
+            "code": "artist_devotion",
+            "tier": tier,
+            "value": threshold,
+            "unlocked_on": date(2023, 3, tier),
+            "evidence": {},
+        }
+        for tier, threshold in enumerate((25, 100, 250, 500), start=1)
+    ]
+
+    class Cursor:
+        def __init__(self) -> None:
+            self.results = iter(
+                [
+                    artist,
+                    unlocked_devotion,
+                    [
+                        {
+                            "code": "artist_devotion",
+                            "tier": 4,
+                            "pct": 3.7,
+                            "rarity": "Raro",
+                            "record_entity_id": 8,
+                            "record_value": 2_000,
+                        }
+                    ],
+                    {"history_start": date(2023, 1, 1)},
+                ]
+            )
+            self.statements: list[str] = []
+
+        def execute(self, query: str, _params: tuple[object, ...] = ()) -> None:
+            self.statements.append(query)
+
+        def fetchone(self):
+            return next(self.results)
+
+        def fetchall(self):
+            return next(self.results)
+
+    cursor = Cursor()
+    profile = get_artist_achievement_profile(
+        cursor,
+        artist_id=5,
+        artist_name_key=None,
+        today=date(2026, 12, 27),
+    )
+
+    assert profile is not None
+    assert profile["artist"] == {"id": 5, "name": "Artista"}
+    assert profile["level"]["name"] == "Superfán"
+    assert profile["level"]["next"] == {
+        "name": "Devoto",
+        "at": 2_400,
+        "remaining": 370,
+    }
+    assert profile["families_with_medals"] == 1
+    devotion = next(
+        family for family in profile["families"] if family["code"] == "artist_devotion"
+    )
+    assert devotion["tier"] == 4
+    assert devotion["next"] == {
+        "tier": 5,
+        "name": "Diamante",
+        "threshold": 1_000,
+        "remaining": 50,
+        "progress_pct": 90,
+    }
+    assert devotion["rarity"] == {"label": "Raro", "pct": 3.7}
+    assert len(devotion["unlocked"]) == 4
+    assert "public.plays" not in " ".join(cursor.statements)
+
+
+def test_achievement_catalog_includes_fixed_definitions_and_pending_entries() -> None:
+    class Cursor:
+        def execute(self, query: str, params: tuple[object, ...]) -> None:
+            self.params = params
+
+        def fetchall(self):
+            return [
+                {
+                    "code": "artist_devotion",
+                    "tier": 1,
+                    "holders": 811,
+                    "population": 3454,
+                    "pct": 23.48,
+                    "rarity": "Poco común",
+                    "record_entity_id": 5,
+                    "record_value": 5000,
+                }
+            ]
+
+    catalog = get_achievement_catalog(Cursor(), "artist")
+    devotion = next(
+        family for family in catalog["families"] if family["code"] == "artist_devotion"
+    )
+
+    assert devotion["tiers"][0] == {
+        "level": 1,
+        "threshold": 25,
+        "holders": 811,
+        "population": 3454,
+        "pct": 23.48,
+        "rarity": "Poco común",
+        "record": {"entity_id": 5, "value": 5000},
+    }
+    assert any(item["code"] == "artist_comeback" for item in catalog["pending"])
+
+
+def test_track_achievement_api_returns_group_medals_and_rejects_ambiguous_titles() -> (
+    None
+):
+    from datetime import date
+
+    track = {"id": 8, "title": "Song", "artist_names": ["Artist"]}
+    metrics = {
+        "plays": 50,
+        "active_days": 20,
+        "active_months": 12,
+        "longest_streak": 5,
+        "peak_day_plays": 4,
+        "first_day": date(2023, 1, 1),
+        "last_day": date(2024, 1, 1),
+        "points": 10,
+        "medals": 1,
+    }
+    unlocked = [
+        {
+            "code": "track_certification",
+            "tier": 3,
+            "value": 50,
+            "unlocked_on": date(2023, 2, 1),
+            "evidence": {},
+        }
+    ]
+    rarity = [
+        {
+            "code": "track_certification",
+            "tier": 3,
+            "pct": 3.0,
+            "rarity": "Raro",
+            "record_entity_id": 8,
+            "record_value": 100,
+        }
+    ]
+
+    class Cursor:
+        def __init__(self, results: list[object]) -> None:
+            self.results = iter(results)
+
+        def execute(self, _query: str, _params: tuple[object, ...] = ()) -> None:
+            pass
+
+        def fetchall(self):
+            return next(self.results)
+
+        def fetchone(self):
+            return next(self.results)
+
+    result = get_track_achievement_profile(
+        Cursor([[track], metrics, unlocked, rarity]),
+        title="Song",
+        artists=["Artist"],
+    )
+    assert result is not None
+    assert result["track"] == {"id": 8, "title": "Song", "artists": ["Artist"]}
+    certification = next(
+        family
+        for family in result["families"]
+        if family["code"] == "track_certification"
+    )
+    assert certification["tier"] == 3
+    assert certification["next"]["threshold"] == 75
+
+    try:
+        get_track_achievement_profile(
+            Cursor([[track, {**track, "id": 9}], metrics, unlocked, rarity]),
+            title="Song",
+            artists=[],
+        )
+    except AmbiguousTrackMatch:
+        pass
+    else:
+        raise AssertionError("Ambiguous titles must require an artist filter.")
+
+
+def test_recent_achievement_api_returns_cursor_and_total() -> None:
+    class Cursor:
+        def execute(self, _query: str, params: tuple[object, ...]) -> None:
+            self.params = params
+
+        def fetchall(self):
+            return [
+                {"code": "artist_devotion", "total": 3},
+                {"code": "artist_streak", "total": 3},
+                {"code": "artist_hits", "total": 3},
+            ]
+
+    result = get_recent_achievement_unlocks(
+        Cursor(),
+        limit=2,
+        offset=4,
+        entity="artist",
+    )
+    assert [item["code"] for item in result["items"]] == [
+        "artist_devotion",
+        "artist_streak",
+    ]
+    assert result["total"] == 3
+    assert result["next_cursor"] == "6"
+
+
+def test_achievement_overview_summarizes_collection_and_next_trophies() -> None:
+    from datetime import date
+
+    class Cursor:
+        def __init__(self) -> None:
+            self.results = iter(
+                [
+                    {
+                        "plays": 1_050,
+                        "artists": 250,
+                        "tracks": 900,
+                        "active_days": 2,
+                        "active_years": 3,
+                        "peak_day": 100,
+                        "devotees": 10,
+                    },
+                    [
+                        {"day": date(2025, 1, 1)},
+                        {"day": date(2025, 1, 2)},
+                    ],
+                    {"points": 100, "level": 2, "medals": 1},
+                    [{"code": "global_plays", "tier": 1}],
+                    {
+                        "code": "artist_devotion",
+                        "tier": 6,
+                        "pct": 0.1,
+                        "rarity": "Legendario",
+                    },
+                    [{"code": "artist_devotion", "total": 1}],
+                ]
+            )
+
+        def execute(self, _query: str, _params: tuple[object, ...] = ()) -> None:
+            pass
+
+        def fetchone(self):
+            return next(self.results)
+
+        def fetchall(self):
+            return next(self.results)
+
+    overview = get_achievement_overview(Cursor(), date(2025, 1, 3))
+    assert overview["level"]["name"] == "Melómano"
+    assert overview["medals"] == 1
+    assert overview["best_streak"] == 2
+    assert len(overview["next"]) == 6
+    assert {"code", "threshold", "remaining"} <= overview["next"][0].keys()
+    assert overview["recent"] == [{"code": "artist_devotion"}]
+    assert overview["rarest"]["rarity"] == "Legendario"
+
+
+def test_achievement_leaders_choose_highest_tier_and_best_directional_value() -> None:
+    from datetime import date
+
+    class Cursor:
+        def execute(self, _query: str, _params: tuple[object, ...]) -> None:
+            pass
+
+        def fetchall(self):
+            return [
+                {
+                    "entity_type": "artist",
+                    "entity_id": 5,
+                    "code": "artist_takeoff",
+                    "tier": 4,
+                    "value": 50,
+                    "unlocked_on": date(2024, 1, 1),
+                    "entity_name": "Artist A",
+                },
+                {
+                    "entity_type": "artist",
+                    "entity_id": 6,
+                    "code": "artist_takeoff",
+                    "tier": 4,
+                    "value": 45,
+                    "unlocked_on": date(2024, 1, 2),
+                    "entity_name": "Artist B",
+                },
+                {
+                    "entity_type": "artist",
+                    "entity_id": 7,
+                    "code": "artist_takeoff",
+                    "tier": 3,
+                    "value": 10,
+                    "unlocked_on": date(2024, 1, 3),
+                    "entity_name": "Artist C",
+                },
+            ]
+
+    leaders = get_achievement_leaders(Cursor(), code="artist_takeoff", limit=1)
+    assert leaders == [
+        {
+            "code": "artist_takeoff",
+            "name": "Despegue",
+            "entity_type": "artist",
+            "entity_id": 6,
+            "entity_name": "Artist B",
+            "tier": 4,
+            "value": 45,
+            "unlocked_on": "2024-01-02",
+        }
+    ]
+
+
+def test_artist_achievement_endpoint_validates_lookup_and_uses_data_cache(
+    monkeypatch,
+) -> None:
+    from fastapi.testclient import TestClient
+    from starlette.requests import Request
+
+    import app as application
+
+    monkeypatch.setattr(
+        application,
+        "_query_database",
+        lambda operation: operation(object()),
+    )
+    monkeypatch.setattr(
+        application,
+        "get_artist_achievement_profile",
+        lambda _cursor, **_kwargs: {"artist": {"id": 5, "name": "Artista"}},
+    )
+    client = TestClient(application.app)
+
+    response = client.get("/api/achievements/artist?name=Artista")
+    assert response.status_code == 200
+    assert response.json() == {"artist": {"id": 5, "name": "Artista"}}
+    assert client.get("/api/achievements/artist").status_code == 422
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "scheme": "http",
+            "server": ("test", 80),
+            "client": ("test", 80),
+            "root_path": "",
+            "path": "/api/achievements/artist",
+            "raw_path": b"/api/achievements/artist",
+            "query_string": b"artist_id=5",
+            "headers": [],
+        }
+    )
+    cache = application._cache_context(request)
+    assert cache is not None
+    assert cache["scope"] == "data"
+    assert cache["cache_key"].startswith("achievements/artist:")

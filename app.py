@@ -24,10 +24,20 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+from core.achievements.api import (
+    AmbiguousTrackMatch,
+    get_achievement_catalog,
+    get_achievement_leaders,
+    get_achievement_overview,
+    get_artist_achievement_profile,
+    get_recent_achievement_unlocks,
+    get_track_achievement_profile,
+)
+from core.achievements.catalog import FAMILIES_BY_CODE
 from core.config import load_env_file
 from core.ingest import ingest_live_listens, parse_listen_payload
 from core.musicbrainz_queue import enqueue_artist, enqueue_track
-from core.normalize import normalize_track, song_fingerprint
+from core.normalize import name_key, normalize_track, song_fingerprint
 from core.rebuild import apply_database_rebuild, prepare_database_rebuild
 from core.rollups import refresh_rollups
 from core.rule_documents import (
@@ -95,6 +105,12 @@ _database_pool: ConnectionPool | None = None
 _database_pool_url: str | None = None
 _CACHEABLE_API_PATHS = {
     "activity",
+    "achievements/artist",
+    "achievements/catalog",
+    "achievements/leaders",
+    "achievements/overview",
+    "achievements/recent",
+    "achievements/track",
     "artist-lifecycle",
     "bootstrap/habits",
     "bootstrap/history",
@@ -812,6 +828,189 @@ def artist_profile(
             limit,
         )
     )
+
+
+@app.get("/api/achievements/artist")
+def achievement_artist(
+    artist_id: Annotated[int | None, Query(gt=0)] = None,
+    name: Annotated[str | None, Query(max_length=160)] = None,
+) -> dict[str, Any]:
+    normalized_name = name_key(name.strip()) if name is not None else None
+    has_name = bool(normalized_name)
+    if (artist_id is None and not has_name) or (artist_id is not None and has_name):
+        raise HTTPException(
+            status_code=422,
+            detail="Indica exactamente uno de estos parámetros: name o artist_id.",
+        )
+
+    def query(cursor: Any) -> dict[str, Any]:
+        timezone_name = _timezone_name()
+        today = datetime.now(ZoneInfo(timezone_name)).date()
+        profile = get_artist_achievement_profile(
+            cursor,
+            artist_id=artist_id,
+            artist_name_key=normalized_name,
+            today=today,
+        )
+        if profile is None:
+            raise HTTPException(status_code=404, detail="Artista no encontrado.")
+        return profile
+
+    return _query_database(query)
+
+
+@app.get("/api/achievements/catalog")
+def achievement_catalog(
+    entity: Literal["artist", "track", "global"] | None = None,
+) -> dict[str, Any]:
+    return _query_database(lambda cursor: get_achievement_catalog(cursor, entity))
+
+
+@app.get("/api/achievements/overview")
+def achievement_overview() -> dict[str, Any]:
+    today = datetime.now(ZoneInfo(_timezone_name())).date()
+    return _query_database(
+        lambda cursor: get_achievement_overview(cursor, today)
+    )
+
+
+@app.get("/api/achievements/track")
+def achievement_track(
+    title: Annotated[str, Query(min_length=1, max_length=300)],
+    artists: Annotated[list[str] | None, Query()] = None,
+) -> dict[str, Any]:
+    try:
+        result = _query_database(
+            lambda cursor: get_track_achievement_profile(
+                cursor,
+                title=title,
+                artists=artists or [],
+            )
+        )
+    except AmbiguousTrackMatch:
+        raise HTTPException(
+            status_code=409,
+            detail="Hay varias canciones con ese título; indica sus artistas.",
+        ) from None
+    if result is None:
+        raise HTTPException(status_code=404, detail="Canción no encontrada.")
+    return result
+
+
+@app.get("/api/achievements/leaders")
+def achievement_leaders(
+    code: Annotated[str | None, Query(max_length=80)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[dict[str, Any]]:
+    if code is not None and code not in FAMILIES_BY_CODE:
+        raise HTTPException(status_code=422, detail="Familia de logros desconocida.")
+    return _query_database(
+        lambda cursor: get_achievement_leaders(cursor, code=code, limit=limit)
+    )
+
+
+@app.get("/api/achievements/recent")
+def achievement_recent(
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    cursor: Annotated[str | None, Query(max_length=12)] = None,
+    entity: Literal["artist", "track", "global"] | None = None,
+) -> dict[str, Any]:
+    try:
+        offset = int(cursor or "0")
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Cursor no válido.") from None
+    if offset < 0:
+        raise HTTPException(status_code=422, detail="Cursor no válido.")
+    return _query_database(
+        lambda db_cursor: get_recent_achievement_unlocks(
+            db_cursor,
+            limit=limit,
+            offset=offset,
+            entity=entity,
+        )
+    )
+
+
+@app.post("/api/achievements/seen")
+def achievement_seen(payload: dict[str, Any]) -> dict[str, int]:
+    until = payload.get("until")
+    identifiers = payload.get("ids")
+    if (until is None) == (identifiers is None) or set(payload) - {"until", "ids"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Indica solo 'until' o 'ids' para marcar los avisos.",
+        )
+
+    def update(cursor: Any) -> dict[str, int]:
+        if until is not None:
+            if not isinstance(until, str):
+                raise HTTPException(status_code=422, detail="'until' no es válido.")
+            try:
+                timestamp = (
+                    f"{until[:-1]}+00:00" if until.endswith("Z") else until
+                )
+                cutoff = datetime.fromisoformat(timestamp)
+            except ValueError:
+                raise HTTPException(status_code=422, detail="'until' no es válido.") from None
+            if cutoff.tzinfo is None:
+                raise HTTPException(status_code=422, detail="'until' debe incluir zona horaria.")
+            cursor.execute(
+                """
+                update public.achievement_unlock
+                set seen_at = now()
+                where seen_at is null and detected_at <= %s
+                """,
+                (cutoff,),
+            )
+            marked = max(cursor.rowcount, 0)
+        else:
+            if not isinstance(identifiers, list) or len(identifiers) > 500:
+                raise HTTPException(status_code=422, detail="'ids' no es válido.")
+            marked = 0
+            for item in identifiers:
+                if not isinstance(item, dict) or set(item) != {
+                    "entity_type", "entity_id", "code", "tier"
+                }:
+                    raise HTTPException(status_code=422, detail="Identificador de logro no válido.")
+                entity_type = item["entity_type"]
+                entity_id = item["entity_id"]
+                code = item["code"]
+                tier = item["tier"]
+                family = FAMILIES_BY_CODE.get(code) if isinstance(code, str) else None
+                if (
+                    not isinstance(entity_type, str)
+                    or entity_type not in {"artist", "track", "global"}
+                    or isinstance(entity_id, bool)
+                    or not isinstance(entity_id, int)
+                    or entity_id < 0
+                    or (entity_type == "global") != (entity_id == 0)
+                    or family is None
+                    or family.entity != entity_type
+                    or isinstance(tier, bool)
+                    or not isinstance(tier, int)
+                    or tier not in {level.level for level in family.tiers}
+                ):
+                    raise HTTPException(status_code=422, detail="Identificador de logro no válido.")
+                cursor.execute(
+                    """
+                    update public.achievement_unlock
+                    set seen_at = now()
+                    where entity_type = %s and entity_id = %s and code = %s
+                      and tier = %s and seen_at is null
+                    """,
+                    (entity_type, entity_id, code, tier),
+                )
+                marked += max(cursor.rowcount, 0)
+        cursor.execute(
+            """
+            delete from public.api_cache
+            where cache_key like 'achievements/recent:%'
+               or cache_key like 'achievements/overview:%'
+            """
+        )
+        return {"marked": marked}
+
+    return _write_database(update)
 
 
 @app.get("/api/track-profile")
