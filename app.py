@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import secrets
 import threading
@@ -348,6 +349,9 @@ def _write_database(operation: Callable[[Any], Result]) -> Result:
     return _run_database_operation(operation, use_cache=False)
 
 
+logger = logging.getLogger(__name__)
+
+
 def require_admin_key(
     api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
 ) -> None:
@@ -608,7 +612,29 @@ def pano_submit_listens(
             "duplicate": summary.duplicate_plays,
         }
 
-    return _write_database(ingest)
+    try:
+        return _write_database(ingest)
+    except Exception as exc:
+        status_code = exc.status_code if isinstance(exc, HTTPException) else 500
+        error_message = (
+            str(exc.detail)
+            if isinstance(exc, HTTPException)
+            else type(exc).__name__
+        )
+
+        def record_ingest_error(cursor: Any) -> None:
+            log_request(
+                cursor,
+                auth_valid=True,
+                status_code=status_code,
+                error=error_message,
+            )
+
+        try:
+            _write_database(record_ingest_error)
+        except (HTTPException, psycopg.Error, PoolTimeout):
+            logger.warning("Failed to record Pano ingest error in pano_ingest_log.")
+        raise
 
 
 @app.get("/api/pano-log", dependencies=[Depends(require_admin_key)])

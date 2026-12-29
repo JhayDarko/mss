@@ -114,102 +114,89 @@ def ingest_live_listens(
     accepted = 0
     duplicate_plays = 0
     earliest_affected_day: date | None = None
+    track_cache: dict[tuple[str, str | None, str], int] = {}
+    artist_cache: dict[str, int] = {}
+    enqueued_tracks: set[int] = set()
+    enqueued_artists: set[int] = set()
 
     for listen in listens:
-        normalized = normalize_track(
-            listen.raw_artist,
-            listen.raw_album,
-            listen.raw_title,
-            active_rules,
-        )
-        cursor.execute(
-            """
-            insert into public.tracks (
-                raw_artist, raw_album, raw_title, title, album, review_reason
-            )
-            values (%s, %s, %s, %s, %s, %s)
-            on conflict (raw_artist, raw_album, raw_title) do nothing
-            """,
-            (
+        track_key = (listen.raw_artist, listen.raw_album, listen.raw_title)
+        track_id = track_cache.get(track_key)
+        if track_id is None:
+            normalized = normalize_track(
                 listen.raw_artist,
                 listen.raw_album,
                 listen.raw_title,
-                normalized.title,
-                normalized.album,
-                normalized.review_reason,
-            ),
-        )
-        cursor.execute(
-            """
-            select id
-            from public.tracks
-            where raw_artist = %s
-              and raw_album is not distinct from %s
-              and raw_title = %s
-            """,
-            (listen.raw_artist, listen.raw_album, listen.raw_title),
-        )
-        track_row = cursor.fetchone()
-        if track_row is None:
-            continue
-        track_id = int(track_row["id"])
-
-        cursor.execute(
-            """
-            update public.tracks
-            set title = %s,
-                album = %s,
-                review_reason = %s
-            where id = %s
-            """,
-            (
-                normalized.title,
-                normalized.album,
-                normalized.review_reason,
-                track_id,
-            ),
-        )
-
-        cursor.execute(
-            "delete from public.track_artists where track_id = %s",
-            (track_id,),
-        )
-        artist_ids: list[int] = []
-        for artist_name, role, position in normalized.artists:
-            artist_key = name_key(artist_name)
-            cursor.execute(
-                """
-                insert into public.artists (name, name_key)
-                values (%s, %s)
-                on conflict (name_key) do update set name = excluded.name
-                """,
-                (artist_name, artist_key),
+                active_rules,
             )
             cursor.execute(
-                "select id from public.artists where name_key = %s",
-                (artist_key,),
-            )
-            artist_row = cursor.fetchone()
-            if artist_row is None:
-                continue
-            artist_id = int(artist_row["id"])
-            cursor.execute(
                 """
-                insert into public.track_artists (
-                    track_id, artist_id, role, position
+                insert into public.tracks (
+                    raw_artist, raw_album, raw_title, title, album, review_reason
                 )
-                values (%s, %s, %s, %s)
-                on conflict (track_id, artist_id) do update
-                set role = excluded.role,
-                    position = excluded.position
+                values (%s, %s, %s, %s, %s, %s)
+                on conflict (raw_artist, raw_album, raw_title) do update
+                set title = excluded.title,
+                    album = excluded.album,
+                    review_reason = excluded.review_reason
+                returning id
                 """,
-                (track_id, artist_id, role, position),
+                (
+                    listen.raw_artist,
+                    listen.raw_album,
+                    listen.raw_title,
+                    normalized.title,
+                    normalized.album,
+                    normalized.review_reason,
+                ),
             )
-            artist_ids.append(artist_id)
+            track_row = cursor.fetchone()
+            if track_row is None:
+                continue
+            track_id = int(track_row["id"])
+            track_cache[track_key] = track_id
 
-        enqueue_track(cursor, track_id)
-        for artist_id in artist_ids:
-            enqueue_artist(cursor, artist_id)
+            cursor.execute(
+                "delete from public.track_artists where track_id = %s",
+                (track_id,),
+            )
+            for artist_name, role, position in normalized.artists:
+                artist_key = name_key(artist_name)
+                artist_id = artist_cache.get(artist_key)
+                if artist_id is None:
+                    cursor.execute(
+                        """
+                        insert into public.artists (name, name_key)
+                        values (%s, %s)
+                        on conflict (name_key) do update set name = excluded.name
+                        returning id
+                        """,
+                        (artist_name, artist_key),
+                    )
+                    artist_row = cursor.fetchone()
+                    if artist_row is None:
+                        continue
+                    artist_id = int(artist_row["id"])
+                    artist_cache[artist_key] = artist_id
+                cursor.execute(
+                    """
+                    insert into public.track_artists (
+                        track_id, artist_id, role, position
+                    )
+                    values (%s, %s, %s, %s)
+                    on conflict (track_id, artist_id) do update
+                    set role = excluded.role,
+                        position = excluded.position
+                    """,
+                    (track_id, artist_id, role, position),
+                )
+                if artist_id not in enqueued_artists:
+                    enqueue_artist(cursor, artist_id)
+                    enqueued_artists.add(artist_id)
+
+            if track_id not in enqueued_tracks:
+                enqueue_track(cursor, track_id)
+                enqueued_tracks.add(track_id)
 
         played_at = datetime.fromtimestamp(listen.listened_at, tz=UTC)
         cursor.execute(

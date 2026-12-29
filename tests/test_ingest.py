@@ -97,9 +97,10 @@ def test_live_ingest_queues_missing_track_and_artist_metadata() -> None:
             normalized_query = " ".join(query.lower().split())
             if "select name, name_key from public.artists" in normalized_query:
                 self.rowcount = 0
-            elif "select id from public.tracks" in normalized_query:
+                self._next_id_result = None
+            elif "insert into public.tracks" in normalized_query:
                 self._next_id_result = {"id": 23}
-            elif "select id from public.artists" in normalized_query:
+            elif "insert into public.artists" in normalized_query:
                 self._next_id_result = {"id": 41}
             elif "insert into public.plays" in normalized_query:
                 self.rowcount = int(self.inserted_play)
@@ -350,3 +351,50 @@ def test_database_variant_lookup_supports_dict_rows(monkeypatch) -> None:
 
     assert rules.artist_variants["rose villain"] == "Rose Villain"
     assert rules.artist_variants["nko"] == "Nko"
+
+
+def test_submit_listens_logs_error_when_ingest_fails(monkeypatch) -> None:
+    monkeypatch.setenv("PANO_SCROBBLER_TOKEN", "expected-pano-token")
+    logged: list[tuple[str, tuple[object, ...]]] = []
+    calls = 0
+
+    class AuditCursor:
+        def execute(self, query: str, params: tuple[object, ...] = ()) -> None:
+            logged.append((query, params))
+
+    def fake_write(operation):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise HTTPException(status_code=503, detail="Servicio no disponible.")
+        return operation(AuditCursor())
+
+    from fastapi import HTTPException
+
+    monkeypatch.setattr("app._write_database", fake_write)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/1/submit-listens",
+            json={
+                "listen_type": "single",
+                "payload": [
+                    {
+                        "listened_at": 1700000000,
+                        "track_metadata": {
+                            "artist_name": "Artist",
+                            "track_name": "Song",
+                        },
+                    }
+                ],
+            },
+            headers={"Authorization": "Token expected-pano-token"},
+        )
+
+    assert response.status_code == 503
+    assert len(logged) == 1
+    query, params = logged[0]
+    assert "pano_ingest_log" in query
+    assert params[6] is True
+    assert params[7] == 503
+    assert params[10] == "Servicio no disponible."
