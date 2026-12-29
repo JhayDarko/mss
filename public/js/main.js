@@ -30,14 +30,7 @@ import { renderRankList as renderRankListUi } from "./ui/rank-list.js?v=6.3";
 import { renderStatCards as renderStatCardsUi } from "./ui/stat-card.js?v=6.3";
 import { attachRovingTabNavigation } from "./ui/tabs.js?v=6.2";
 import { getRangeParams } from "./ui/period.js?v=6.2";
-import { createAchievementCard } from "./ui/achievement-card.js?v=6.26";
-import { createLevelBadge } from "./ui/level-badge.js?v=6.26";
-import { showAchievementNotices } from "./ui/toast.js?v=6.26";
-import {
-  renderAchievementPage as renderAchievementPageUi,
-  renderAchievementWidget
-} from "./views/achievements.js?v=6.26";
-import { getViewByPanelId } from "./views/registry.js?v=6.26";
+import { getViewByPanelId } from "./views/registry.js?v=6.2";
 
     const pageError = document.getElementById("page-error");
     const pageErrorMessage = document.getElementById("page-error-message");
@@ -83,9 +76,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
     let dashboardHasStaleData = false;
     let dashboardRevalidationFailed = false;
     let dashboardPrefetchScheduled = false;
-    let achievementNotificationsChecked = false;
-    let achievementOverviewPromise = null;
-    const achievementNotificationsStorageKey = "mss-achievement-notifications";
     let revalidationReloadTimer = null;
     let settingsData = null;
     let settingsDraft = null;
@@ -156,76 +146,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
       }
     });
     const request = apiClient.request;
-
-    function achievementNotificationsEnabled() {
-      return localStorage.getItem(achievementNotificationsStorageKey) !== "false";
-    }
-
-    async function loadAchievementOverview() {
-      if (!achievementOverviewPromise) {
-        achievementOverviewPromise = request(
-          "achievements/overview",
-          new URLSearchParams()
-        ).catch(error => {
-          achievementOverviewPromise = null;
-          throw error;
-        });
-      }
-      return achievementOverviewPromise;
-    }
-
-    async function refreshAchievementSummaryWidget() {
-      const container = document.getElementById("summary-achievements");
-      if (!container) return;
-      try {
-        const overview = await loadAchievementOverview();
-        renderAchievementWidget(container, overview, () =>
-          activateTab(document.getElementById("tab-achievements"))
-        );
-      } catch (error) {
-        console.warn("No se pudo cargar el resumen de logros.", error);
-        container.replaceChildren();
-        const message = document.createElement("p");
-        message.className = "achievement-empty";
-        message.textContent = "No se pudo cargar el resumen de logros.";
-        container.append(message);
-      }
-    }
-
-    async function checkAchievementNotices() {
-      if (!achievementNotificationsEnabled()) return;
-      try {
-        const params = new URLSearchParams({ limit: "20" });
-        const result = await request("achievements/recent", params);
-        const root = document.getElementById("achievement-toasts");
-        showAchievementNotices(root, result.items, {
-          onOpen: () => {
-            root.hidden = true;
-            activateTab(document.getElementById("tab-achievements"));
-          },
-          onSeen: async items => {
-            const response = await fetch("/api/achievements/seen", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                ids: items.map(item => ({
-                  entity_type: item.entity_type,
-                  entity_id: item.entity_id,
-                  code: item.code,
-                  tier: item.tier
-                }))
-              })
-            });
-            if (!response.ok) {
-              throw new Error(`No se pudieron marcar los avisos como vistos (${response.status}).`);
-            }
-            await response.json();
-          }
-        });
-      } catch (error) {
-        console.warn("No se pudieron comprobar los avisos de logros.", error);
-      }
-    }
 
     function isActiveApiUrl(url) {
       const activeTab = document.querySelector(
@@ -972,48 +892,18 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
       return entry;
     }
 
-    function appendArtistAchievements(achievements, medalProfile, error = null) {
+    function appendArtistAchievements(achievements) {
       const container = document.getElementById("profile-achievements");
       container.replaceChildren();
-      if (!achievements && !medalProfile && !error) return;
-      achievements ||= {};
+      if (!achievements) return;
 
       const heading = document.createElement("h3");
-      heading.textContent = "Vitrina de logros";
+      heading.textContent = "Logros y posiciones";
       const caption = document.createElement("p");
       caption.className = "profile-achievements-caption";
       caption.textContent =
         "Las posiciones actuales usan los datos disponibles hasta hoy; los hitos históricos cuentan solo semanas, meses y años completos.";
       container.append(heading, caption);
-
-      if (medalProfile) {
-        container.append(createLevelBadge(
-          document,
-          medalProfile.level,
-          medalProfile.medals,
-          medalProfile.families_with_medals
-        ));
-        const medals = document.createElement("div");
-        medals.className = "achievement-card-grid";
-        medals.setAttribute("role", "list");
-        medals.setAttribute("aria-label", "Medallas del artista");
-        for (const family of medalProfile.families || []) {
-          const card = createAchievementCard(document, family, {
-            entityId: medalProfile.artist?.id
-          });
-          card.setAttribute("role", "listitem");
-          medals.append(card);
-        }
-        container.append(medals);
-      }
-      if (error) {
-        const message = document.createElement("p");
-        message.className = "achievement-api-error";
-        message.setAttribute("role", "status");
-        message.textContent =
-          "No se pudieron cargar las medallas actuales. El historial de posiciones sigue disponible.";
-        container.append(message);
-      }
 
       const ranks = achievements.current_ranks || {};
       const positionText = value => value == null ? "Fuera del ranking" : `#${formatNumber(value)}`;
@@ -1029,12 +919,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
         ["Este año", positionText(ranks.year)],
       ]);
       container.append(positions);
-
-      const history = document.createElement("details");
-      history.className = "profile-achievement-history";
-      const historySummary = document.createElement("summary");
-      historySummary.textContent = "Historial de posiciones y certificaciones";
-      history.append(historySummary);
 
       const leaderWins = achievements.period_leader_wins || {};
       const leadership = document.createElement("section");
@@ -1068,7 +952,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
           },
         );
       }
-      history.append(leadership);
+      container.append(leadership);
 
       const trackWins = achievements.top_track_wins || {};
       const topSongs = document.createElement("section");
@@ -1100,7 +984,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
           ),
         );
       }
-      history.append(topSongs);
+      container.append(topSongs);
 
       const yearlyArtists = achievements.yearly_artist_ranks || [];
       const yearlyArtistCounts = achievements.yearly_artist_counts || {};
@@ -1130,7 +1014,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
           },
         );
       }
-      history.append(yearlyArtistSection);
+      container.append(yearlyArtistSection);
 
       const yearlyTracks = achievements.yearly_track_ranks || [];
       const yearlyTrackCounts = achievements.yearly_track_counts || {};
@@ -1159,7 +1043,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
           ),
         );
       }
-      history.append(yearlyTrackSection);
+      container.append(yearlyTrackSection);
 
       const certifications = achievements.certifications || {};
       const certifiedTracks = certifications.tracks || [];
@@ -1190,7 +1074,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
           ),
         );
       }
-      history.append(certificationSection);
+      container.append(certificationSection);
 
       const allTimeTracks = achievements.all_time_track_ranks || [];
       const allTimeTrackCounts = achievements.all_time_track_counts || {};
@@ -1219,43 +1103,21 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
           ),
         );
       }
-      history.append(allTimeSection);
-      container.append(history);
+      container.append(allTimeSection);
     }
 
-    function appendTrackAchievements(achievements, medalProfile, error = null) {
+    function appendTrackAchievements(achievements) {
       const container = document.getElementById("profile-achievements");
       container.replaceChildren();
-      if (!achievements && !medalProfile && !error) return;
-      achievements ||= {};
+      if (!achievements) return;
 
       const heading = document.createElement("h3");
-      heading.textContent = "Medallas y posiciones";
+      heading.textContent = "Posiciones y logros";
       const caption = document.createElement("p");
       caption.className = "profile-achievements-caption";
       caption.textContent =
         "Las posiciones actuales incluyen las reproducciones disponibles hasta hoy; los hitos cuentan solo meses y años completos.";
       container.append(heading, caption);
-      if (medalProfile) {
-        const medals = document.createElement("div");
-        medals.className = "achievement-card-grid";
-        medals.setAttribute("role", "list");
-        medals.setAttribute("aria-label", "Medallas de la canción");
-        for (const family of medalProfile.families || []) {
-          const card = createAchievementCard(document, family);
-          card.setAttribute("role", "listitem");
-          medals.append(card);
-        }
-        container.append(medals);
-      }
-      if (error) {
-        const message = document.createElement("p");
-        message.className = "achievement-api-error";
-        message.setAttribute("role", "status");
-        message.textContent =
-          "No se pudieron cargar las medallas actuales de la canción. Sus posiciones siguen disponibles.";
-        container.append(message);
-      }
 
       const positionText = value =>
         value == null ? "Fuera del ranking" : `#${formatNumber(value)}`;
@@ -1270,12 +1132,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
         ["Este año", positionText(ranks.year)],
       ]);
       container.append(positions);
-
-      const history = document.createElement("details");
-      history.className = "profile-achievement-history";
-      const historySummary = document.createElement("summary");
-      historySummary.textContent = "Historial de posiciones";
-      history.append(historySummary);
 
       const wins = achievements.top_song_wins || {};
       const leadership = document.createElement("section");
@@ -1312,8 +1168,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
           },
         );
       }
-      history.append(leadership);
-      container.append(history);
+      container.append(leadership);
     }
 
     async function openEntityProfile(profile, item, value) {
@@ -1446,17 +1301,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
         let data;
         if (route.profile === "artist") {
           params.set("name", route.item.name);
-          const achievementParams = new URLSearchParams({
-            name: route.item.name
-          });
-          const [profileResult, achievementResult] = await Promise.all([
-            request("artist-profile", params, { refresh }),
-            request("achievements/artist", achievementParams, { refresh }).then(
-              result => ({ result }),
-              error => ({ error })
-            )
-          ]);
-          data = profileResult;
+          data = await request("artist-profile", params, { refresh });
           if (revision !== profileRequestRevision) return;
           setProfileTitle(data.name || route.value);
           renderStatCards("profile-summary", [
@@ -1467,11 +1312,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
             ["Primera escucha", formatDateTime(data.first_play)],
             ["Última escucha", formatDateTime(data.last_play)]
           ]);
-          appendArtistAchievements(
-            data.achievements,
-            achievementResult.result,
-            achievementResult.error
-          );
+          appendArtistAchievements(data.achievements);
           document.getElementById("profile-primary-list-title").textContent = "Temas principales";
           renderPaginatedTable("profile-primary-list", data.top_tracks, [
             { label: "Canción", key: "title", profile: "track" },
@@ -1486,20 +1327,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
         } else if (route.profile === "track") {
           params.set("title", route.item.title);
           for (const artist of route.item.artists) params.append("artists", artist);
-          const achievementParams = new URLSearchParams({
-            title: route.item.title
-          });
-          for (const artist of route.item.artists) {
-            achievementParams.append("artists", artist);
-          }
-          const [profileResult, achievementResult] = await Promise.all([
-            request("track-profile", params, { refresh }),
-            request("achievements/track", achievementParams, { refresh }).then(
-              result => ({ result }),
-              error => ({ error })
-            )
-          ]);
-          data = profileResult;
+          data = await request("track-profile", params, { refresh });
           if (revision !== profileRequestRevision) return;
           setProfileTitle(data.title || route.value);
           renderStatCards("profile-summary", [
@@ -1514,11 +1342,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
             ["Primera escucha", formatDateTime(data.first_play)],
             ["Última escucha", formatDateTime(data.last_play)]
           ]);
-          appendTrackAchievements(
-            data.achievements,
-            achievementResult.result,
-            achievementResult.error
-          );
+          appendTrackAchievements(data.achievements);
           document.getElementById("profile-primary-list-title").textContent = "Créditos";
           renderPaginatedTable("profile-primary-list", (data.artists || []).map(name => ({ name })), [
             { label: "Artista", key: "name", profile: "artist" }
@@ -3461,14 +3285,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
       lastRenderedTab = { tabId, data, summary };
     }
 
-    function renderAchievementPage(data, openArtist) {
-      renderAchievementPageUi(
-        document.getElementById("panel-achievements"),
-        data,
-        openArtist
-      );
-    }
-
     async function loadTabData(tabId, params, pageSize) {
       if (tabId === "panel-summary") {
         const bootstrapParams = new URLSearchParams(params);
@@ -3898,13 +3714,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
           try {
             renderSummary(snapshot.summary);
             if (view) {
-              view.render({
-                renderTabData,
-                data: snapshot.tabData,
-                summary: snapshot.summary,
-                renderAchievementPage,
-                openEntityProfile
-              });
+              view.render({ renderTabData, data: snapshot.tabData, summary: snapshot.summary });
             } else {
               renderTabData(activeTab, snapshot.tabData, snapshot.summary);
             }
@@ -3919,7 +3729,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
             clearDashboardSnapshot();
           }
         }
-        const tabDataPromise = (view?.load({ loadTabData, params, pageSize, request })
+        const tabDataPromise = (view?.load({ loadTabData, params, pageSize })
           ?? loadTabData(activeTab, params, pageSize))
           .then(data => ({ data }), error => ({ error }));
         const summaryPromise = tabDataPromise.then(result => {
@@ -3933,15 +3743,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
         if (revision !== dashboardRevision) return;
         renderSummary(summary);
         if (tabResult.error) throw tabResult.error;
-        if (view) {
-          view.render({
-            renderTabData,
-            data: tabResult.data,
-            summary,
-            renderAchievementPage,
-            openEntityProfile
-          });
-        }
+        if (view) view.render({ renderTabData, data: tabResult.data, summary });
         else renderTabData(activeTab, tabResult.data, summary);
         if (
           activeTab !== "panel-reports" &&
@@ -3951,13 +3753,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
           showPanelEmpty(activeTab);
         }
         saveDashboardSnapshot(activeTab, params, pageSize, summary, tabResult.data);
-        if (activeTab === "panel-summary") {
-          void refreshAchievementSummaryWidget();
-        }
-        if (!achievementNotificationsChecked || refresh) {
-          achievementNotificationsChecked = true;
-          void checkAchievementNotices();
-        }
         if (refresh) {
           dashboardHasStaleData = false;
           dashboardRevalidationFailed = false;
@@ -4594,23 +4389,6 @@ ed_at: new Date().toISOString(),
     });
     document.getElementById("settings-button").addEventListener("click", () => openSettings());
     document.getElementById("settings-back").addEventListener("click", () => closeSettings());
-    const achievementNotificationsToggle = document.getElementById(
-      "achievement-notifications-enabled"
-    );
-    achievementNotificationsToggle.checked = achievementNotificationsEnabled();
-    achievementNotificationsToggle.addEventListener("change", () => {
-      localStorage.setItem(
-        achievementNotificationsStorageKey,
-        String(achievementNotificationsToggle.checked)
-      );
-      if (achievementNotificationsToggle.checked) {
-        void checkAchievementNotices();
-      } else {
-        const notices = document.getElementById("achievement-toasts");
-        notices.hidden = true;
-        notices.replaceChildren();
-      }
-    });
     document.getElementById("now-playing-popover").addEventListener("keydown", event => {
       if (event.key === "Escape") {
         event.currentTarget.open = false;

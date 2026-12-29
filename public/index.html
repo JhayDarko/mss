@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/css/main.css?v=6.26">
+  <link rel="stylesheet" href="/css/main.css?v=6.25">
 </head>
 <body>
   <main class="shell" id="dashboard-main">
@@ -55,10 +55,8 @@
     </header>
 
     <div class="appbar" id="appbar"></div>
-    <div class="achievement-toasts" id="achievement-toasts" aria-live="polite" hidden></div>
     <div class="tab-panel summary-panel" id="panel-summary" data-scope="filtered" role="tabpanel" aria-labelledby="tab-summary" hidden>
       <div id="summary-overview"></div>
-      <div id="summary-achievements"></div>
       <div class="layout summary-layout" id="summary-panels">
         <div class="summary-rankings layout" id="summary-rankings">
           <article class="panel col-4">
@@ -195,7 +193,6 @@
       <button class="tab-button" id="tab-rankings" role="tab" type="button" aria-controls="panel-rankings" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19V9m8 10V5m8 14v-7"></path></svg><span>Rankings</span></button>
       <button class="tab-button" id="tab-reports" role="tab" type="button" aria-controls="panel-reports" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4m8-4v4M8 11h8m-8 4h6"></path></svg><span>Historial</span></button>
       <button class="tab-button" id="tab-explore" role="tab" type="button" aria-controls="panel-explore" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Zm7 12 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"></path></svg><span>Descubrir</span></button>
-      <button class="tab-button" id="tab-achievements" role="tab" type="button" aria-controls="panel-achievements" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 7 4v6c0 4.5-3 7-7 8-4-1-7-3.5-7-8V7l7-4Z"></path><path d="m9 12 2 2 4-4"></path></svg><span>Logros</span></button>
     </nav>
     <details class="more-metrics">
       <summary>Más métricas <span>(7)</span></summary>
@@ -643,8 +640,6 @@
     </section>
     </div>
 
-    <div class="tab-panel" id="panel-achievements" data-scope="all" role="tabpanel" aria-labelledby="tab-achievements" hidden></div>
-
     <div class="tab-panel" id="panel-insights" data-scope="filtered" role="tabpanel" aria-label="Contenido redistribuido en otras secciones" hidden>
       <section>
         <div class="section-heading">
@@ -728,13 +723,6 @@
           </div>
         </div>
         <div class="settings-summary" id="settings-summary"></div>
-        <article class="panel achievement-notification-settings">
-          <label for="achievement-notifications-enabled">
-            <input id="achievement-notifications-enabled" type="checkbox" checked>
-            Mostrar avisos de logros nuevos
-          </label>
-          <p>La preferencia se guarda solo en este navegador. El recálculo se habilitará cuando exista una operación segura de mantenimiento.</p>
-        </article>
         <div class="settings-toolbar panel">
           <div class="settings-state" id="settings-state" aria-live="polite">Cargando ajustes…</div>
           <div class="settings-actions">
@@ -901,6 +889,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script type="module" src="/js/main.js?v=6.29"></script>
+  <script type="module" src="/js/main.js?v=6.28"></script>
 </body>
 </html>

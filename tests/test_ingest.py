@@ -80,15 +80,7 @@ def test_parse_playing_now_payload_does_not_require_timestamp() -> None:
     assert listens == []
 
 
-def test_live_ingest_queues_missing_track_and_artist_metadata(monkeypatch) -> None:
-    from core import rollups
-
-    monkeypatch.setattr(
-        rollups,
-        "refresh_achievements",
-        lambda *args, **kwargs: None,
-    )
-
+def test_live_ingest_queues_missing_track_and_artist_metadata() -> None:
     class IngestCursor:
         def __init__(self, *, inserted_play: bool = True) -> None:
             self.statements: list[tuple[str, tuple[object, ...]]] = []

@@ -1307,8 +1307,7 @@ def test_dashboard_phase1_visual_fixes(monkeypatch) -> None:
     assert "No disponible en el CSV" not in html
     assert 'id="profile-achievements"' in html
     assert "Discos de Oro, Platino y Diamante" in html
-    assert "achievement-card-grid" in html
-    assert "achievement-tier-ladder" in html
+    assert "medalla" not in html.casefold()
 
 
 def test_dashboard_phase2_navigation_and_scope(monkeypatch) -> None:
@@ -1389,9 +1388,7 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
         modules = _dashboard_module_source(client)
 
     html = response.text + styles.text + script.text + modules
-    assert html.count('class="tab-icon"') == 6
-    assert 'id="tab-achievements"' in response.text
-    assert 'id="panel-achievements"' in response.text
+    assert html.count('class="tab-icon"') == 5
     assert ".table-wrap tbody tr { display: grid;" in html
     assert "height: 100dvh" in html
     assert "grid-template-rows: repeat(7, 14px)" in html
@@ -1417,11 +1414,11 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
 def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.26")
-        script = client.get("/js/main.js?v=6.29")
+        styles = client.get("/css/main.css?v=6.25")
+        script = client.get("/js/main.js?v=6.28")
 
-    assert 'href="/css/main.css?v=6.26"' in response.text
-    assert 'src="/js/main.js?v=6.29"' in response.text
+    assert 'href="/css/main.css?v=6.25"' in response.text
+    assert 'src="/js/main.js?v=6.28"' in response.text
     assert 'id="artist-search" type="search"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
@@ -1449,12 +1446,12 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.26")
-        script = client.get("/js/main.js?v=6.29")
+        styles = client.get("/css/main.css?v=6.25")
+        script = client.get("/js/main.js?v=6.28")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/css/main.css?v=6.26"' in response.text
-    assert 'src="/js/main.js?v=6.29"' in response.text
+    assert 'href="/css/main.css?v=6.25"' in response.text
+    assert 'src="/js/main.js?v=6.28"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
@@ -1475,7 +1472,7 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
 
 def test_dashboard_css_modules_are_served() -> None:
     with TestClient(app) as client:
-        main_css = client.get("/css/main.css?v=6.26")
+        main_css = client.get("/css/main.css?v=6.25")
         css_modules = [
             client.get(f"/css/{name}?v=6.2")
             for name in (
@@ -1486,16 +1483,12 @@ def test_dashboard_css_modules_are_served() -> None:
                 "tabs.css",
             )
         ]
-        achievements_css = client.get("/css/achievements.css?v=6.26")
 
     assert main_css.status_code == 200
     assert all(response.status_code == 200 for response in css_modules)
     assert all(response.headers["content-type"].startswith("text/css") for response in css_modules)
-    assert achievements_css.status_code == 200
-    assert achievements_css.headers["content-type"].startswith("text/css")
     assert '@import url("/css/tokens.css?v=6.2")' in main_css.text
     assert '@import url("/css/components.css?v=6.25")' in main_css.text
-    assert '@import url("/css/achievements.css?v=6.26")' in main_css.text
     assert "body.profile-page-active #entity-profile-page { display: block; }" in css_modules[3].text
 
 

@@ -1,1 +1,0 @@
-"""Achievement catalog and calculations."""
