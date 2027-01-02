@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>mss · Logros (maqueta de referencia)</title>
+<meta name="claude:search" content="Maqueta de referencia del sistema de logros y medallas de mss: sala de trofeos global, próximos logros, vitrina de medallas de un artista con niveles, rarezas y certificaciones de canciones.">
+<style>
+:root{--bg:#0a0c0b;--panel:#121514;--raised:#1a1e1c;--line:#262c29;--ink:#eef2ee;--muted:#9fb0a6;--acc:#22a66f;--acc-ink:#5fd9a3;--gold-ink:#e8c36a;
+--t1a:#c98a56;--t1b:#7a4a26;--t2a:#d7dde3;--t2b:#7d8791;--t3a:#f2cf6b;--t3b:#a8741a;--t4a:#8be8e0;--t4b:#2b8f9a;--t5a:#9bbcff;--t5b:#5b3fd0;--t6a:#ff9bd8;--t6b:#7b2cff;
+--r:16px;--fs-xs:.75rem;--fs-sm:.8125rem;--fs-b:.9375rem}
+@media (prefers-color-scheme:light){:root{--bg:#f3f1ea;--panel:#fffdf7;--raised:#e9ede9;--line:#d6dcd7;--ink:#0b1f17;--muted:#56665d;--acc:#12704a;--acc-ink:#12704a;--gold-ink:#7a5c0f}
+.medal svg{stroke:var(--c2)}.medal::before{background:radial-gradient(circle at 50% 30%,#fff,color-mix(in srgb,var(--c1) 14%,#fffdf7) 80%)}
+.r-p{color:#1d62a8;border-color:#1d62a855}.r-r{color:#17703f;border-color:#17703f55}.r-e{color:#7d32b3;border-color:#7d32b355}.r-l{color:#7a5c0f;border-color:#7a5c0f66}.legend .medal svg{stroke:var(--c2)}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs-b)/1.45 Inter,system-ui,sans-serif;padding:24px clamp(16px,3.5vw,40px) 64px}
+main{max-width:1180px;margin:auto;display:grid;gap:32px}
+h1,h2,h3{font-family:Georgia,'Fraunces',serif;font-weight:500;margin:0}h2{font-size:1.4rem}h3{font-size:1.05rem}
+p{margin:0;color:var(--muted)}small,.xs{font-size:var(--fs-xs);color:var(--muted)}
+.note{border:1px dashed var(--line);border-radius:12px;padding:10px 14px;font-size:var(--fs-sm);color:var(--muted)}
+section{display:grid;gap:14px}.head{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:20px}
+.grid{display:grid;gap:12px}.g4{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}.g3{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+/* medalla */
+.medal{--c1:var(--t1a);--c2:var(--t1b);width:56px;height:64px;flex:none;position:relative;display:grid;place-items:center;
+clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);background:linear-gradient(150deg,var(--c1),var(--c2))}
+.medal::before{content:"";position:absolute;inset:3px;clip-path:inherit;background:radial-gradient(circle at 50% 30%,color-mix(in srgb,var(--c1) 22%,var(--panel)),var(--panel) 70%)}
+.medal svg{position:relative;width:26px;height:26px;fill:none;stroke:var(--c1);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.t2{--c1:var(--t2a);--c2:var(--t2b)}.t3{--c1:var(--t3a);--c2:var(--t3b)}.t4{--c1:var(--t4a);--c2:var(--t4b)}.t5{--c1:var(--t5a);--c2:var(--t5b)}
+.t6{--c1:var(--t6a);--c2:var(--t6b);animation:glow 3.2s ease-in-out infinite}
+@keyframes glow{50%{filter:drop-shadow(0 0 8px var(--t6b))}}@media (prefers-reduced-motion:reduce){.t6{animation:none}}
+.lock{filter:grayscale(1) opacity(.35)}.big{width:84px;height:96px}.big svg{width:38px;height:38px}
+/* tarjeta de logro */
+.ach{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.ach b{display:block}.pips{display:flex;gap:4px;margin:6px 0 4px}.pips i{width:18px;height:5px;border-radius:9px;background:var(--line)}
+.pips i.on{background:var(--c,var(--acc))}
+.bar{height:6px;border-radius:9px;background:var(--line);overflow:hidden}.bar>i{display:block;height:100%;width:var(--p);background:linear-gradient(90deg,var(--acc),var(--acc-ink));border-radius:inherit}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:4px}
+.chip{font-size:var(--fs-xs);padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.r-c{color:var(--muted)}.r-p{color:#9fd3ff;border-color:#9fd3ff55}.r-r{color:#7ee0a5;border-color:#7ee0a555}.r-e{color:#d9a6ff;border-color:#d9a6ff55}.r-l{color:var(--gold-ink);border-color:#e8c36a66}
+/* nivel */
+.level{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.ring{--p:88;width:128px;height:128px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--acc) calc(var(--p)*1%),var(--line) 0)}
+.ring>div{width:104px;height:104px;border-radius:50%;background:var(--panel);display:grid;place-items:center;text-align:center;line-height:1.1}
+.ring strong{font:500 1.6rem Georgia,serif}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;flex:1;min-width:260px}
+.stat{background:var(--raised);border-radius:12px;padding:10px 12px}.stat b{font:500 1.3rem Georgia,serif;display:block}
+.next{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.next .medal{width:44px;height:50px}.next .medal svg{width:20px;height:20px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}.tab{padding:8px 14px;border-radius:99px;border:1px solid var(--line);font-size:var(--fs-sm);color:var(--muted)}.tab.on{background:color-mix(in srgb,var(--acc) 18%,transparent);color:var(--acc-ink);border-color:var(--acc)}
+.hero{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.legend{display:flex;gap:14px;flex-wrap:wrap}.legend span{display:flex;align-items:center;gap:8px;font-size:var(--fs-sm)}.legend .medal{width:30px;height:34px}.legend svg{width:14px;height:14px}
+.fam{display:grid;gap:10px}.fam>h3{display:flex;justify-content:space-between;align-items:baseline}
+.disc b{display:block}.disc{display:flex;gap:12px;align-items:center;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.toast{justify-self:start;display:flex;gap:12px;align-items:center;padding:10px 16px;border-radius:99px;background:var(--raised);border:1px solid var(--acc);box-shadow:0 8px 30px #0006}
+.toast .medal{width:34px;height:38px}.toast svg{width:16px;height:16px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+<symbol id="cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></symbol>
+<symbol id="flame" viewBox="0 0 24 24"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 2 2 2 0-3-1-5 1-8z"/></symbol>
+<symbol id="note" viewBox="0 0 24 24"><path d="M9 18V5l10-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1 1M14 10a4 4 0 0 0-5.6 0l-3 3A4 4 0 0 0 11 18.6l1-1"/></symbol>
+<symbol id="crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/></symbol>
+<symbol id="rocket" viewBox="0 0 24 24"><path d="M5 19c0-3 1-4 3-5M14 4c4 0 6 2 6 6-2 4-5 7-9 8l-5-5c1-4 4-7 8-9zM9 15l-3 3"/><circle cx="15" cy="9" r="1.5"/></symbol>
+<symbol id="star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></symbol>
+<symbol id="pulse" viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></symbol>
+</svg>
+
+<main>
+<div class="note"><b>Maqueta de referencia (no es la app).</b> Muestra la dirección visual y la lógica del sistema de logros con <b>datos reales de tu CSV</b> (108.932 reproducciones): sala de trofeos global, próximos logros, vitrina de un artista (Kidd Keo, nivel Superfán) y certificaciones de canciones. Las medallas cambian de color con el nivel: Bronce · Plata · Oro · Platino · Diamante · Leyenda. Las métricas y los porcentajes de rareza salen de tu CSV; el aviso «¡Nuevo logro!» y los textos de ejemplo son ilustrativos.</div>
+
+<header class="head">
+  <div><h1 style="font-size:2rem">Logros</h1><p>Tu historial convertido en medallas, niveles y retos.</p></div>
+  <div class="tabs"><span class="tab on">Resumen</span><span class="tab">Artistas</span><span class="tab">Canciones</span><span class="tab">Sala de trofeos</span><span class="tab">Secretos</span></div>
+</header>
+
+<section aria-label="Resumen del coleccionista">
+  <div class="panel level">
+    <div class="ring" style="--p:85" role="img" aria-label="Nivel 5, 85 % hacia el siguiente"><div><small>Nivel</small><strong>5</strong><small>Virtuoso</small></div></div>
+    <div class="stats">
+      <div class="stat"><small>Medallas globales</small><b>36 / 40</b><small>90 % de la sala</small></div>
+      <div class="stat"><small>Puntos</small><b>2.280</b><small>120 para el nivel 6 · Leyenda</small></div>
+      <div class="stat"><small>Mejor racha global</small><b style="font-size:1.05rem">747 días seguidos</b><small class="r-e">Diamante (730)</small></div>
+      <div class="stat"><small>Nivel máximo posible hoy</small><b style="font-size:1.05rem">3.080 puntos</b><small>8 familias × 385</small></div>
+    </div>
+  </div>
+</section>
+
+<section aria-label="Próximos logros">
+  <div class="head"><h2>Próximos logros</h2><small>Los más cercanos de conseguir, de tu biblioteca entera</small></div>
+  <div class="grid g3">
+    <div class="next"><div class="medal t5"><svg><use href="#play"/></svg></div><div><b>Kidd Keo · Devoción</b><div class="bar"><i style="--p:95%"></i></div><small>950 / 1.000 reproducciones</small></div><span class="chip">Diamante</span></div>
+    <div class="next"><div class="medal t5"><svg><use href="#note"/></svg></div><div><b>Global · Canciones distintas</b><div class="bar"><i style="--p:89%"></i></div><small>8.863 / 10.000 canciones</small></div><span class="chip">Diamante</span></div>
+    <div class="next"><div class="medal t5"><svg><use href="#cal"/></svg></div><div><b>Global · Días activos</b><div class="bar"><i style="--p:88%"></i></div><small>1.321 / 1.500 días</small></div><span class="chip">Diamante</span></div>
+    <div class="next"><div class="medal t4"><svg><use href="#flame"/></svg></div><div><b>Kidd Keo · Racha</b><div class="bar"><i style="--p:64%"></i></div><small>9 / 14 días seguidos</small></div><span class="chip">Platino</span></div>
+    <div class="next"><div class="medal t4"><svg><use href="#star"/></svg></div><div><b>Kidd Keo · Éxitos</b><div class="bar"><i style="--p:50%"></i></div><small>5 / 10 canciones con ≥25 reproducciones</small></div><span class="chip">Platino</span></div>
+    <div class="next"><div class="medal t5"><svg><use href="#flame"/></svg></div><div><b>Global · Récord en un día</b><div class="bar"><i style="--p:69%"></i></div><small>276 / 400 reproducciones</small></div><span class="chip">Diamante</span></div>
+  </div>
+</section>
+
+<section aria-label="Vitrina de artista">
+  <div class="head"><h2>Vitrina de artista</h2><small>Así se vería el perfil de un artista · vista reducida</small></div>
+  <div class="panel">
+    <div class="hero">
+      <div class="medal t4 big"><svg><use href="#crown"/></svg></div>
+      <div style="flex:1;min-width:240px"><small>Perfil de artista</small><h1 style="font-size:2rem">Kidd Keo</h1>
+        <div class="row" style="justify-content:flex-start;gap:10px;flex-wrap:wrap;margin-top:6px"><span class="chip r-e">Nivel 5 · Superfán</span><span class="chip">2.030 puntos</span></div></div>
+      <div style="min-width:240px;flex:1"><small>Hacia Nivel 6 · Devoto</small><div class="bar" style="margin-top:6px"><i style="--p:69%"></i></div><small>370 puntos restantes · 31 niveles de medalla en 8 familias</small></div>
+    </div>
+  </div>
+  <div class="grid g4">
+    <div class="ach"><div class="medal t4"><svg><use href="#play"/></svg></div><div><b>Devoción</b><small>Reproducciones</small><div class="pips" style="--c:var(--t4a)"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></div><div class="row"><small>950 · Platino</small><span class="chip r-r">Raro 3,7 %</span></div></div></div>
+    <div class="ach"><div class="medal t6"><svg><use href="#cal"/></svg></div><div><b>Constancia</b><small>Días escuchándolo</small><div class="pips" style="--c:var(--t6a)"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></div><div class="row"><small>530 · Leyenda</small><span class="chip r-e">Épico 2,3 %</span></div></div></div>
+    <div class="ach"><div class="medal t3"><svg><use href="#flame"/></svg></div><div><b>Racha</b><small>Días seguidos</small><div class="pips" style="--c:var(--t3a)"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div><div class="bar"><i style="--p:64%"></i></div><div class="row"><small>9 / 14 → Platino</small><span class="chip r-r">Raro 6,9 %</span></div></div></div>
+    <div class="ach"><div class="medal t5"><svg><use href="#note"/></svg></div><div><b>Repertorio</b><small>Canciones distintas</small><div class="pips" style="--c:var(--t5a)"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div><div class="bar"><i style="--p:63%"></i></div><div class="row"><small>95 / 150 → Leyenda</small><span class="chip r-e">Épico 1,2 %</span></div></div></div>
+    <div class="ach"><div class="medal t2"><svg><use href="#rocket"/></svg></div><div><b>Obsesión</b><small>Récord en un solo día</small><div class="pips" style="--c:var(--t2a)"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div><div class="bar"><i style="--p:60%"></i></div><div class="row"><small>12 / 20 → Oro</small><span class="chip r-r">Raro 6,1 %</span></div></div></div>
+    <div class="ach"><div class="medal t3"><svg><use href="#link"/></svg></div><div><b>Conexiones</b><small>Colaboradores distintos</small><div class="pips" style="--c:var(--t3a)"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div><div class="bar"><i style="--p:73%"></i></div><div class="row"><small>29 / 40 → Platino</small><span class="chip r-r">Raro 6,4 %</span></div></div></div>
+    <div class="ach"><div class="medal t3"><svg><use href="#star"/></svg></div><div><b>Éxitos</b><small>Canciones con ≥ 25 reproducciones</small><div class="pips" style="--c:var(--t3a)"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div><div class="bar"><i style="--p:50%"></i></div><div class="row"><small>5 / 10 → Platino</small><span class="chip r-r">Raro 3,8 %</span></div></div></div>
+    <div class="ach"><div class="medal lock"><svg><use href="#crown"/></svg></div><div><b>Corona semanal</b><small>Semanas como artista #1</small><div class="pips"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="row"><small>Aún sin semanas #1</small><span class="chip r-e">Lo logra el 1,9 %</span></div></div></div>
+  </div>
+</section>
+
+<section aria-label="Certificaciones de canciones">
+  <div class="head"><h2>Discos de canciones</h2><small>Certificaciones por reproducciones: Bronce 25 · Plata 35 · Oro 50 · Platino 75 · Diamante 100 · Leyenda 150</small></div>
+  <div class="grid g3">
+    <div class="disc"><div class="medal t5"><svg><use href="#play"/></svg></div><div><b>Disco de Diamante</b><small>2 canciones llegan a 100+ reproducciones</small><div class="row"><small class="r-l">Legendario · 0,02 % de las canciones</small></div></div></div>
+    <div class="disc"><div class="medal t4"><svg><use href="#play"/></svg></div><div><b>Disco de Platino</b><small>10 canciones con 75+ reproducciones</small></div></div>
+    <div class="disc"><div class="medal t3"><svg><use href="#play"/></svg></div><div><b>Disco de Oro</b><small>103 canciones con 50+ reproducciones</small></div></div>
+  </div>
+</section>
+
+<section aria-label="Escalera de niveles">
+  <div class="head"><h2>Niveles y rarezas</h2></div>
+  <div class="panel grid" style="gap:16px">
+    <div class="legend">
+      <span><div class="medal"><svg><use href="#star"/></svg></div>Bronce · 10 pts</span><span><div class="medal t2"><svg><use href="#star"/></svg></div>Plata · 25</span><span><div class="medal t3"><svg><use href="#star"/></svg></div>Oro · 50</span>
+      <span><div class="medal t4"><svg><use href="#star"/></svg></div>Platino · 100</span><span><div class="medal t5"><svg><use href="#star"/></svg></div>Diamante · 200</span><span><div class="medal t6"><svg><use href="#star"/></svg></div>Leyenda · 400</span>
+    </div>
+    <div class="legend"><span class="chip r-c">Común ≥ 30 %</span><span class="chip r-p">Poco común 10–30 %</span><span class="chip r-r">Raro 3–10 %</span><span class="chip r-e">Épico 1–3 %</span><span class="chip r-l">Legendario &lt; 1 %</span></div>
+    <small>Nivel del artista por puntos acumulados: Oyente 0 · Curioso 50 · Aficionado 250 · Fan 600 · Superfán 1.200 · Devoto 2.400 · Leyenda 4.500. Con tu CSV: 4 artistas Leyenda, 30 Devoto, 84 Superfán, 144 Fan, 151 Aficionado, 307 Curioso.</small>
+  </div>
+</section>
+
+<section aria-label="Aviso de nuevo logro"><div class="head"><h2>Aviso al desbloquear</h2><small>Aparece unos segundos abajo en la app y se guarda en «Recientes»</small></div>
+<div class="toast" role="status"><div class="medal t3"><svg><use href="#flame"/></svg></div><div><b>¡Nuevo logro!</b> <small>Kidd Keo · Racha · Oro (7 días seguidos)</small></div></div></section>
+</main>
+</body>
+</html>

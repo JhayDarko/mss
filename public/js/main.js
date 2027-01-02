@@ -1124,7 +1124,32 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
       const historyContent = document.createElement("div");
       historyContent.append(...container.childNodes);
       historyDetails.append(historySummary, historyContent);
-      container.replaceChildren(historyDetails);
+      const certificationSummary = document.createElement("section");
+      certificationSummary.className = "profile-certification-summary";
+      const certificationSummaryHeading = document.createElement("h4");
+      certificationSummaryHeading.textContent = "Discos de Oro, Platino y Diamante";
+      const certificationSummaryCaption = document.createElement("p");
+      certificationSummaryCaption.textContent =
+        "Las canciones certificadas y el historial completo siguen disponibles.";
+      appendAchievementMetrics(certificationSummary, [
+        ["Oro · ≥50", formatNumber(certifications.gold || 0)],
+        ["Platino · ≥75", formatNumber(certifications.platinum || 0)],
+        ["Diamante · ≥100", formatNumber(certifications.diamond || 0)],
+      ]);
+      const historyButton = document.createElement("button");
+      historyButton.type = "button";
+      historyButton.className = "secondary-button";
+      historyButton.textContent = "Ver canciones certificadas y posiciones";
+      historyButton.addEventListener("click", () => {
+        historyDetails.open = true;
+        historyDetails.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      certificationSummary.append(
+        certificationSummaryHeading,
+        certificationSummaryCaption,
+        historyButton,
+      );
+      container.replaceChildren(certificationSummary, historyDetails);
     }
 
     function appendTrackAchievements(achievements) {
@@ -3453,7 +3478,14 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
       const level = document.createElement("span");
       level.className = "achievement-tier-name";
       level.textContent = family.tier_name || (family.next ? `Meta: ${family.next.name}` : "En progreso");
-      copy.append(title, level);
+      if (family.display_name && family.display_name !== family.name) {
+        const entityName = document.createElement("span");
+        entityName.className = "achievement-card-entity";
+        entityName.textContent = family.display_name;
+        copy.append(title, entityName, level);
+      } else {
+        copy.append(title, level);
+      }
       top.append(copy);
       card.append(top);
       const metric = document.createElement("p");
@@ -3532,6 +3564,54 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
       }
       card.append(details);
       return card;
+    }
+
+    function renderTrackCertifications(catalog) {
+      const container = document.getElementById("achievements-track-certifications");
+      container.replaceChildren();
+      const family = catalog.families.find(item => item.code === "track_certification");
+      if (!family?.tiers?.length) {
+        const message = document.createElement("p");
+        message.className = "achievement-data-note";
+        message.textContent = "No se pudo cargar el catálogo de discos.";
+        container.append(message);
+        return;
+      }
+      for (const tier of family.tiers) {
+        const card = document.createElement("article");
+        card.className = `achievement-certification-card tier-${tier.tier}`;
+        const medal = createAchievementMedal(
+          tier.tier,
+          family.icon,
+          `Disco de ${tier.name}`,
+        );
+        const copy = document.createElement("div");
+        copy.className = "achievement-certification-copy";
+        const title = document.createElement("h4");
+        title.textContent = `Disco de ${tier.name}`;
+        const threshold = document.createElement("span");
+        threshold.className = "achievement-certification-threshold";
+        threshold.textContent = `≥${formatNumber(tier.threshold)} reproducciones`;
+        const stats = tier.stats || {};
+        const count = document.createElement("strong");
+        count.className = "achievement-certification-count";
+        count.textContent = stats.holders == null
+          ? "—"
+          : formatNumber(stats.holders);
+        const countLabel = document.createElement("span");
+        countLabel.className = "achievement-certification-threshold";
+        countLabel.textContent = stats.holders == null ? "datos no disponibles" : "canciones";
+        copy.append(title, threshold, count, countLabel);
+        if (stats.rarity) {
+          const rarity = document.createElement("span");
+          rarity.className = "achievement-certification-rarity";
+          rarity.textContent =
+            `${stats.rarity} · ${formatDecimal(stats.pct)}% de las canciones`;
+          copy.append(rarity);
+        }
+        card.append(medal, copy);
+        container.append(card);
+      }
     }
 
     function renderAchievementLeaders(containerId, entity, catalog, leaders) {
@@ -3840,18 +3920,30 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
         upcoming.textContent = "Todos los logros disponibles están desbloqueados.";
       }
 
-      renderAchievementLeaders(
-        "achievements-artist-leaders",
-        "artist",
-        data.catalog,
-        data.leaders,
-      );
-      renderAchievementLeaders(
-        "achievements-track-leaders",
-        "track",
-        data.catalog,
-        data.leaders,
-      );
+      const leaderContainers = [
+        ["achievements-artist-leaders", "artist"],
+        ["achievements-track-leaders", "track"],
+      ];
+      if (data.leadersError) {
+        for (const [containerId] of leaderContainers) {
+          const container = document.getElementById(containerId);
+          container.replaceChildren();
+          const message = document.createElement("p");
+          message.className = "achievement-data-note";
+          message.textContent = `No se pudieron cargar los líderes: ${data.leadersError}`;
+          container.append(message);
+        }
+      } else {
+        for (const [containerId, entity] of leaderContainers) {
+          renderAchievementLeaders(
+            containerId,
+            entity,
+            data.catalog,
+            data.leaders,
+          );
+        }
+      }
+      renderTrackCertifications(data.catalog);
       for (const [entity, containerId] of [
         ["artist", "achievements-artist-leaders"],
         ["track", "achievements-track-leaders"]
@@ -3892,13 +3984,55 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
         secrets.append(card);
       }
 
-      renderAchievementRecent(data.recent.items, data.catalog);
-      renderAchievementToasts(data.unseen.items);
+      if (data.recentError) {
+        const recent = document.getElementById("achievements-recent");
+        recent.replaceChildren();
+        const message = document.createElement("li");
+        message.className = "empty";
+        message.textContent = `No se pudo cargar la cronología: ${data.recentError}`;
+        recent.append(message);
+      } else {
+        renderAchievementRecent(data.recent.items, data.catalog);
+      }
+      if (data.unseenError) {
+        const region = document.getElementById("achievement-toast-region");
+        region.replaceChildren();
+        region.hidden = true;
+      } else {
+        renderAchievementToasts(data.unseen.items);
+      }
       setupAchievementSegments();
       setupAchievementArtistSearch();
-      renderInsights({ milestones: data.milestones }, data.summary);
+      const legacyMilestones = document.getElementById("achievement-legacy-milestones");
+      legacyMilestones.querySelector(".achievement-data-note")?.remove();
+      if (data.milestonesError) {
+        const message = document.createElement("p");
+        message.className = "achievement-data-note";
+        message.textContent = `No se pudieron cargar los hitos históricos: ${data.milestonesError}`;
+        legacyMilestones.append(message);
+      } else {
+        renderInsights({ milestones: data.milestones }, data.summary);
+      }
       const state = document.getElementById("achievements-state");
-      state.hidden = true;
+      state.replaceChildren();
+      const optionalErrors = [
+        data.leadersError && `líderes: ${data.leadersError}`,
+        data.recentError && `cronología: ${data.recentError}`,
+        data.unseenError && `avisos: ${data.unseenError}`,
+        data.milestonesError && `hitos históricos: ${data.milestonesError}`,
+      ].filter(Boolean);
+      state.hidden = !optionalErrors.length;
+      if (optionalErrors.length) {
+        const message = document.createElement("span");
+        message.textContent =
+          `Logros cargados con datos parciales. ${optionalErrors.join(" · ")}`;
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "secondary-button";
+        retry.textContent = "Actualizar logros";
+        retry.addEventListener("click", () => loadDashboard({ refresh: true }));
+        state.append(message, retry);
+      }
     }
 
     function renderTabData(tabId, data, summary = null) {
@@ -4044,18 +4178,47 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
         return { newArtists, collabs, enrichment };
       }
       if (tabId === "panel-achievements") {
-        const [overview, catalog, leaders, recent, unseen, milestones] = await Promise.all([
+        const optionalRequest = promise => promise.then(
+          value => ({ value }),
+          error => ({ error }),
+        );
+        const [
+          overview,
+          catalog,
+          leadersResult,
+          recentResult,
+          unseenResult,
+          milestonesResult,
+        ] = await Promise.all([
           request("achievements/overview", new URLSearchParams()),
           request("achievements/catalog", new URLSearchParams()),
-          request("achievements/leaders", new URLSearchParams({ limit: "3" })),
-          request("achievements/recent", new URLSearchParams({ limit: "30" })),
-          request(
+          optionalRequest(
+            request("achievements/leaders", new URLSearchParams({ limit: "3" })),
+          ),
+          optionalRequest(
+            request("achievements/recent", new URLSearchParams({ limit: "30" })),
+          ),
+          optionalRequest(request(
             "achievements/recent",
             new URLSearchParams({ limit: "50", unseen: "true" }),
-          ),
-          request("milestones", new URLSearchParams())
+          )),
+          optionalRequest(request("milestones", new URLSearchParams())),
         ]);
-        return { overview, catalog, leaders, recent, unseen, milestones };
+        const errorMessage = result => result.error instanceof Error
+          ? result.error.message
+          : "Error de conexión.";
+        return {
+          overview,
+          catalog,
+          leaders: leadersResult.value,
+          leadersError: leadersResult.error ? errorMessage(leadersResult) : null,
+          recent: recentResult.value,
+          recentError: recentResult.error ? errorMessage(recentResult) : null,
+          unseen: unseenResult.value,
+          unseenError: unseenResult.error ? errorMessage(unseenResult) : null,
+          milestones: milestonesResult.value,
+          milestonesError: milestonesResult.error ? errorMessage(milestonesResult) : null,
+        };
       }
       return {};
     }
