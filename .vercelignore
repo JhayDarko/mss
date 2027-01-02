@@ -3,5 +3,9 @@ tests/
 scripts/
 out/
 reports/
+.venv/
+README-LOGROS-COPILOT*.md
+mss-logros-maqueta.html
+
 .env
 .env.*
