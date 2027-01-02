@@ -163,11 +163,26 @@
 .achievement-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  align-items: start;
   gap: var(--space-3);
+}
+
+.achievement-upcoming-section .achievement-card-grid {
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, 280px), min(100%, 320px))
+  );
+  justify-content: center;
+}
+
+.achievement-upcoming-section .achievement-card {
+  gap: var(--space-2);
+  padding: var(--space-3);
 }
 
 .achievement-card {
   display: flex;
+  align-self: start;
   min-width: 0;
   flex-direction: column;
   gap: var(--space-3);
@@ -501,8 +516,13 @@
 
 .profile-achievement-heading {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--space-3);
+}
+
+.profile-achievement-heading > div {
+  min-width: 0;
 }
 
 .profile-achievement-heading h3,
@@ -589,12 +609,28 @@
 
 .profile-achievement-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  align-items: start;
   gap: var(--space-3);
 }
 
+.profile-achievement-grid .achievement-card {
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.profile-achievement-grid .achievement-card-top {
+  gap: var(--space-2);
+}
+
+.profile-achievement-grid .achievement-rarity {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .profile-achievement-history {
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
   border-top: 1px solid var(--border);
 }
 
@@ -602,6 +638,7 @@
   min-height: 44px;
   display: flex;
   align-items: center;
+  padding-inline: var(--space-1);
   cursor: pointer;
   font-weight: 600;
 }
@@ -629,6 +666,10 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.profile-certification-summary .stat-card {
+  min-width: 0;
+}
+
 @media (max-width: 680px) {
   .achievement-collector {
     grid-template-columns: 1fr;
@@ -645,6 +686,10 @@
 
   .profile-certification-summary .profile-achievement-metrics {
     grid-template-columns: 1fr;
+  }
+
+  .profile-achievement-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .achievement-timeline-item {
