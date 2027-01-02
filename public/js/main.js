@@ -158,7 +158,15 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
         "panel-rhythm": ["/api/bootstrap/habits"],
         "panel-rankings": ["/api/top", "/api/obsessions"],
         "panel-reports": ["/api/bootstrap/history", "/api/report-history", "/api/summary"],
-        "panel-explore": ["/api/new-artists", "/api/collabs", "/api/enrichment"]
+        "panel-explore": ["/api/new-artists", "/api/collabs", "/api/enrichment"],
+        "panel-achievements": [
+          "/api/achievements/overview",
+          "/api/achievements/catalog",
+          "/api/achievements/leaders",
+          "/api/achievements/recent",
+          "/api/milestones",
+          "/api/summary"
+        ]
       };
       return (pathsByPanel[panelId] || []).some(item => path === item);
     }
@@ -177,10 +185,15 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
         ? "/api/achievements/artist"
         : route.profile === "track"
           ? "/api/achievements/track"
-          : null;
+          : route.profile === "album"
+            ? "/api/achievements/album"
+            : null;
       if (achievementsPath && requestUrl.pathname === achievementsPath) {
         if (route.profile === "artist") {
           return requestUrl.searchParams.get("name") === route.item.name;
+        }
+        if (route.profile === "album") {
+          return requestUrl.searchParams.get("name") === route.item.album;
         }
         return requestUrl.searchParams.get("title") === route.item.title
           && JSON.stringify(requestUrl.searchParams.getAll("artists"))
@@ -1304,6 +1317,28 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
         return;
       }
 
+      if (profile === "album") {
+        if (!data.album) {
+          const message = document.createElement("p");
+          message.className = "profile-achievement-error";
+          message.textContent = "No se encontraron medallas para este álbum.";
+          container.append(message);
+          return;
+        }
+        const showcase = document.createElement("section");
+        showcase.className = "profile-achievement-showcase";
+        const heading = document.createElement("h3");
+        heading.textContent = `Medallas de ${data.album.name}`;
+        const grid = document.createElement("div");
+        grid.className = "profile-achievement-grid";
+        for (const family of data.families) {
+          grid.append(renderAchievementCard(family));
+        }
+        showcase.append(heading, grid);
+        container.append(showcase);
+        return;
+      }
+
       const tracks = data.tracks || [];
       if (!tracks.length) {
         const message = document.createElement("p");
@@ -1333,9 +1368,11 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
       const path = `achievements/${profile}`;
       if (profile === "artist") {
         params.set("name", route.item.name);
-      } else {
+      } else if (profile === "track") {
         params.set("title", route.item.title);
         for (const artist of route.item.artists || []) params.append("artists", artist);
+      } else {
+        params.set("name", route.item.album);
       }
       try {
         const data = await request(path, params);
@@ -1548,6 +1585,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
             ["Primera escucha", formatDateTime(data.first_play)],
             ["Última escucha", formatDateTime(data.last_play)]
           ]);
+          void loadAchievementProfile(route, revision, "album");
           document.getElementById("profile-primary-list-title").textContent = "Temas del álbum";
           renderPaginatedTable("profile-primary-list", data.top_tracks, [
             { label: "Canción", key: "title", profile: "track" },
@@ -3648,12 +3686,14 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
           button.addEventListener("click", () => {
             if (row.entity_type === "artist") {
               void openEntityProfile("artist", { name: row.name }, row.name);
-            } else {
+            } else if (row.entity_type === "track") {
               void openEntityProfile(
                 "track",
                 { title: row.title, artists: row.artists || [] },
                 row.title || row.name,
               );
+            } else {
+              void openEntityProfile("album", { album: row.name }, row.name);
             }
           });
           const value = document.createElement("span");
@@ -3702,12 +3742,14 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
           link.addEventListener("click", () => {
             if (item.entity_type === "artist") {
               void openEntityProfile("artist", { name: item.name }, item.name);
-            } else {
+            } else if (item.entity_type === "track") {
               void openEntityProfile(
                 "track",
                 { title: item.name, artists: item.artist_names || [] },
                 item.name,
               );
+            } else {
+              void openEntityProfile("album", { album: item.name }, item.name);
             }
           });
           content.append(link);
@@ -3923,6 +3965,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
       const leaderContainers = [
         ["achievements-artist-leaders", "artist"],
         ["achievements-track-leaders", "track"],
+        ["achievements-album-leaders", "album"],
       ];
       if (data.leadersError) {
         for (const [containerId] of leaderContainers) {
@@ -3946,7 +3989,8 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
       renderTrackCertifications(data.catalog);
       for (const [entity, containerId] of [
         ["artist", "achievements-artist-leaders"],
-        ["track", "achievements-track-leaders"]
+        ["track", "achievements-track-leaders"],
+        ["album", "achievements-album-leaders"]
       ]) {
         const container = document.getElementById(containerId);
         for (const family of data.catalog.families.filter(
@@ -4001,8 +4045,6 @@ import { getViewByPanelId } from "./views/registry.js?v=6.26";
       } else {
         renderAchievementToasts(data.unseen.items);
       }
-      setupAchievementSegments();
-      setupAchievementArtistSearch();
       const legacyMilestones = document.getElementById("achievement-legacy-milestones");
       legacyMilestones.querySelector(".achievement-data-note")?.remove();
       if (data.milestonesError) {
@@ -5875,6 +5917,8 @@ ed_at: new Date().toISOString(),
     const initialTab = tabFromHash() || (tabButtons.includes(savedTab) ? savedTab : tabButtons[0]);
     const initialProfileRoute = parseProfileHash(location.hash);
     const initialSettingsRoute = location.hash === "#settings";
+    setupAchievementSegments();
+    setupAchievementArtistSearch();
     prepareDashboardLayout();
     activateTab(initialTab, {
       load: false,

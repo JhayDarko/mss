@@ -102,13 +102,14 @@ def _sync_unlock_diff(
     scope_rows = [
         *(("artist", entity_id) for entity_id in scope.artist_ids),
         *(("track", entity_id) for entity_id in scope.track_ids),
+        *(("album", entity_id) for entity_id in scope.album_ids),
         ("global", 0),
     ]
     if scope.full:
         cursor.execute(
             """
             insert into achievement_refresh_scope (entity_type, entity_id)
-            values ('artist', -1), ('track', -1), ('global', 0)
+            values ('artist', -1), ('track', -1), ('album', -1), ('global', 0)
             """
         )
     elif scope_rows:

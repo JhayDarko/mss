@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-EntityType = Literal["artist", "track", "global"]
+EntityType = Literal["artist", "track", "album", "global"]
 
 LEVELS = (
     "Bronce",
@@ -16,7 +16,7 @@ LEVELS = (
     "Leyenda",
 )
 LEVEL_POINTS = (10, 25, 50, 100, 200, 400)
-CATALOG_VERSION = 1
+CATALOG_VERSION = 2
 ARTIST_LEVEL_CUTS = (0, 50, 250, 600, 1200, 2400, 4500)
 ARTIST_LEVEL_NAMES = (
     "Oyente",
@@ -121,6 +121,8 @@ def _icon_for(code: str) -> str:
         "track_crown_month": "crown",
         "track_crown_year": "trophy",
         "track_year_hit": "star",
+        "album_plays": "disc",
+        "album_constancy": "calendar",
         "global_plays": "player",
         "global_artists": "map",
         "global_tracks": "archive",
@@ -239,6 +241,37 @@ FAMILIES = (
         (12, 18, 24, 30, 36),
     ),
     _family(
+        "track_crown_month", "track", "Canción del mes", "month_wins",
+        "Haz que {canción} sea la canción #1 durante {umbral} meses completos.",
+        "meses",
+        (1, 3, 6, 12),
+    ),
+    _family(
+        "track_crown_year", "track", "Canción del año", "year_wins",
+        "Haz que {canción} sea la canción #1 durante {umbral} años cerrados.",
+        "años",
+        (1, 2, 3),
+        levels=(3, 4, 5),
+    ),
+    _family(
+        "track_year_hit", "track", "Éxito anual", "year_top10",
+        "Incluye a {canción} entre las 10 canciones más escuchadas en {umbral} años cerrados.",
+        "años",
+        (1, 2, 3, 4),
+    ),
+    _family(
+        "album_plays", "album", "Reproducciones del álbum", "plays",
+        "Reproduce el álbum {álbum} al menos {umbral} veces.",
+        "reproducciones",
+        (5, 22, 67, 181, 287, 407),
+    ),
+    _family(
+        "album_constancy", "album", "Constancia del álbum", "active_days",
+        "Escucha el álbum {álbum} durante {umbral} días distintos.",
+        "días distintos",
+        (4, 19, 48, 87, 117, 176),
+    ),
+    _family(
         "global_plays", "global", "Reproductor", "plays",
         "Alcanza {umbral} reproducciones en total.", "reproducciones",
         (1000, 10000, 25000, 50000, 100000),
@@ -286,26 +319,6 @@ PENDING_FAMILIES = (
         "artist_comeback", "artist", "Regreso", "comebacks",
         "Vuelve a escuchar a {artista} tras una pausa.", "regresos",
         _icon_for("artist_comeback"), (),
-        calibration_required=True,
-    ),
-    Family(
-        "track_crown_month", "track", "Canción del mes", "month_wins",
-        "Haz que {canción} sea la canción #1 del mes.", "meses",
-        _icon_for("track_crown_month"), (),
-        calibration_required=True,
-    ),
-    Family(
-        "track_crown_year", "track", "Canción del año", "year_wins",
-        "Haz que {canción} sea la canción #1 del año.", "años",
-        _icon_for("track_crown_year"), (),
-        calibration_required=True,
-    ),
-    Family(
-        "track_year_hit", "track", "Éxito anual", "year_top10",
-        "Incluye a {canción} entre las 10 canciones más escuchadas del año.",
-        "años",
-        _icon_for("track_year_hit"),
-        (),
         calibration_required=True,
     ),
 )

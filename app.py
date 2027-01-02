@@ -25,6 +25,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from core.achievements.api import (
+    get_achievement_album,
     get_achievement_artist,
     get_achievement_catalog,
     get_achievement_leaders,
@@ -104,6 +105,7 @@ _pool_lock = threading.Lock()
 _database_pool: ConnectionPool | None = None
 _database_pool_url: str | None = None
 _CACHEABLE_API_PATHS = {
+    "achievements/album",
     "achievements/artist",
     "achievements/catalog",
     "achievements/leaders",
@@ -151,6 +153,8 @@ def _cache_context(request: Request) -> dict[str, Any] | None:
     except ZoneInfoNotFoundError:
         today = datetime.now(UTC).date()
     params: dict[str, Any] = dict(request.query_params)
+    if endpoint.startswith("achievements/"):
+        params["_catalog_revision"] = CATALOG_VERSION
     if endpoint == "obsessions":
         params["_cache_revision"] = "historical-windows-v1"
     if any(key in params for key in ("range", "from", "to")):
@@ -1016,7 +1020,7 @@ def achievements_recalculate() -> dict[str, Any]:
 
 @app.get("/api/achievements/catalog")
 def achievements_catalog(
-    entity: Annotated[Literal["artist", "track", "global"] | None, Query()] = None,
+    entity: Annotated[Literal["artist", "track", "album", "global"] | None, Query()] = None,
 ) -> dict[str, Any]:
     return _query_database(
         lambda cursor: get_achievement_catalog(cursor, entity)
@@ -1053,6 +1057,15 @@ def achievements_track(
     )
 
 
+@app.get("/api/achievements/album")
+def achievements_album(
+    name: Annotated[str, Query(min_length=1, max_length=300)],
+) -> dict[str, Any]:
+    return _query_database(
+        lambda cursor: get_achievement_album(cursor, name=name)
+    )
+
+
 @app.get("/api/achievements/leaders")
 def achievements_leaders(
     code: Annotated[str | None, Query(max_length=80)] = None,
@@ -1067,7 +1080,7 @@ def achievements_leaders(
 def achievements_recent(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     cursor: Annotated[str | None, Query(max_length=1000)] = None,
-    entity: Annotated[Literal["artist", "track", "global"] | None, Query()] = None,
+    entity: Annotated[Literal["artist", "track", "album", "global"] | None, Query()] = None,
     unseen: bool = False,
 ) -> dict[str, Any]:
     return _query_database(
@@ -1099,7 +1112,7 @@ def achievements_seen(payload: dict[str, Any]) -> dict[str, int]:
             tier = item.get("tier")
             if (
                 not isinstance(entity_type, str)
-                or entity_type not in {"artist", "track", "global"}
+                or entity_type not in {"artist", "track", "album", "global"}
                 or isinstance(entity_id, bool)
                 or not isinstance(entity_id, int)
                 or not isinstance(code, str)

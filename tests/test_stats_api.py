@@ -12,7 +12,9 @@ from zoneinfo import ZoneInfo
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
+import app as app_module
 from app import app
 from core.normalize import load_rules
 from core.stats_sql import (
@@ -40,6 +42,40 @@ from core.stats_sql import (
 )
 
 PUBLIC_DIR = Path(__file__).resolve().parents[1] / "public"
+
+
+def test_achievement_cache_keys_change_when_catalog_version_changes(monkeypatch) -> None:
+    def request(path: str) -> Request:
+        return Request(
+            {
+                "type": "http",
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": path,
+                "raw_path": path.encode("ascii"),
+                "query_string": b"",
+                "headers": [],
+                "client": ("testclient", 80),
+                "server": ("testserver", 80),
+            }
+        )
+
+    original_achievements_key = app_module._cache_context(
+        request("/api/achievements/catalog")
+    )["cache_key"]
+    original_summary_key = app_module._cache_context(
+        request("/api/summary")
+    )["cache_key"]
+
+    monkeypatch.setattr(app_module, "CATALOG_VERSION", 999)
+
+    assert app_module._cache_context(request("/api/achievements/catalog"))[
+        "cache_key"
+    ] != original_achievements_key
+    assert app_module._cache_context(request("/api/summary"))[
+        "cache_key"
+    ] == original_summary_key
 
 
 def _dashboard_module_source(client: TestClient) -> str:
@@ -1226,8 +1262,10 @@ def test_new_analytics_routes_are_public(monkeypatch) -> None:
             client.get("/api/data-quality"),
             client.get("/api/achievements/overview"),
             client.get("/api/achievements/catalog?entity=artist"),
+            client.get("/api/achievements/catalog?entity=album"),
             client.get("/api/achievements/artist?name=Yung%20Beef"),
             client.get("/api/achievements/track?title=CELL&artists=Nko"),
+            client.get("/api/achievements/album?name=Álbum"),
             client.get("/api/achievements/recent?limit=10"),
         ]
         monkeypatch.setattr(
@@ -1236,7 +1274,7 @@ def test_new_analytics_routes_are_public(monkeypatch) -> None:
                 "available": True,
                 "computed": False,
                 "catalog_version": None,
-                "current_catalog_version": 1,
+                "current_catalog_version": 2,
                 "computed_for_data_version": None,
                 "current_data_version": 2,
                 "computed_at": None,
@@ -1246,7 +1284,7 @@ def test_new_analytics_routes_are_public(monkeypatch) -> None:
         monkeypatch.setattr("app._query_database", lambda operation: [])
         leaders = client.get("/api/achievements/leaders?code=artist_devotion")
 
-    assert [response.status_code for response in responses] == [200] * 9
+    assert [response.status_code for response in responses] == [200] * 11
     assert status.status_code == 200
     assert status.json()["computed"] is False
     assert leaders.status_code == 200
@@ -1276,15 +1314,22 @@ def test_achievement_seen_accepts_unlock_ids_and_rejects_invalid_payload(monkeyp
                         "entity_id": 12,
                         "code": "artist_devotion",
                         "tier": 2,
-                    }
+                    },
+                    {
+                        "entity_type": "album",
+                        "entity_id": 7,
+                        "code": "album_plays",
+                        "tier": 1,
+                    },
                 ]
             },
         )
         invalid = client.post("/api/achievements/seen", json={"ids": [[]]})
 
     assert response.status_code == 200
-    assert response.json() == {"marked": 1}
+    assert response.json() == {"marked": 2}
     assert "update public.achievement_unlock" in cursor.statements[0][0].lower()
+    assert cursor.statements[1][1][0] == "album"
     assert invalid.status_code == 422
 
 
@@ -1377,6 +1422,9 @@ def test_dashboard_phase1_visual_fixes(monkeypatch) -> None:
     assert "Discos de Oro, Platino y Diamante" in html
     assert 'id="tab-achievements"' in html
     assert 'id="profile-achievements"' in html
+    assert 'id="achievement-tab-albums"' in html
+    assert 'id="achievement-pane-albums"' in html
+    assert 'id="achievements-album-leaders"' in html
     assert "renderAchievementCard(family)" in html
     assert "profile-achievement-history" in html
     assert "achievement-tier-ladder" in html
@@ -1487,11 +1535,11 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
 def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.27")
-        script = client.get("/js/main.js?v=6.30")
+        styles = client.get("/css/main.css?v=6.31")
+        script = client.get("/js/main.js?v=6.33")
 
-    assert 'href="/css/main.css?v=6.27"' in response.text
-    assert 'src="/js/main.js?v=6.30"' in response.text
+    assert 'href="/css/main.css?v=6.31"' in response.text
+    assert 'src="/js/main.js?v=6.33"' in response.text
     assert 'id="artist-search" type="search"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
@@ -1519,12 +1567,12 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.27")
-        script = client.get("/js/main.js?v=6.30")
+        styles = client.get("/css/main.css?v=6.31")
+        script = client.get("/js/main.js?v=6.33")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/css/main.css?v=6.27"' in response.text
-    assert 'src="/js/main.js?v=6.30"' in response.text
+    assert 'href="/css/main.css?v=6.31"' in response.text
+    assert 'src="/js/main.js?v=6.33"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
@@ -1545,7 +1593,7 @@ def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None
 
 def test_dashboard_css_modules_are_served() -> None:
     with TestClient(app) as client:
-        main_css = client.get("/css/main.css?v=6.25")
+        main_css = client.get("/css/main.css?v=6.31")
         css_modules = [
             client.get(f"/css/{name}?v=6.2")
             for name in (
@@ -1561,7 +1609,7 @@ def test_dashboard_css_modules_are_served() -> None:
     assert all(response.status_code == 200 for response in css_modules)
     assert all(response.headers["content-type"].startswith("text/css") for response in css_modules)
     assert '@import url("/css/tokens.css?v=6.2")' in main_css.text
-    assert '@import url("/css/components.css?v=6.25")' in main_css.text
+    assert '@import url("/css/components.css?v=6.26")' in main_css.text
     assert "body.profile-page-active #entity-profile-page { display: block; }" in css_modules[3].text
 
 

@@ -187,8 +187,10 @@ def build_desired_unlocks(
 ) -> list[dict[str, Any]]:
     artist_ids = None if scope.full else scope.artist_ids
     track_ids = None if scope.full else scope.track_ids
+    album_ids = None if scope.full else scope.album_ids
     artist_metrics = _metric_rows(cursor, "artist_metric", "artist_id", artist_ids)
     track_metrics = _metric_rows(cursor, "track_metric", "group_id", track_ids)
+    album_metrics = _metric_rows(cursor, "album_metric", "album_id", album_ids)
     artist_daily_rows = _rows(cursor, "daily_artist", "artist_id", artist_ids)
     track_daily_rows = _rows(cursor, "daily_group", "group_id", track_ids)
 
@@ -198,6 +200,75 @@ def build_desired_unlocks(
     track_daily: dict[int, list[tuple[date, int]]] = defaultdict(list)
     for row in track_daily_rows:
         track_daily[int(row["entity_id"])].append((row["day"], int(row["plays"])))
+
+    cursor.execute(
+        """
+        select album.album_id as entity_id, daily.day,
+               sum(daily.plays)::bigint as plays
+        from public.daily_album daily
+        join public.album_metric album using (album_key)
+        where (%s::bigint[] is null or album.album_id = any(%s))
+        group by album.album_id, daily.day
+        order by album.album_id, daily.day
+        """,
+        (album_ids, album_ids),
+    )
+    album_daily: dict[int, list[tuple[date, int]]] = defaultdict(list)
+    for row in cursor.fetchall():
+        album_daily[int(row["entity_id"])].append((row["day"], int(row["plays"])))
+
+    track_crown_events: dict[tuple[int, str], list[date]] = defaultdict(list)
+    cursor.execute(
+        """
+        select period, period_start, top_group_id
+        from public.period_report
+        where period in ('month', 'year')
+          and top_group_id is not null
+          and (
+              (period = 'month'
+               and (period_start + interval '1 month')::date <= %s)
+              or (period = 'year'
+                  and extract(year from period_start) < extract(year from %s::date))
+          )
+          and (%s::bigint[] is null or top_group_id = any(%s))
+        """,
+        (today, today, track_ids, track_ids),
+    )
+    for row in cursor.fetchall():
+        period = str(row["period"])
+        period_end = (
+            _period_end(period, row["period_start"])
+            if period == "month"
+            else date(row["period_start"].year, 12, 31)
+        )
+        if period_end is not None and period_end < today:
+            track_crown_events[(int(row["top_group_id"]), period)].append(period_end)
+
+    cursor.execute(
+        """
+        with yearly_plays as (
+            select group_id, extract(year from day)::integer as year,
+                   sum(plays)::bigint as plays
+            from public.daily_group
+            where extract(year from day) < %s
+            group by group_id, extract(year from day)
+        ),
+        yearly_rank as (
+            select group_id, year,
+                   rank() over (partition by year order by plays desc, group_id) as place
+            from yearly_plays
+        )
+        select group_id, make_date(year, 12, 31) as event_day
+        from yearly_rank
+        where place <= 10
+          and (%s::bigint[] is null or group_id = any(%s))
+        order by group_id, event_day
+        """,
+        (today.year, track_ids, track_ids),
+    )
+    track_year_top10_events: dict[int, list[date]] = defaultdict(list)
+    for row in cursor.fetchall():
+        track_year_top10_events[int(row["group_id"])].append(row["event_day"])
 
     artist_group_days: dict[int, dict[int, list[tuple[date, int]]]] = defaultdict(
         lambda: defaultdict(list)
@@ -424,13 +495,38 @@ def build_desired_unlocks(
                 )
         elif family.entity == "track":
             for group_id, metric in track_metrics.items():
+                event_map: dict[int, tuple[date, dict[str, Any]]] = {}
+                if family.code == "track_crown_month":
+                    event_map = _ordinal_dates(
+                        sorted(track_crown_events[(group_id, "month")]),
+                        {tier.threshold for tier in family.tiers},
+                    )
+                elif family.code == "track_crown_year":
+                    event_map = _ordinal_dates(
+                        sorted(track_crown_events[(group_id, "year")]),
+                        {tier.threshold for tier in family.tiers},
+                    )
+                elif family.code == "track_year_hit":
+                    event_map = _ordinal_dates(
+                        track_year_top10_events[group_id],
+                        {tier.threshold for tier in family.tiers},
+                    )
                 event_map = _events_for_family(
                     family,
                     metric,
                     track_daily.get(group_id, []),
-                    extra={},
+                    extra={family.code: event_map} if event_map else {},
                 )
                 desired.extend(_unlocks_for_metric(family, metric, group_id, event_map))
+        elif family.entity == "album":
+            for album_id, metric in album_metrics.items():
+                event_map = _events_for_family(
+                    family,
+                    metric,
+                    album_daily.get(album_id, []),
+                    extra={},
+                )
+                desired.extend(_unlocks_for_metric(family, metric, album_id, event_map))
         else:
             event_map = _events_for_family(
                 family,

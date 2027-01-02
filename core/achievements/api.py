@@ -157,7 +157,7 @@ def _recent_items(
             entity_id = int(decoded["entity_id"])
             code = str(decoded["code"])
             tier = int(decoded["tier"])
-            if entity_type not in {"artist", "track", "global"}:
+            if entity_type not in {"artist", "track", "album", "global"}:
                 raise ValueError
         except (ValueError, TypeError, KeyError, UnicodeError, json.JSONDecodeError):
             raise HTTPException(status_code=422, detail="El cursor de logros no es válido.") from None
@@ -178,13 +178,15 @@ def _recent_items(
         select unlock.entity_type, unlock.entity_id, unlock.code, unlock.tier,
                unlock.value, unlock.unlocked_on, unlock.detected_at,
                unlock.seen_at, unlock.evidence,
-               coalesce(artist.name, track.title, 'Biblioteca') as name,
+               coalesce(artist.name, track.title, album.album_name, 'Biblioteca') as name,
                track.artist_names
         from public.achievement_unlock unlock
         left join public.artists artist
           on unlock.entity_type = 'artist' and artist.id = unlock.entity_id
         left join public.track_metric track
           on unlock.entity_type = 'track' and track.group_id = unlock.entity_id
+        left join public.album_metric album
+          on unlock.entity_type = 'album' and album.album_id = unlock.entity_id
         {where}
         order by unlock.detected_at desc, unlock.entity_type desc,
                  unlock.entity_id desc, unlock.code desc, unlock.tier desc
@@ -339,6 +341,8 @@ def _upcoming_achievements(cursor: Any) -> list[dict[str, Any]]:
     artists = list(cursor.fetchall())
     cursor.execute("select * from public.track_metric")
     tracks = list(cursor.fetchall())
+    cursor.execute("select * from public.album_metric")
+    albums = list(cursor.fetchall())
     cursor.execute("select * from public.global_metric where id = 1")
     global_metric = cursor.fetchone()
     candidates: list[dict[str, Any]] = []
@@ -350,7 +354,7 @@ def _upcoming_achievements(cursor: Any) -> list[dict[str, Any]]:
                 (row["artist_id"], row, row["name"])
                 for row in artists
             ]
-        else:
+        elif family.entity == "track":
             metrics = [
                 (
                     row["group_id"],
@@ -358,6 +362,11 @@ def _upcoming_achievements(cursor: Any) -> list[dict[str, Any]]:
                     f'{row["title"]} — {", ".join(row["artist_names"])}',
                 )
                 for row in tracks
+            ]
+        else:
+            metrics = [
+                (row["album_id"], row, row["album_name"])
+                for row in albums
             ]
         for entity_id, metric, name in metrics:
             if metric is None:
@@ -743,6 +752,101 @@ def get_achievement_track(
     return {"tracks": result}
 
 
+def get_achievement_album(cursor: Any, *, name: str) -> dict[str, Any]:
+    cursor.execute(
+        """
+        select album_id, album_name
+        from public.album_metric
+        where album_key = lower(btrim(%s))
+        """,
+        (name,),
+    )
+    album = cursor.fetchone()
+    if album is None:
+        return {"album": None, "families": []}
+
+    album_id = int(album["album_id"])
+    cursor.execute(
+        "select * from public.album_metric where album_id = %s",
+        (album_id,),
+    )
+    metric = cursor.fetchone() or {}
+    cursor.execute(
+        """
+        select code, tier, unlocked_on, value, evidence
+        from public.achievement_unlock
+        where entity_type = 'album' and entity_id = %s
+        order by code, tier
+        """,
+        (album_id,),
+    )
+    unlocked: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in cursor.fetchall():
+        unlocked[row["code"]].append(
+            {
+                "tier": int(row["tier"]),
+                "on": row["unlocked_on"],
+                "value": row["value"],
+                "evidence": row["evidence"],
+            }
+        )
+    cursor.execute(
+        """
+        select code, tier, holders, population, pct, rarity, record_entity_id,
+               record_value
+        from public.achievement_stat
+        """
+    )
+    stats = {
+        (row["code"], int(row["tier"])): {
+            "holders": int(row["holders"]),
+            "population": int(row["population"]),
+            "pct": float(row["pct"]),
+            "rarity": row["rarity"],
+            "record_entity_id": row["record_entity_id"],
+            "record_value": row["record_value"],
+        }
+        for row in cursor.fetchall()
+    }
+    families = []
+    for family in FAMILIES:
+        if family.entity != "album":
+            continue
+        value = metric.get(family.metric)
+        progress = _family_progress(family, value)
+        tier = progress["tier"]
+        families.append(
+            {
+                "code": family.code,
+                "name": family.name,
+                "description": family.description,
+                "unit": family.unit,
+                "icon": family.icon,
+                "tiers": [
+                    {"tier": item.level, "name": item.name, "threshold": item.threshold}
+                    for item in family.tiers
+                ],
+                "value": value,
+                "tier": tier,
+                "tier_name": progress["tier_name"],
+                "max_tier": len(family.tiers),
+                "next": progress["next"],
+                "progress_pct": progress["progress_pct"],
+                "unlocked": unlocked.get(family.code, []),
+                "rarity": stats.get((family.code, tier)) if tier else None,
+                "record": bool(
+                    tier
+                    and stats.get((family.code, tier), {}).get("record_entity_id")
+                    == album_id
+                ),
+            }
+        )
+    return {
+        "album": {"id": album_id, "name": album["album_name"]},
+        "families": families,
+    }
+
+
 def get_achievement_leaders(
     cursor: Any,
     *,
@@ -763,12 +867,21 @@ def get_achievement_leaders(
                 "artist_id",
                 "artist_metric.name",
             )
-        else:
+            item_fields = "null::text as title, null::text[] as artists"
+        elif family.entity == "track":
             table, entity_column, label = (
                 "track_metric",
                 "group_id",
                 "track_metric.title || ' — ' || array_to_string(track_metric.artist_names, ', ')",
             )
+            item_fields = f"{table}.title, {table}.artist_names as artists"
+        else:
+            table, entity_column, label = (
+                "album_metric",
+                "album_id",
+                "album_metric.album_name",
+            )
+            item_fields = "null::text as title, null::text[] as artists"
         direction = "asc" if family.inverse else "desc"
         queries.append(
             f"""
@@ -777,11 +890,7 @@ def get_achievement_leaders(
                        '{family.entity}'::text as entity_type,
                        {table}.{entity_column} as entity_id,
                        {label} as name,
-                       {
-                           "null::text as title, null::text[] as artists"
-                           if family.entity == "artist"
-                           else f"{table}.title, {table}.artist_names as artists"
-                       },
+                       {item_fields},
                        {table}.{family.metric} as value,
                        coalesce(score.points, 0) as points
                 from public.{table}
@@ -820,6 +929,7 @@ def get_achievement_recent(
 
 
 __all__ = [
+    "get_achievement_album",
     "get_achievement_artist",
     "get_achievement_catalog",
     "get_achievement_leaders",

@@ -3,7 +3,11 @@ from __future__ import annotations
 from datetime import date
 
 from core.achievements import service
-from core.achievements.api import _family_progress, get_achievement_catalog
+from core.achievements.api import (
+    _family_progress,
+    get_achievement_album,
+    get_achievement_catalog,
+)
 from core.achievements.catalog import (
     ARTIST_LEVEL_NAMES,
     CATALOG_VERSION,
@@ -32,12 +36,19 @@ from scripts.achievements_calibrate import _percentile, _propose_thresholds
 def test_catalog_has_unique_codes_and_only_calibrated_families_are_active() -> None:
     codes = [family.code for family in FAMILIES]
 
-    assert CATALOG_VERSION == 1
+    assert CATALOG_VERSION == 2
     assert len(codes) == len(set(codes))
     assert all(family.tiers for family in FAMILIES)
     assert all(not family.calibration_required for family in FAMILIES)
     assert all(not family.tiers for family in PENDING_FAMILIES)
     assert {family.code for family in PENDING_FAMILIES}.isdisjoint(codes)
+    assert {
+        "track_crown_month",
+        "track_crown_year",
+        "track_year_hit",
+        "album_plays",
+        "album_constancy",
+    } <= set(codes)
 
 
 def test_catalog_preserves_documented_thresholds_points_and_nonsequential_levels() -> None:
@@ -61,6 +72,24 @@ def test_catalog_preserves_documented_thresholds_points_and_nonsequential_levels
         "Oyente", "Curioso", "Aficionado", "Fan",
         "Superfán", "Devoto", "Leyenda",
     )
+    assert [
+        tier.threshold for tier in FAMILY_BY_CODE["track_crown_month"].tiers
+    ] == [1, 3, 6, 12]
+    assert [
+        tier.threshold for tier in FAMILY_BY_CODE["track_crown_year"].tiers
+    ] == [1, 2, 3]
+    assert [
+        tier.level for tier in FAMILY_BY_CODE["track_crown_year"].tiers
+    ] == [3, 4, 5]
+    assert [
+        tier.threshold for tier in FAMILY_BY_CODE["track_year_hit"].tiers
+    ] == [1, 2, 3, 4]
+    assert [
+        tier.threshold for tier in FAMILY_BY_CODE["album_plays"].tiers
+    ] == [5, 22, 67, 181, 287, 407]
+    assert [
+        tier.threshold for tier in FAMILY_BY_CODE["album_constancy"].tiers
+    ] == [4, 19, 48, 87, 117, 176]
 
 
 def test_artist_collector_levels_and_rarity_boundaries() -> None:
@@ -124,11 +153,14 @@ def test_metric_refresh_binds_every_placeholder_without_mutating_source_tables()
         def execute(self, query: str, params: tuple[object, ...] = ()) -> None:
             self.statements.append((query, params))
 
+        def fetchall(self) -> list[dict[str, object]]:
+            return []
+
     cursor = Cursor()
     scope = refresh_metrics(cursor, today=date(2026, 12, 27))
 
     assert scope.full
-    assert len(cursor.statements) == 5
+    assert len(cursor.statements) == 8
     for query, params in cursor.statements:
         assert query.count("%s") == len(params)
         assert "public.plays" not in query
@@ -137,6 +169,51 @@ def test_metric_refresh_binds_every_placeholder_without_mutating_source_tables()
         "join public.track_group on track_group.id = totals.group_id"
         in track_metric_query
     )
+    assert "month_wins" in track_metric_query
+    assert "year_top10" in track_metric_query
+    album_metric_query = " ".join(cursor.statements[2][0].lower().split())
+    assert "insert into public.album_metric" in album_metric_query
+
+
+def test_album_achievement_profile_returns_progress_and_unlocks() -> None:
+    class Cursor:
+        def __init__(self) -> None:
+            self.one_rows = [
+                {"album_id": 7, "album_name": "Álbum"},
+                {"album_id": 7, "plays": 5, "active_days": 4},
+            ]
+            self.many_rows = [
+                [
+                    {
+                        "code": "album_plays",
+                        "tier": 1,
+                        "unlocked_on": date(2024, 1, 2),
+                        "value": 5,
+                        "evidence": {},
+                    }
+                ],
+                [],
+            ]
+
+        def execute(self, query: str, params: tuple[object, ...] = ()) -> None:
+            pass
+
+        def fetchone(self) -> dict[str, object]:
+            return self.one_rows.pop(0)
+
+        def fetchall(self) -> list[dict[str, object]]:
+            return self.many_rows.pop(0)
+
+    profile = get_achievement_album(Cursor(), name="Álbum")
+
+    assert profile["album"] == {"id": 7, "name": "Álbum"}
+    assert [family["code"] for family in profile["families"]] == [
+        "album_plays",
+        "album_constancy",
+    ]
+    assert profile["families"][0]["tier"] == 1
+    assert profile["families"][0]["unlocked"][0]["tier"] == 1
+    assert profile["families"][1]["tier"] == 1
 
 
 def test_first_achievement_refresh_forces_a_full_backfill(monkeypatch) -> None:

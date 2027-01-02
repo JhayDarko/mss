@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script defer src="/vendor/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="/css/main.css?v=6.29">
+  <link rel="stylesheet" href="/css/main.css?v=6.31">
 </head>
 <body>
   <main class="shell" id="dashboard-main">
@@ -95,6 +95,7 @@
         <div class="achievement-segments" role="tablist" aria-label="Categorías de logros">
           <button type="button" role="tab" id="achievement-tab-artists" aria-controls="achievement-pane-artists" aria-selected="true">Artistas</button>
           <button type="button" role="tab" id="achievement-tab-tracks" aria-controls="achievement-pane-tracks" aria-selected="false" tabindex="-1">Canciones</button>
+          <button type="button" role="tab" id="achievement-tab-albums" aria-controls="achievement-pane-albums" aria-selected="false" tabindex="-1">Álbumes</button>
           <button type="button" role="tab" id="achievement-tab-global" aria-controls="achievement-pane-global" aria-selected="false" tabindex="-1">Sala de trofeos</button>
           <button type="button" role="tab" id="achievement-tab-secrets" aria-controls="achievement-pane-secrets" aria-selected="false" tabindex="-1">Secretos</button>
         </div>
@@ -118,6 +119,9 @@
             <div class="achievement-certification-grid" id="achievements-track-certifications"></div>
           </section>
           <div class="achievement-card-grid" id="achievements-track-leaders"></div>
+        </section>
+        <section class="achievement-pane" id="achievement-pane-albums" role="tabpanel" aria-labelledby="achievement-tab-albums" hidden>
+          <div class="achievement-card-grid" id="achievements-album-leaders"></div>
         </section>
         <section class="achievement-pane" id="achievement-pane-global" role="tabpanel" aria-labelledby="achievement-tab-global" hidden>
           <div class="achievement-card-grid" id="achievements-global-families"></div>
@@ -945,7 +949,7 @@
       </section>
       <div class="profile-content">
         <div class="report-summary-grid profile-summary" id="profile-summary"></div>
-        <section class="profile-achievements" id="profile-achievements" aria-label="Logros del artista"></section>
+        <section class="profile-achievements" id="profile-achievements" aria-label="Logros"></section>
         <div class="layout profile-layout">
           <article class="panel col-6">
             <div class="panel-header"><div><h3 id="profile-primary-list-title">Temas principales</h3><p id="profile-primary-list-caption">Las reproducciones más altas dentro del perfil.</p></div></div>
@@ -962,6 +966,6 @@
     <p class="footer-note">Los conteos incluyen créditos principales y featurings. Las sesiones usan una pausa de 30 minutos; su intervalo no representa duración real de escucha. Las proyecciones son lineales y se basan solo en el historial disponible.</p>
   </main>
 
-  <script type="module" src="/js/main.js?v=6.31"></script>
+  <script type="module" src="/js/main.js?v=6.33"></script>
 </body>
 </html>

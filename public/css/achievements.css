@@ -32,7 +32,7 @@
 .achievement-medal {
   --achievement-medal-start: #c98a56;
   --achievement-medal-end: #7a4a26;
-  --achievement-medal-ink: #311f12;
+  --achievement-medal-ink: var(--achievement-medal-start);
   position: relative;
   isolation: isolate;
   display: inline-grid;
@@ -46,31 +46,16 @@
   filter: drop-shadow(0 5px 10px rgb(0 0 0 / 18%));
 }
 
-.achievement-medal::before,
-.achievement-medal::after {
+.achievement-medal::before {
   position: absolute;
   content: "";
   pointer-events: none;
-}
-
-.achievement-medal::before {
   inset: 3px;
   clip-path: inherit;
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--achievement-medal-start) 30%, var(--surface-raised)),
-    var(--surface)
-  );
-}
-
-.achievement-medal::after {
-  inset: 10px 11px;
-  border: 1px solid color-mix(in srgb, var(--achievement-medal-start) 58%, transparent);
-  border-radius: 50%;
   background: radial-gradient(
-    circle at 35% 25%,
+    circle at 50% 30%,
     color-mix(in srgb, var(--achievement-medal-start) 22%, var(--surface-raised)),
-    var(--surface) 72%
+    var(--surface) 70%
   );
 }
 
@@ -95,7 +80,6 @@
 .achievement-medal.tier-2 {
   --achievement-medal-start: #edf1f4;
   --achievement-medal-end: #77828e;
-  --achievement-medal-ink: #46515b;
 }
 .achievement-medal.tier-3 {
   --achievement-medal-start: #ffe28a;
@@ -113,7 +97,6 @@
 .achievement-medal.tier-7 {
   --achievement-medal-start: #ffb2e4;
   --achievement-medal-end: #7b2cff;
-  --achievement-medal-ink: #55125b;
   animation: achievement-medal-glow 4s ease-in-out infinite;
 }
 

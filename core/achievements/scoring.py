@@ -50,8 +50,11 @@ def _family_stats(cursor: Any) -> list[tuple[Any, ...]]:
     for family in FAMILIES:
         if family.entity == "global":
             continue
-        table = "artist_metric" if family.entity == "artist" else "track_metric"
-        entity_column = "artist_id" if family.entity == "artist" else "group_id"
+        table, entity_column = {
+            "artist": ("artist_metric", "artist_id"),
+            "track": ("track_metric", "group_id"),
+            "album": ("album_metric", "album_id"),
+        }[family.entity]
         for tier in family.tiers:
             ordering = "asc" if family.inverse else "desc"
             queries.append(

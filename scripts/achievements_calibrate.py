@@ -26,6 +26,9 @@ DOCUMENTED_EXCEPTIONS = {
     "artist_year_crown",
     "artist_takeoff",
     "artist_loyalty",
+    "track_crown_month",
+    "track_crown_year",
+    "track_year_hit",
 }
 
 
@@ -54,7 +57,9 @@ def _active_family_report(cursor: Any) -> list[dict[str, Any]]:
     report = []
     for family in FAMILIES:
         table = "artist_metric" if family.entity == "artist" else (
-            "track_metric" if family.entity == "track" else "global_metric"
+            "track_metric" if family.entity == "track" else (
+                "album_metric" if family.entity == "album" else "global_metric"
+            )
         )
         cursor.execute(
             f"select {family.metric} as value from public.{table} "
@@ -153,61 +158,6 @@ def _pending_report(cursor: Any, today: date) -> dict[str, Any]:
         ) return_counts using (artist_id)
         """,
     )
-    track_month = _pending_distribution(
-        cursor,
-        """
-        select coalesce(wins.count, 0)::integer as value
-        from public.track_metric metric
-        left join (
-            select top_group_id, count(*)::integer as count
-            from public.period_report
-            where period = 'month'
-              and (period_start + interval '1 month')::date <= %s
-              and top_group_id is not null
-            group by top_group_id
-        ) wins on wins.top_group_id = metric.group_id
-        """,
-        (today,),
-    )
-    track_year = _pending_distribution(
-        cursor,
-        """
-        select coalesce(wins.count, 0)::integer as value
-        from public.track_metric metric
-        left join (
-            select top_group_id, count(*)::integer as count
-            from public.period_report
-            where period = 'year'
-              and extract(year from period_start) < extract(year from %s::date)
-              and top_group_id is not null
-            group by top_group_id
-        ) wins on wins.top_group_id = metric.group_id
-        """,
-        (today,),
-    )
-    track_year_top10 = _pending_distribution(
-        cursor,
-        """
-        with yearly as (
-            select group_id, extract(year from day)::integer as year,
-                   sum(plays)::bigint as plays
-            from public.daily_group
-            where extract(year from day) < extract(year from %s::date)
-            group by group_id, extract(year from day)
-        ),
-        ranked as (
-            select group_id, year,
-                   rank() over (partition by year order by plays desc, group_id) as place
-            from yearly
-        )
-        select count(ranked.year)::integer as value
-        from public.track_metric metric
-        left join ranked
-          on ranked.group_id = metric.group_id and ranked.place <= 10
-        group by metric.group_id
-        """,
-        (today,),
-    )
     soundtrack = _pending_distribution(
         cursor,
         """
@@ -232,9 +182,6 @@ def _pending_report(cursor: Any, today: date) -> dict[str, Any]:
     )
     return {
         "artist_comeback": comeback,
-        "track_crown_month": track_month,
-        "track_crown_year": track_year,
-        "track_year_hit": track_year_top10,
         "secret_day_soundtrack": soundtrack,
         "unavailable_from_rollups": {
             "artist_tags": (

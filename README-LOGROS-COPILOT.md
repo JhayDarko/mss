@@ -50,13 +50,13 @@ Archivos de referencia (copiar al repositorio):
 |---|---|
 | **Familia** | Un tipo de logro con su métrica (p. ej. `artist_devotion` "Devoción": reproducciones). |
 | **Nivel** (tier) | Escalón dentro de una familia: 1 Bronce, 2 Plata, 3 Oro, 4 Platino, 5 Diamante, 6 Leyenda. |
-| **Medalla** | Un nivel desbloqueado de una familia para una entidad (artista, canción o biblioteca). |
+| **Medalla** | Un nivel desbloqueado de una familia para una entidad (artista, canción, álbum o biblioteca). |
 | **Puntos** | Cada nivel da puntos: Bronce 10 · Plata 25 · Oro 50 · Platino 100 · Diamante 200 · Leyenda 400. Se **acumulan** (un Platino suma 10+25+50+100). |
 | **Nivel del artista** | Según los puntos acumulados (ver 4.2). Oyente → Leyenda. |
 | **Rareza** | % de entidades que tienen ese nivel (ver 4.3). |
 | **Sello** | Etiqueta de identidad **dinámica** (no es medalla): "Madrugador", "Búho", "Fin de semana"… |
 | **Logro secreto** | Se muestra como "???" hasta desbloquearlo. |
-| **Entidad** | `artist`, `track` (grupo de canción) o `global` (la biblioteca). |
+| **Entidad** | `artist`, `track` (grupo de canción), `album` o `global` (la biblioteca). |
 
 ---
 
@@ -80,7 +80,7 @@ Archivos de referencia (copiar al repositorio):
 Color de la insignia de nivel: Oyente gris · Curioso bronce · Aficionado plata · Fan oro · Superfán platino · Devoto diamante · Leyenda holográfico (mismos tokens que los niveles de medalla).
 
 ### 4.3 Rareza
-Para cada `(familia, nivel)`: `pct = poseedores / población`. Población = artistas con ≥1 reproducción (artistas), grupos de canción con ≥1 reproducción (canciones). Etiquetas:
+Para cada `(familia, nivel)`: `pct = poseedores / población`. Población = artistas con ≥1 reproducción (artistas), grupos de canción con ≥1 reproducción (canciones) o álbumes con ≥1 reproducción (álbumes). Etiquetas:
 
 | Rareza | % de poseedores | Color de la etiqueta |
 |---|---|---|
@@ -156,13 +156,24 @@ Se muestran como "???" hasta desbloquearlos. Todos **calibrar** con el script an
 | `track_loop` | En bucle | Máximo de reproducciones en un día | 3 · 4 · 5 · 8 · 10 | 110 · 27 · 9 · 2 · 1 |
 | `track_longevity` | Longevidad | Días distintos en que se escuchó | 20 · 30 · 40 · 60 · 80 | 2.064 · 424 · 123 · 8 · ≤8 |
 | `track_evergreen` | Siempreviva | Meses distintos en que se escuchó | 12 · 18 · 24 · 30 · 36 | 1.105 · 274 · 45 · 5 · 0 |
-| `track_crown_month` | Canción del mes | Meses completos como canción #1 del mes | 1 · 3 · 6 · 12 | calibrar |
-| `track_crown_year` | Canción del año | Años cerrados como canción #1 del año (III-V) | 1 · 2 · 3 | calibrar |
-| `track_year_hit` | Éxito anual | Años cerrados en el top 10 de canciones | 1 · 2 · 3 · 4 | calibrar |
+| `track_crown_month` | Canción del mes | Meses completos como canción #1 del mes | 1 · 3 · 6 · 12 | 42 · 0 · 0 · 0 |
+| `track_crown_year` | Canción del año | Años cerrados como canción #1 del año (III-V) | 1 · 2 · 3 | 4 · 0 · 0 |
+| `track_year_hit` | Éxito anual | Años cerrados en el top 10 de canciones | 1 · 2 · 3 · 4 | 38 · 2 · 0 · 0 |
 
 Las certificaciones conservan los nombres actuales (Oro 50, Platino 75, Diamante 100) y añaden **Bronce 25 y Plata 35** para dar escalones. Nota de calibración: el número de poseedores de Oro/Platino/Diamante **sube** al unificar canciones partidas (ver 6.3).
 
-### 5.5 Biblioteca completa (entidad `global`, "Sala de trofeos")
+Las coronas y posiciones anuales se calibraron con periodos cerrados al 2-ene-2027: 42 canciones ganaron al menos un mes, 4 ganaron un año y 38 entraron al top 10 anual. Se mantienen los umbrales escalonados para que puedan crecer con el historial; los ganadores actuales desbloquean únicamente los niveles que ya alcanzan.
+
+### 5.5 Álbumes (entidad `album`)
+
+Las métricas se calibraron con 2.707 álbumes en `total_album`, usando los percentiles objetivo de poseedores del 50 %, 25 %, 12 %, 6 %, 3 % y 1 %.
+
+| Código | Nombre | Métrica | Umbrales I→VI | Poseedores hoy por nivel |
+|---|---|---|---|---|
+| `album_plays` | Reproducciones del álbum | Reproducciones totales | 5 · 22 · 67 · 181 · 287 · 407 | 1.371 · 683 · 328 · 164 · 82 · 29 |
+| `album_constancy` | Constancia del álbum | Días distintos con escuchas | 4 · 19 · 48 · 87 · 117 · 176 | 1.425 · 695 · 327 · 166 · 85 · 29 |
+
+### 5.6 Biblioteca completa (entidad `global`, "Sala de trofeos")
 
 | Código | Nombre | Métrica | Umbrales I→V | Tu estado hoy |
 |---|---|---|---|---|
@@ -177,7 +188,7 @@ Las certificaciones conservan los nombres actuales (Oro 50, Platino 75, Diamante
 
 Total de puntos hoy: **2.280** (36 de 40 medallas posibles). Sustituye y absorbe los "Hitos" actuales de la pestaña Historial (ver 11).
 
-### 5.6 Textos (copy) por defecto (español)
+### 5.7 Textos (copy) por defecto (español)
 Cada familia tiene: `name`, `description` con plantilla y `unit`. Ejemplos (el resto sigue el mismo patrón):
 
 | Código | Descripción (plantilla) |
@@ -187,6 +198,7 @@ Cada familia tiene: `name`, `description` con plantilla y `unit`. Ejemplos (el r
 | `artist_weekly_crown` | «Sé el artista #1 de {umbral} semanas completas.» |
 | `artist_takeoff` | «Llega a 100 reproducciones de {artista} en {umbral} días o menos desde la primera escucha.» |
 | `track_certification` | «{canción} alcanza {umbral} reproducciones.» |
+| `album_plays` | «Reproduce el álbum {álbum} al menos {umbral} veces.» |
 | `global_streak` | «Escucha música {umbral} días seguidos.» |
 
 ---
@@ -201,7 +213,7 @@ Cada familia tiene: `name`, `description` con plantilla y `unit`. Ejemplos (el r
 - **Días de "Despegue"** = diferencia de fechas del calendario (fecha de la reproducción nº 100 − fecha de la primera), no diferencia de horas.
 
 ### 6.2 Fuentes (ya existen en el esquema v15.6)
-`daily_artist(day, artist_id, role, plays)` · `daily_artist_group(day, artist_id, role, group_id, plays)` · `daily_group` · `total_artist(role='all')` · `period_report(period, period_start, top_artist_id, …)` · `play_session` · `daily_total`. **No se consulta `plays` directamente.**
+`daily_artist(day, artist_id, role, plays)` · `daily_artist_group(day, artist_id, role, group_id, plays)` · `daily_group` · `daily_album(day, album_key, album_name, plays)` · `total_album` · `total_artist(role='all')` · `period_report(period, period_start, top_artist_id, …)` · `play_session` · `daily_total`. **No se consulta `plays` directamente.**
 
 ### 6.3 Dependencia con la limpieza de datos
 - **Canciones partidas** (`README-DATOS-COPILOT.md` 3.4): hoy una misma canción con distintos créditos se cuenta como grupos distintos → baja "Éxitos", "Repertorio" y las certificaciones. Tras aplicar las uniones aprobadas, **todo el sistema se recalcula** (ver 8.4) y los poseedores de Oro/Platino/Diamante aumentan.
@@ -338,7 +350,7 @@ Recalcular dos veces con los mismos datos produce exactamente el mismo resultado
 
 ## 8. Modelo de datos
 
-Crear una migración `db/migrations/004_achievements.sql` y reflejarla en `db/schema.sql`. Activar RLS en todas las tablas (sin políticas), como en las demás.
+El esquema base está en `db/migrations/005_achievements.sql`; la expansión de métricas de canciones y álbumes está en `db/migrations/006_album_achievements.sql`. Ambos cambios se reflejan en `db/schema.sql`. Activar RLS en todas las tablas (sin políticas), como en las demás.
 
 ### 8.1 Tablas
 
@@ -361,16 +373,27 @@ create table artist_metric (
 -- Métricas por grupo de canción (análogo; ver 5.4)
 create table track_metric (
   group_id bigint primary key references track_group(id) on delete cascade,
+  title text not null, artist_names text[] not null,
   plays bigint not null, active_days int not null, active_months int not null,
-  longest_streak int not null, peak_day_plays int not null, first_day date not null, last_day date not null,
+  longest_streak int not null, streak_start date, streak_end date,
+  peak_day_plays int not null, peak_day date, first_day date not null, last_day date not null,
   month_wins int not null default 0, year_wins int not null default 0, year_top10 int not null default 0,
+  computed_at timestamptz not null default now()
+);
+
+-- Métricas de álbum, identificadas por album_key estable de los rollups
+create table album_metric (
+  album_id bigint generated by default as identity primary key,
+  album_key text primary key, album_name text not null,
+  plays bigint not null, active_days int not null,
+  first_day date not null, last_day date not null,
   computed_at timestamptz not null default now()
 );
 
 -- Una fila por medalla desbloqueada
 create table achievement_unlock (
-  entity_type text not null check (entity_type in ('artist', 'track', 'global')),
-  entity_id bigint not null,                -- artists.id | track_group.id | 0 para global
+  entity_type text not null check (entity_type in ('artist', 'track', 'album', 'global')),
+  entity_id bigint not null,                -- artists.id | track_group.id | album_metric.album_id | 0
   code text not null,                       -- p. ej. 'artist_devotion'
   tier smallint not null check (tier between 1 and 6),
   value numeric not null,                   -- valor de la métrica en el momento del cálculo
@@ -427,7 +450,7 @@ class Family:
 core/achievements/
   __init__.py
   catalog.py        # familias, umbrales, textos, niveles de artista y de coleccionista
-  metrics.py        # SQL de 6.4 (artist_metric / track_metric / global) → tablas
+  metrics.py        # SQL de métricas de artistas, canciones, álbumes y biblioteca
   unlocks.py        # SQL de 6.5 para todas las entidades → achievement_unlock
   scoring.py        # puntos, niveles, rareza, récords → achievement_score / achievement_stat
   service.py        # refresh_achievements(cursor, from_day=None), lecturas para la API
@@ -436,7 +459,7 @@ scripts/achievements_calibrate.py   # reporte de distribución y propuesta de um
 
 ### 8.4 Cuándo se calcula
 - **Completo:** tras `refresh_rollups(...)` (ver `app.py`, aplicar reglas / reconstrucción; `core/rollups.py`) y tras importaciones. Ejecuta metrics → unlocks → scoring en una transacción. Local: las métricas de artistas tardan ~1 s con 108.932 reproducciones; el refresco de resúmenes actual tarda ~19 s, así que **el cálculo de logros no es el cuello de botella**.
-- **Incremental:** tras `refresh_days(from_day, tz)` en la ingesta (`core/ingest.py`). Recalcular métricas y desbloqueos solo de los **artistas y canciones con reproducciones desde `from_day`** (`select distinct artist_id from daily_artist where day >= :from_day`), más las **coronas** (leen `period_report`, que tiene pocas filas) y siempre `scoring.py` completo (barato: agrupaciones sobre `achievement_unlock`).
+- **Incremental:** tras `refresh_days(from_day, tz)` en la ingesta (`core/ingest.py`). Recalcular métricas y desbloqueos solo de artistas, canciones y álbumes afectados desde `from_day`, más las coronas (leen `period_report`, que tiene pocas filas) y siempre `scoring.py` completo (barato: agrupaciones sobre `achievement_unlock`).
 - **Tras cada refresco**: `bump_stats_versions(cursor, data=True)` (o `history=True` si hubo reglas) para invalidar la caché de la API.
 - **Primer despliegue (relleno inicial):** insertar todos los desbloqueos con `detected_at = unlocked_on` y `seen_at = now()` para **no inundar de avisos**. A partir de ahí, los nuevos llevan `seen_at = null`.
 - **Recálculo por cambio de datos o de catálogo:** calcular el conjunto deseado y hacer *diff*: insertar nuevos, borrar los que ya no cumplan (sin aviso), conservar `seen_at`/`detected_at` de los que siguen.
@@ -445,14 +468,15 @@ scripts/achievements_calibrate.py   # reporte de distribución y propuesta de um
 
 ## 9. API
 
-Todas bajo `/api/achievements/*`, con la misma autenticación y el mismo patrón de caché por versión (`_cached_query` / `api_cache`, alcance `data`; `history` si dependen solo de periodos cerrados). **Solo leen tablas**.
+Todas bajo `/api/achievements/*`, con la misma autenticación y el mismo patrón de caché por versión (`_cached_query` / `api_cache`, alcance `data`; `history` si dependen solo de periodos cerrados). La clave de caché también incluye la versión del catálogo para no servir una lista de familias obsoleta después de un despliegue. **Solo leen tablas**.
 
 | Endpoint | Para qué | Parámetros |
 |---|---|---|
 | `GET /api/achievements/overview` | Resumen global: nivel del coleccionista, puntos, medallas, próximos logros (top 6 por cercanía), recientes (últimos 10), medalla más rara | — |
-| `GET /api/achievements/catalog` | Catálogo con estadísticas (poseedores, rareza, récord) | `entity=artist\|track\|global` |
+| `GET /api/achievements/catalog` | Catálogo con estadísticas (poseedores, rareza, récord) | `entity=artist\|track\|album\|global` |
 | `GET /api/achievements/artist` | Vitrina de un artista: nivel, puntos, familias con nivel/valor/siguiente umbral/progreso/fechas, sellos | `name` (o `artist_id`) |
 | `GET /api/achievements/track` | Medallas de una canción | `title`, `artists` |
+| `GET /api/achievements/album` | Medallas y progreso de un álbum | `name` |
 | `GET /api/achievements/leaders` | Salón de la fama: quién lidera cada familia | `code`, `limit` |
 | `GET /api/achievements/recent` | Cronología de desbloqueos | `limit`, `cursor`, `entity` |
 | `POST /api/achievements/seen` | Marca avisos como vistos | `{ "until": "2026-12-27T10:00:00Z" }` o `{ "ids": [...] }` |

@@ -12,6 +12,7 @@ class MetricScope:
     full: bool
     artist_ids: tuple[int, ...]
     track_ids: tuple[int, ...]
+    album_ids: tuple[int, ...] = ()
 
 
 _ARTIST_METRICS_SQL = """
@@ -215,21 +216,62 @@ totals as (
            min(day) as first_day, max(day) as last_day
     from d
     group by group_id
+),
+month_wins as (
+    select top_group_id as group_id, count(*)::integer as month_wins
+    from public.period_report
+    where period = 'month'
+      and (period_start + interval '1 month')::date <= %s
+      and top_group_id is not null
+      and (%s::bigint[] is null or top_group_id = any(%s))
+    group by top_group_id
+),
+year_wins as (
+    select top_group_id as group_id, count(*)::integer as year_wins
+    from public.period_report
+    where period = 'year'
+      and extract(year from period_start) < extract(year from %s::date)
+      and top_group_id is not null
+      and (%s::bigint[] is null or top_group_id = any(%s))
+    group by top_group_id
+),
+yearly_rank as (
+    select group_id, year,
+           rank() over (partition by year order by plays desc, group_id) as place
+    from (
+        select group_id, extract(year from day)::integer as year,
+               sum(plays)::bigint as plays
+        from public.daily_group
+        where extract(year from day) < extract(year from %s::date)
+        group by group_id, extract(year from day)
+    ) yearly_plays
+),
+year_top10 as (
+    select group_id, count(*)::integer as year_top10
+    from yearly_rank
+    where place <= 10
+      and (%s::bigint[] is null or group_id = any(%s))
+    group by group_id
 )
 insert into public.track_metric (
     group_id, title, artist_names, plays, active_days, active_months,
     longest_streak, streak_start, streak_end, peak_day_plays, peak_day,
-    first_day, last_day, computed_at
+    first_day, last_day, month_wins, year_wins, year_top10, computed_at
 )
 select totals.group_id, track_group.title, track_group.artist_names,
        totals.plays, totals.active_days, totals.active_months,
        streaks.streak_length, streaks.streak_start, streaks.streak_end,
        peaks.peak_day_plays, peaks.peak_day, totals.first_day, totals.last_day,
-       now()
+       coalesce(month_wins.month_wins, 0),
+       coalesce(year_wins.year_wins, 0),
+       coalesce(year_top10.year_top10, 0), now()
 from totals
 join public.track_group on track_group.id = totals.group_id
 join streaks using (group_id)
 join peaks using (group_id)
+left join month_wins using (group_id)
+left join year_wins using (group_id)
+left join year_top10 using (group_id)
 on conflict (group_id) do update set
     title = excluded.title,
     artist_names = excluded.artist_names,
@@ -241,6 +283,33 @@ on conflict (group_id) do update set
     streak_end = excluded.streak_end,
     peak_day_plays = excluded.peak_day_plays,
     peak_day = excluded.peak_day,
+    first_day = excluded.first_day,
+    last_day = excluded.last_day,
+    month_wins = excluded.month_wins,
+    year_wins = excluded.year_wins,
+    year_top10 = excluded.year_top10,
+    computed_at = excluded.computed_at
+"""
+
+_ALBUM_METRICS_SQL = """
+with totals as (
+    select album_key, min(album_name) as album_name,
+           sum(plays)::bigint as plays,
+           count(distinct day)::integer as active_days,
+           min(day) as first_day, max(day) as last_day
+    from public.daily_album
+    where (%s::text[] is null or album_key = any(%s))
+    group by album_key
+)
+insert into public.album_metric (
+    album_key, album_name, plays, active_days, first_day, last_day, computed_at
+)
+select album_key, album_name, plays, active_days, first_day, last_day, now()
+from totals
+on conflict (album_key) do update set
+    album_name = excluded.album_name,
+    plays = excluded.plays,
+    active_days = excluded.active_days,
     first_day = excluded.first_day,
     last_day = excluded.last_day,
     computed_at = excluded.computed_at
@@ -344,6 +413,29 @@ def _affected_ids(cursor: Any, from_day: date, entity: str) -> tuple[int, ...]:
     return tuple(sorted({int(row[key]) for row in cursor.fetchall()}))
 
 
+def _affected_album_keys(cursor: Any, from_day: date) -> tuple[str, ...]:
+    cursor.execute(
+        """
+        select album_key
+        from public.daily_album
+        where day >= %s
+        union
+        select album_key
+        from public.album_metric
+        where last_day >= %s
+        union
+        select album_metric.album_key
+        from public.album_metric
+        where not exists (
+            select 1 from public.daily_album
+            where daily_album.album_key = album_metric.album_key
+        )
+        """,
+        (from_day, from_day),
+    )
+    return tuple(sorted({str(row["album_key"]) for row in cursor.fetchall()}))
+
+
 def refresh_metrics(
     cursor: Any,
     *,
@@ -357,6 +449,7 @@ def refresh_metrics(
     track_ids = (
         None if full else _affected_ids(cursor, from_day, "track")
     )
+    album_keys = None if full else _affected_album_keys(cursor, from_day)
 
     if full or artist_ids:
         cursor.execute(
@@ -380,7 +473,50 @@ def refresh_metrics(
             ),
         )
     if full or track_ids:
-        cursor.execute(_TRACK_METRICS_SQL, (track_ids, track_ids))
+        cursor.execute(
+            _TRACK_METRICS_SQL,
+            (
+                track_ids,
+                track_ids,
+                today,
+                track_ids,
+                track_ids,
+                today,
+                track_ids,
+                track_ids,
+                today,
+                track_ids,
+                track_ids,
+            ),
+        )
+    album_ids: set[int] = set()
+    if full or album_keys:
+        if album_keys:
+            cursor.execute(
+                "select album_id from public.album_metric where album_key = any(%s)",
+                (album_keys,),
+            )
+            album_ids.update(int(row["album_id"]) for row in cursor.fetchall())
+        cursor.execute(_ALBUM_METRICS_SQL, (album_keys, album_keys))
+        cursor.execute(
+            """
+            delete from public.album_metric
+            where (%s::text[] is null or album_key = any(%s))
+              and not exists (
+                  select 1 from public.daily_album
+                  where daily_album.album_key = album_metric.album_key
+              )
+            """,
+            (album_keys, album_keys),
+        )
+        if album_keys is None:
+            cursor.execute("select album_id from public.album_metric")
+        else:
+            cursor.execute(
+                "select album_id from public.album_metric where album_key = any(%s)",
+                (album_keys,),
+            )
+        album_ids.update(int(row["album_id"]) for row in cursor.fetchall())
     if full:
         cursor.execute(
             """
@@ -405,4 +541,5 @@ def refresh_metrics(
         full=full,
         artist_ids=tuple(artist_ids or ()),
         track_ids=tuple(track_ids or ()),
+        album_ids=tuple(sorted(album_ids)),
     )
