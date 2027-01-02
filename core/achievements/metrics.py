@@ -227,7 +227,7 @@ select totals.group_id, track_group.title, track_group.artist_names,
        peaks.peak_day_plays, peaks.peak_day, totals.first_day, totals.last_day,
        now()
 from totals
-join public.track_group using (group_id)
+join public.track_group on track_group.id = totals.group_id
 join streaks using (group_id)
 join peaks using (group_id)
 on conflict (group_id) do update set

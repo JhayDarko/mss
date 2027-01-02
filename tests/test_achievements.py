@@ -20,6 +20,7 @@ from core.achievements.scoring import (
 )
 from core.achievements.unlocks import (
     _daily_threshold_dates,
+    _events_for_family,
     _ordinal_dates,
     _period_dates,
     _streak_dates,
@@ -131,6 +132,11 @@ def test_metric_refresh_binds_every_placeholder_without_mutating_source_tables()
     for query, params in cursor.statements:
         assert query.count("%s") == len(params)
         assert "public.plays" not in query
+    track_metric_query = " ".join(cursor.statements[1][0].lower().split())
+    assert (
+        "join public.track_group on track_group.id = totals.group_id"
+        in track_metric_query
+    )
 
 
 def test_first_achievement_refresh_forces_a_full_backfill(monkeypatch) -> None:
@@ -179,6 +185,17 @@ def test_unlock_event_dates_use_the_actual_crossing_and_nth_event() -> None:
         1: (date(2024, 1, 1), {}),
         2: (date(2024, 1, 9), {}),
     }
+
+
+def test_active_day_unlocks_store_calendar_dates_not_daily_rows() -> None:
+    days = [(date(2024, 1, day), 1) for day in range(1, 16)]
+
+    assert _events_for_family(
+        FAMILY_BY_CODE["artist_constancy"],
+        {},
+        days,
+        extra={},
+    ) == {15: (date(2024, 1, 15), {})}
 
 
 def test_streak_and_active_month_unlocks_preserve_calendar_dates() -> None:

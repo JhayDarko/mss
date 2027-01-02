@@ -161,7 +161,7 @@ def _events_for_family(
     if metric == "peak_day_plays":
         return _daily_threshold_dates(daily, thresholds)
     if metric == "active_days":
-        return _ordinal_dates(daily, thresholds)
+        return _ordinal_dates([day for day, _ in daily], thresholds)
     if metric == "active_months":
         return _period_dates(
             [day for day, _ in daily],
