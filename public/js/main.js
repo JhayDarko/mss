@@ -30,7 +30,7 @@ import { renderRankList as renderRankListUi } from "./ui/rank-list.js?v=6.3";
 import { renderStatCards as renderStatCardsUi } from "./ui/stat-card.js?v=6.3";
 import { attachRovingTabNavigation } from "./ui/tabs.js?v=6.2";
 import { getRangeParams } from "./ui/period.js?v=6.2";
-import { getViewByPanelId } from "./views/registry.js?v=6.2";
+import { getViewByPanelId } from "./views/registry.js?v=6.26";
 
     const pageError = document.getElementById("page-error");
     const pageErrorMessage = document.getElementById("page-error-message");
@@ -173,6 +173,19 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         track: "/api/track-profile",
         album: "/api/album-profile",
       };
+      const achievementsPath = route.profile === "artist"
+        ? "/api/achievements/artist"
+        : route.profile === "track"
+          ? "/api/achievements/track"
+          : null;
+      if (achievementsPath && requestUrl.pathname === achievementsPath) {
+        if (route.profile === "artist") {
+          return requestUrl.searchParams.get("name") === route.item.name;
+        }
+        return requestUrl.searchParams.get("title") === route.item.title
+          && JSON.stringify(requestUrl.searchParams.getAll("artists"))
+            === JSON.stringify(route.item.artists);
+      }
       if (requestUrl.pathname !== pathByProfile[route.profile]) return false;
       for (const key of ["range", "from", "to"]) {
         if (requestUrl.searchParams.get(key) !== (route.range?.[key] || null)) return false;
@@ -460,8 +473,8 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       movePanelContents("#artist-lifecycle-table", "#history-pane-artists");
       movePanelContents("#inactive-artists-table", "#history-pane-artists");
       movePanelContents("#comparison-summary", "#history-pane-milestones");
-      movePanelContents("#milestones-summary", "#history-pane-milestones");
-      movePanelContents("#artists-to-100-table", "#history-pane-milestones");
+      movePanelContents("#milestones-summary", "#achievement-legacy-milestones");
+      movePanelContents("#artists-to-100-table", "#achievement-legacy-milestones");
       movePanelContents("#projection-summary", "#history-pane-milestones");
       movePanelContents("#sessions-summary", "#habits-extra-grid");
       movePanelContents("#marathons-table", "#habits-extra-grid");
@@ -1104,6 +1117,14 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         );
       }
       container.append(allTimeSection);
+      const historyDetails = document.createElement("details");
+      historyDetails.className = "profile-achievement-history";
+      const historySummary = document.createElement("summary");
+      historySummary.textContent = "Historial de posiciones y logros anteriores";
+      const historyContent = document.createElement("div");
+      historyContent.append(...container.childNodes);
+      historyDetails.append(historySummary, historyContent);
+      container.replaceChildren(historyDetails);
     }
 
     function appendTrackAchievements(achievements) {
@@ -1169,6 +1190,142 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         );
       }
       container.append(leadership);
+      const historyDetails = document.createElement("details");
+      historyDetails.className = "profile-achievement-history";
+      const historySummary = document.createElement("summary");
+      historySummary.textContent = "Historial de posiciones y canciones del año";
+      const historyContent = document.createElement("div");
+      historyContent.append(...container.childNodes);
+      historyDetails.append(historySummary, historyContent);
+      container.replaceChildren(historyDetails);
+    }
+
+    function appendAchievementVitrine(data, profile) {
+      const container = document.getElementById("profile-achievements");
+      if (profile === "artist") {
+        const showcase = document.createElement("section");
+        showcase.className = "profile-achievement-showcase";
+        const heading = document.createElement("div");
+        heading.className = "profile-achievement-heading";
+        heading.append(
+          createAchievementMedal(
+            data.level.level,
+            "trophy",
+            `Nivel ${data.level.level}, ${data.level.name}`,
+          ),
+        );
+        const copy = document.createElement("div");
+        const title = document.createElement("h3");
+        title.textContent = `${data.level.name} · ${formatNumber(data.level.points)} puntos`;
+        const caption = document.createElement("p");
+        caption.textContent = `${formatNumber(data.medals)} medallas en ${data.families_with_medals} familias`;
+        copy.append(title, caption);
+        heading.append(copy);
+        showcase.append(heading);
+        if (data.level.next) {
+          const next = document.createElement("p");
+          next.className = "achievement-next";
+          next.textContent =
+            `Siguiente nivel: ${data.level.next.name} · faltan ${formatNumber(data.level.next.remaining)} puntos`;
+          showcase.append(next);
+          appendAchievementProgress(
+            showcase,
+            data.level,
+            data.level.points,
+            "puntos",
+          );
+        }
+        const positions = document.createElement("div");
+        positions.className = "achievement-summary-stats";
+        for (const [label, value] of [
+          ["Siempre", data.positions.all_time],
+          ["Esta semana", data.positions.week],
+          ["Este mes", data.positions.month],
+          ["Este año", data.positions.year]
+        ]) {
+          const item = document.createElement("div");
+          const name = document.createElement("span");
+          name.textContent = label;
+          const rank = document.createElement("strong");
+          rank.textContent = value == null ? "Fuera del ranking" : `#${formatNumber(value)}`;
+          item.append(name, rank);
+          positions.append(item);
+        }
+        showcase.append(positions);
+        if (data.tags.length) {
+          const tags = document.createElement("div");
+          tags.className = "achievement-tags";
+          for (const tag of data.tags) {
+            const chip = document.createElement("span");
+            chip.textContent = tag.code.replace("tag_", "").replaceAll("_", " ");
+            tags.append(chip);
+          }
+          showcase.append(tags);
+        }
+        if (data.discovery_guarded) {
+          const note = document.createElement("p");
+          note.className = "achievement-discovery-note";
+          note.textContent =
+            "Los logros de descubrimiento no cuentan para artistas que aparecen al inicio del historial.";
+          showcase.append(note);
+        }
+        const grid = document.createElement("div");
+        grid.className = "profile-achievement-grid";
+        for (const family of data.families) {
+          grid.append(renderAchievementCard(family));
+        }
+        showcase.append(grid);
+        container.prepend(showcase);
+        return;
+      }
+
+      const tracks = data.tracks || [];
+      if (!tracks.length) {
+        const message = document.createElement("p");
+        message.className = "profile-achievement-error";
+        message.textContent = "No se encontraron medallas para esta canción.";
+        container.append(message);
+        return;
+      }
+      for (const track of tracks) {
+        const showcase = document.createElement("section");
+        showcase.className = "profile-achievement-showcase";
+        const heading = document.createElement("h3");
+        heading.textContent = `Medallas de ${track.track.title}`;
+        showcase.append(heading);
+        const grid = document.createElement("div");
+        grid.className = "profile-achievement-grid";
+        for (const family of track.families) {
+          grid.append(renderAchievementCard(family));
+        }
+        showcase.append(grid);
+        container.prepend(showcase);
+      }
+    }
+
+    async function loadAchievementProfile(route, revision, profile) {
+      const params = new URLSearchParams();
+      const path = `achievements/${profile}`;
+      if (profile === "artist") {
+        params.set("name", route.item.name);
+      } else {
+        params.set("title", route.item.title);
+        for (const artist of route.item.artists || []) params.append("artists", artist);
+      }
+      try {
+        const data = await request(path, params);
+        if (revision !== profileRequestRevision) return;
+        appendAchievementVitrine(data, profile);
+      } catch (error) {
+        if (revision !== profileRequestRevision) return;
+        console.warn("No se pudieron cargar las medallas del perfil.", error);
+        const message = document.createElement("p");
+        message.className = "profile-achievement-error";
+        message.textContent = error instanceof Error
+          ? `No se pudieron cargar las medallas: ${error.message}`
+          : "No se pudieron cargar las medallas del perfil.";
+        document.getElementById("profile-achievements").append(message);
+      }
     }
 
     async function openEntityProfile(profile, item, value) {
@@ -1313,6 +1470,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
             ["Última escucha", formatDateTime(data.last_play)]
           ]);
           appendArtistAchievements(data.achievements);
+          void loadAchievementProfile(route, revision, "artist");
           document.getElementById("profile-primary-list-title").textContent = "Temas principales";
           renderPaginatedTable("profile-primary-list", data.top_tracks, [
             { label: "Canción", key: "title", profile: "track" },
@@ -1343,6 +1501,7 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
             ["Última escucha", formatDateTime(data.last_play)]
           ]);
           appendTrackAchievements(data.achievements);
+          void loadAchievementProfile(route, revision, "track");
           document.getElementById("profile-primary-list-title").textContent = "Créditos";
           renderPaginatedTable("profile-primary-list", (data.artists || []).map(name => ({ name })), [
             { label: "Artista", key: "name", profile: "artist" }
@@ -3200,6 +3359,548 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       return renderRankListUi(containerId, rows, entity, metric, offset, openEntityProfile);
     }
 
+    const achievementIconPaths = {
+      music: "M9 18V5l12-2v13 M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M18 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6",
+      calendar: "M4 6h16v15H4z M8 3v6 M16 3v6 M4 11h16",
+      flame: "M12 22a7 7 0 0 0 7-7c0-4-3-6-4-11-1 3-2 4-4 6-1-3-2-4-2-4-1 4-4 6-4 9a7 7 0 0 0 7 7Z",
+      pulse: "M3 12h4l3-7 4 14 3-7h4",
+      rocket: "M5 19c3 0 4-1 4-4l7-7a5 5 0 0 1 5-2 5 5 0 0 1-2 5l-7 7c-3 0-4 1-4 4 M14 7l3 3 M5 19l-2 2",
+      note: "M9 18V5l12-2v13 M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M18 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6",
+      star: "m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z",
+      crown: "m3 7 4 4 5-7 5 7 4-4-2 12H5L3 7Z",
+      trophy: "M8 4h8v4a4 4 0 0 1-8 0V4Z M8 6H5v2a4 4 0 0 0 4 4m7-6h3v2a4 4 0 0 1-4 4m-3 0v4m-4 3h8m-7-3h6",
+      link: "M10 13a5 5 0 0 0 7.1 0l3-3A5 5 0 0 0 13 2.9l-1.7 1.7 M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21.1l1.7-1.7",
+      shield: "M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z",
+      return: "M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-2",
+      disc: "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0 M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+      repeat: "m17 1 4 4-4 4 M3 11V9a4 4 0 0 1 4-4h14 M7 23l-4-4 4-4 M21 13v2a4 4 0 0 1-4 4H3",
+      player: "M9 18V5l12-2v13 M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M18 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6",
+      map: "M3 6 9 3l6 3 6-3v15l-6 3-6-3-6 3V6Z M9 3v15 M15 6v15",
+      archive: "M3 4h18v4H3z M5 8v12h14V8 M9 12h6",
+      marathon: "M4 17c0-3 2-5 5-5 2 0 3 1 5 1s4-2 4-5 M8 7h.01 M18 18h.01 M5 21h14",
+      veteran: "M12 3v18 M5 7h14 M6 17h12 M8 3h8l3 4-3 4H8L5 7l3-4Z",
+      heart: "M20.8 8.8c0 5.4-8.8 11-8.8 11s-8.8-5.6-8.8-11A4.8 4.8 0 0 1 12 6a4.8 4.8 0 0 1 8.8 2.8Z"
+    };
+
+    function createAchievementMedal(level, icon, accessibleName) {
+      const medal = document.createElement("span");
+      medal.className = `achievement-medal tier-${level || 0}`;
+      medal.setAttribute("role", "img");
+      medal.setAttribute("aria-label", accessibleName);
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "1.8");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", achievementIconPaths[icon] || achievementIconPaths.music);
+      svg.append(path);
+      medal.append(svg);
+      return medal;
+    }
+
+    function appendAchievementProgress(container, progress, value, unit) {
+      const progressBar = document.createElement("div");
+      progressBar.className = "achievement-progress";
+      const percent = Math.max(0, Math.min(100, Number(progress?.progress_pct || 0)));
+      progressBar.setAttribute("role", "progressbar");
+      progressBar.setAttribute("aria-valuemin", "0");
+      progressBar.setAttribute("aria-valuemax", "100");
+      progressBar.setAttribute("aria-valuenow", String(percent));
+      progressBar.setAttribute(
+        "aria-valuetext",
+        progress?.next
+          ? `${formatNumber(value || 0)} de ${formatNumber(progress.next.threshold)} ${unit || ""}`.trim()
+          : progress?.tier
+            ? "Todos los niveles conseguidos"
+            : "Aún sin desbloquear",
+      );
+      const fill = document.createElement("span");
+      fill.style.width = `${percent}%`;
+      progressBar.append(fill);
+      const label = document.createElement("span");
+      label.className = "achievement-progress-label";
+      if (progress?.next) {
+        label.textContent =
+          `${formatNumber(value || 0)} / ${formatNumber(progress.next.threshold)} ${unit}`;
+      } else {
+        label.textContent = progress?.tier ? "Todos los niveles conseguidos" : "Aún sin desbloquear";
+      }
+      label.setAttribute("aria-hidden", "true");
+      container.append(progressBar, label);
+    }
+
+    function renderAchievementCard(family) {
+      const card = document.createElement("article");
+      card.className = "achievement-card";
+      const top = document.createElement("div");
+      top.className = "achievement-card-top";
+      const tierName = family.tier_name || "Sin medalla";
+      top.append(
+        createAchievementMedal(
+          family.tier,
+          family.icon,
+          `${family.name}, ${tierName}${family.next ? `, progreso al nivel ${family.next.name}` : ""}`,
+        ),
+      );
+      const copy = document.createElement("div");
+      copy.className = "achievement-card-copy";
+      const title = document.createElement("h4");
+      title.textContent = family.name;
+      const level = document.createElement("span");
+      level.className = "achievement-tier-name";
+      level.textContent = family.tier_name || (family.next ? `Meta: ${family.next.name}` : "En progreso");
+      copy.append(title, level);
+      top.append(copy);
+      card.append(top);
+      const metric = document.createElement("p");
+      metric.className = "achievement-metric";
+      metric.textContent = family.value == null
+        ? "Todavía no alcanzado"
+        : `${formatNumber(family.value)} ${family.unit || ""}`.trim();
+      card.append(metric);
+      if (family.next) {
+        const next = document.createElement("p");
+        next.className = "achievement-next";
+        next.textContent =
+          `Faltan ${formatNumber(family.next.remaining)} ${family.unit || ""} para ${family.next.name}`.trim();
+        card.append(next);
+      }
+      appendAchievementProgress(card, family, family.value, family.unit);
+      if (family.tiers?.length) {
+        const ladder = document.createElement("ol");
+        ladder.className = "achievement-tier-ladder";
+        ladder.setAttribute("aria-label", "Niveles de medalla");
+        for (const tier of family.tiers) {
+          const step = document.createElement("li");
+          const achieved = family.unlocked?.some(item => item.tier === tier.tier);
+          step.className = achieved ? "is-unlocked" : "";
+          step.title = `${tier.name}: ${formatNumber(tier.threshold)} ${family.unit || ""}`.trim();
+          step.setAttribute("aria-label", step.title);
+          step.textContent = tier.name;
+          ladder.append(step);
+        }
+        card.append(ladder);
+      }
+      if (family.rarity?.rarity) {
+        const rarity = document.createElement("span");
+        rarity.className = "achievement-rarity";
+        rarity.textContent = `${family.rarity.rarity} · ${formatDecimal(family.rarity.pct)}%`;
+        card.append(rarity);
+      }
+      if (family.record) {
+        const record = document.createElement("span");
+        record.className = "achievement-rarity";
+        record.textContent = "Récord de la biblioteca";
+        card.append(record);
+      }
+      const details = document.createElement("details");
+      details.className = "achievement-card-details";
+      const summary = document.createElement("summary");
+      summary.textContent = "Cómo se consigue y fechas";
+      details.append(summary);
+      if (family.description) {
+        const description = document.createElement("p");
+        description.textContent = family.description;
+        details.append(description);
+      }
+      const unlocked = family.unlocked || [];
+      if (unlocked.length) {
+        const list = document.createElement("ol");
+        list.className = "achievement-level-history";
+        for (const item of unlocked) {
+          const row = document.createElement("li");
+          const tier = document.createElement("strong");
+          const catalogTier = family.tiers?.find(entry => entry.tier === item.tier);
+          tier.textContent = catalogTier?.name || `Nivel ${item.tier}`;
+          const date = document.createElement("time");
+          date.dateTime = String(item.on);
+          date.textContent = formatDate(item.on);
+          row.append(tier, date);
+          if (item.evidence?.streak_start && item.evidence?.streak_end) {
+            const evidence = document.createElement("span");
+            evidence.textContent =
+              `Racha del ${formatDate(item.evidence.streak_start)} al ${formatDate(item.evidence.streak_end)}`;
+            row.append(evidence);
+          }
+          list.append(row);
+        }
+        details.append(list);
+      }
+      card.append(details);
+      return card;
+    }
+
+    function renderAchievementLeaders(containerId, entity, catalog, leaders) {
+      const container = document.getElementById(containerId);
+      container.replaceChildren();
+      const families = catalog.families.filter(
+        family => family.entity === entity && !family.calibration_required,
+      );
+      for (const family of families) {
+        const rows = leaders.filter(row => row.code === family.code);
+        const card = document.createElement("article");
+        card.className = "achievement-card achievement-leader-card";
+        const heading = document.createElement("div");
+        heading.className = "achievement-card-top";
+        heading.append(createAchievementMedal(0, family.icon, `${family.name}, líderes`));
+        const headingCopy = document.createElement("div");
+        headingCopy.className = "achievement-card-copy";
+        const title = document.createElement("h4");
+        title.textContent = family.name;
+        const detail = document.createElement("span");
+        detail.className = "achievement-tier-name";
+        detail.textContent = family.unit;
+        headingCopy.append(title, detail);
+        heading.append(headingCopy);
+        card.append(heading);
+        const list = document.createElement("ol");
+        list.className = "achievement-leader-list";
+        for (const row of rows.slice(0, 3)) {
+          const item = document.createElement("li");
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "achievement-entity-link";
+          button.textContent = row.name;
+          button.addEventListener("click", () => {
+            if (row.entity_type === "artist") {
+              void openEntityProfile("artist", { name: row.name }, row.name);
+            } else {
+              void openEntityProfile(
+                "track",
+                { title: row.title, artists: row.artists || [] },
+                row.title || row.name,
+              );
+            }
+          });
+          const value = document.createElement("span");
+          value.textContent = `${formatNumber(row.value)} ${family.unit}`;
+          item.append(button, value);
+          list.append(item);
+        }
+        if (!rows.length) {
+          const empty = document.createElement("li");
+          empty.textContent = "Aún no hay datos";
+          list.append(empty);
+        }
+        card.append(list);
+        container.append(card);
+      }
+    }
+
+    function renderAchievementRecent(items, catalog) {
+      const container = document.getElementById("achievements-recent");
+      container.replaceChildren();
+      const families = new Map(catalog.families.map(family => [family.code, family]));
+      for (const item of items) {
+        const row = document.createElement("li");
+        row.className = "achievement-timeline-item";
+        const date = document.createElement("time");
+        date.dateTime = String(item.unlocked_on);
+        date.textContent = formatDate(item.unlocked_on);
+        const content = document.createElement("div");
+        const family = families.get(item.code);
+        const entityName = item.entity_type === "global"
+          ? "Biblioteca"
+          : item.entity_type === "track" && item.artist_names?.length
+            ? `${item.name} — ${item.artist_names.join(", ")}`
+            : item.name;
+        const heading = document.createElement("strong");
+        heading.textContent =
+          `${family?.name || item.code} · ${family?.tiers?.find(tier => tier.tier === item.tier)?.name || `Nivel ${item.tier}`}`;
+        const subject = document.createElement("span");
+        subject.textContent = entityName;
+        content.append(heading, subject);
+        if (item.entity_type !== "global") {
+          const link = document.createElement("button");
+          link.type = "button";
+          link.className = "achievement-entity-link";
+          link.textContent = "Abrir";
+          link.addEventListener("click", () => {
+            if (item.entity_type === "artist") {
+              void openEntityProfile("artist", { name: item.name }, item.name);
+            } else {
+              void openEntityProfile(
+                "track",
+                { title: item.name, artists: item.artist_names || [] },
+                item.name,
+              );
+            }
+          });
+          content.append(link);
+        }
+        row.append(date, content);
+        container.append(row);
+      }
+      if (!items.length) {
+        const empty = document.createElement("li");
+        empty.className = "empty";
+        empty.textContent = "Todavía no hay medallas desbloqueadas.";
+        container.append(empty);
+      }
+    }
+
+    function renderAchievementToasts(items) {
+      const region = document.getElementById("achievement-toast-region");
+      region.replaceChildren();
+      let previouslyShown = [];
+      try {
+        previouslyShown = JSON.parse(
+          localStorage.getItem("mss-achievement-notified") || "[]",
+        );
+      } catch (error) {
+        console.warn("No se pudo leer el historial local de avisos de logros.", error);
+      }
+      const previouslyShownIds = Array.isArray(previouslyShown) ? previouslyShown : [];
+      const shown = new Set(previouslyShownIds);
+      const freshItems = items.filter(
+        item => !shown.has(`${item.entity_type}:${item.entity_id}:${item.code}:${item.tier}`),
+      );
+      if (
+        localStorage.getItem("mss-achievement-notifications") === "off"
+        || !freshItems.length
+      ) {
+        region.hidden = true;
+        return;
+      }
+      region.hidden = false;
+      const visible = freshItems.slice(0, 3);
+      const message = document.createElement("div");
+      message.className = "achievement-toast";
+      const text = document.createElement("p");
+      text.textContent = visible
+        .map(item => `${item.name}: ${item.code.replaceAll("_", " ")}`)
+        .join(" · ");
+      if (freshItems.length > visible.length) {
+        text.textContent += ` · +${freshItems.length - visible.length} logros más`;
+      }
+      const view = document.createElement("button");
+      view.type = "button";
+      view.className = "secondary-button";
+      view.textContent = "Ver";
+      view.addEventListener("click", () => {
+        document.getElementById("tab-achievements").click();
+      });
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "icon-button";
+      close.setAttribute("aria-label", "Cerrar aviso de logros");
+      close.textContent = "×";
+      close.addEventListener("click", () => {
+        region.replaceChildren();
+        region.hidden = true;
+      });
+      message.append(text, view, close);
+      region.setAttribute("role", "status");
+      region.setAttribute("aria-live", "polite");
+      region.append(message);
+      const ids = freshItems.map(item => ({
+        entity_type: item.entity_type,
+        entity_id: item.entity_id,
+        code: item.code,
+        tier: item.tier
+      }));
+      const shownIds = [
+        ...previouslyShownIds,
+        ...freshItems.map(item =>
+          `${item.entity_type}:${item.entity_id}:${item.code}:${item.tier}`,
+        ),
+      ].slice(-500);
+      localStorage.setItem("mss-achievement-notified", JSON.stringify(shownIds));
+      fetch("/api/achievements/seen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids })
+      }).catch(error => console.warn("No se pudieron marcar los logros como vistos.", error));
+    }
+
+    function setupAchievementSegments() {
+      const tablist = document.querySelector(".achievement-segments");
+      if (!tablist || tablist.dataset.bound) return;
+      tablist.dataset.bound = "true";
+      attachRovingTabNavigation(tablist, (button, { focus = false } = {}) => {
+        for (const tab of tablist.querySelectorAll('[role="tab"]')) {
+          const selected = tab === button;
+          tab.setAttribute("aria-selected", String(selected));
+          tab.tabIndex = selected ? 0 : -1;
+          const panel = document.getElementById(tab.getAttribute("aria-controls"));
+          if (panel) panel.hidden = !selected;
+        }
+        if (focus) button.focus();
+      });
+    }
+
+    function setupAchievementArtistSearch() {
+      const input = document.getElementById("achievement-artist-search");
+      const button = document.getElementById("achievement-artist-search-button");
+      if (!input || !button || button.dataset.bound) return;
+      button.dataset.bound = "true";
+      const search = async () => {
+        const term = input.value.trim();
+        const results = document.getElementById("achievement-artist-search-results");
+        results.replaceChildren();
+        if (!term) {
+          results.textContent = "Escribe el nombre de un artista.";
+          return;
+        }
+        button.disabled = true;
+        results.textContent = "Buscando…";
+        try {
+          const params = new URLSearchParams({
+            entity: "artist",
+            metric: "plays",
+            search: term,
+            limit: "10"
+          });
+          const rows = await request("top", params);
+          results.replaceChildren();
+          if (!rows.length) {
+            results.textContent = "No se encontraron artistas.";
+            return;
+          }
+          for (const row of rows) {
+            const result = document.createElement("button");
+            result.type = "button";
+            result.className = "achievement-entity-link";
+            result.textContent = `${row.name} · ${formatNumber(row.plays)} reproducciones`;
+            result.addEventListener("click", () => {
+              void openEntityProfile("artist", { name: row.name }, row.name);
+            });
+            results.append(result);
+          }
+        } catch (error) {
+          results.textContent = error instanceof Error ? error.message : "No se pudo buscar.";
+        } finally {
+          button.disabled = false;
+        }
+      };
+      button.addEventListener("click", () => void search());
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          void search();
+        }
+      });
+    }
+
+    function renderAchievements(data) {
+      const overview = document.getElementById("achievements-overview");
+      overview.replaceChildren();
+      const collector = data.overview.collector;
+      const summary = document.createElement("article");
+      summary.className = "panel achievement-collector";
+      const title = document.createElement("div");
+      title.className = "achievement-collector-level";
+      title.append(
+        createAchievementMedal(collector.level, "trophy", `Nivel ${collector.level}, ${collector.name}`),
+      );
+      const levelCopy = document.createElement("div");
+      const heading = document.createElement("h3");
+      heading.textContent = collector.name;
+      const points = document.createElement("p");
+      points.textContent = `${formatNumber(collector.points)} puntos de coleccionista`;
+      levelCopy.append(heading, points);
+      title.append(levelCopy);
+      summary.append(title);
+      const summaryStats = document.createElement("div");
+      summaryStats.className = "achievement-summary-stats";
+      for (const [label, value] of [
+        ["Medallas globales", `${data.overview.global_medals} / ${data.overview.global_medals_possible}`],
+        ["Medallas totales", formatNumber(data.overview.medals)],
+        ["Mejor racha", `${formatNumber(data.overview.longest_streak)} días`]
+      ]) {
+        const item = document.createElement("div");
+        const name = document.createElement("span");
+        name.textContent = label;
+        const number = document.createElement("strong");
+        number.textContent = value;
+        item.append(name, number);
+        summaryStats.append(item);
+      }
+      summary.append(summaryStats);
+      if (collector.next) {
+        const next = document.createElement("p");
+        next.className = "achievement-collector-next";
+        next.textContent =
+          `Siguiente nivel: ${collector.next.name} · faltan ${formatNumber(collector.next.remaining)} puntos`;
+        summary.append(next);
+        appendAchievementProgress(summary, collector, collector.points, "puntos");
+      }
+      overview.append(summary);
+
+      const upcoming = document.getElementById("achievements-upcoming");
+      upcoming.replaceChildren();
+      for (const achievement of data.overview.upcoming) {
+        upcoming.append(renderAchievementCard(achievement));
+      }
+      if (!data.overview.upcoming.length) {
+        upcoming.textContent = "Todos los logros disponibles están desbloqueados.";
+      }
+
+      renderAchievementLeaders(
+        "achievements-artist-leaders",
+        "artist",
+        data.catalog,
+        data.leaders,
+      );
+      renderAchievementLeaders(
+        "achievements-track-leaders",
+        "track",
+        data.catalog,
+        data.leaders,
+      );
+      for (const [entity, containerId] of [
+        ["artist", "achievements-artist-leaders"],
+        ["track", "achievements-track-leaders"]
+      ]) {
+        const container = document.getElementById(containerId);
+        for (const family of data.catalog.families.filter(
+          item => item.entity === entity && item.calibration_required,
+        )) {
+          const pending = document.createElement("article");
+          pending.className = "achievement-card achievement-pending-card";
+          pending.append(createAchievementMedal(0, family.icon, `${family.name}, pendiente de calibración`));
+          const title = document.createElement("h4");
+          title.textContent = family.name;
+          const description = document.createElement("p");
+          description.textContent = "Pendiente de calibración; todavía no suma puntos ni se desbloquea.";
+          pending.append(title, description);
+          container.append(pending);
+        }
+      }
+      const global = document.getElementById("achievements-global-families");
+      global.replaceChildren();
+      for (const family of data.overview.global_families) {
+        const definition = data.catalog.families.find(item => item.code === family.code);
+        global.append(renderAchievementCard({ ...definition, ...family }));
+      }
+
+      const secrets = document.getElementById("achievements-secrets");
+      secrets.replaceChildren();
+      for (const name of ["El primero", "Abre-años", "Cierra-años", "Banda sonora del día"]) {
+        const card = document.createElement("article");
+        card.className = "achievement-card achievement-secret-card";
+        card.append(createAchievementMedal(0, "shield", "Logro secreto"));
+        const title = document.createElement("h4");
+        title.textContent = "???";
+        const detail = document.createElement("p");
+        detail.textContent = `Secreto de artista · ${name} · en calibración`;
+        card.append(title, detail);
+        secrets.append(card);
+      }
+
+      renderAchievementRecent(data.recent.items, data.catalog);
+      renderAchievementToasts(data.unseen.items);
+      setupAchievementSegments();
+      setupAchievementArtistSearch();
+      renderInsights({ milestones: data.milestones }, data.summary);
+      const state = document.getElementById("achievements-state");
+      state.hidden = true;
+    }
+
     function renderTabData(tabId, data, summary = null) {
       if (tabId === "panel-summary") {
         renderTimeline(data.timeline);
@@ -3281,6 +3982,8 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
           { label: "Artista", key: "name", profile: "artist" },
           { label: "Reproducciones como invitado", key: "featuring_plays", numeric: true, format: formatNumber }
         ]);
+      } else if (tabId === "panel-achievements") {
+        renderAchievements(data);
       }
       lastRenderedTab = { tabId, data, summary };
     }
@@ -3340,6 +4043,20 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
         ]);
         return { newArtists, collabs, enrichment };
       }
+      if (tabId === "panel-achievements") {
+        const [overview, catalog, leaders, recent, unseen, milestones] = await Promise.all([
+          request("achievements/overview", new URLSearchParams()),
+          request("achievements/catalog", new URLSearchParams()),
+          request("achievements/leaders", new URLSearchParams({ limit: "3" })),
+          request("achievements/recent", new URLSearchParams({ limit: "30" })),
+          request(
+            "achievements/recent",
+            new URLSearchParams({ limit: "50", unseen: "true" }),
+          ),
+          request("milestones", new URLSearchParams())
+        ]);
+        return { overview, catalog, leaders, recent, unseen, milestones };
+      }
       return {};
     }
 
@@ -3361,6 +4078,74 @@ import { getViewByPanelId } from "./views/registry.js?v=6.2";
       const target = document.getElementById("settings-state");
       target.textContent = message;
       target.dataset.state = state;
+    }
+
+    async function loadAchievementSettings() {
+      const status = document.getElementById("settings-achievements-status");
+      const button = document.getElementById("settings-achievements-recalculate");
+      try {
+        const response = await fetch("/api/achievements/status");
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.detail || "No se pudo consultar el estado.");
+        }
+        button.dataset.available = String(result.available);
+        button.disabled = !result.available;
+        if (!result.computed) {
+          status.textContent =
+            "Aún no se ha ejecutado el primer cálculo de logros.";
+          return;
+        }
+        const calculatedAt = result.computed_at
+          ? formatDateTime(result.computed_at)
+          : "sin fecha";
+        const versionNote = result.catalog_version === result.current_catalog_version
+          ? `Catálogo v${result.catalog_version}`
+          : `Hay que actualizar el catálogo a v${result.current_catalog_version}`;
+        const dataNote = result.computed_for_data_version === result.current_data_version
+          ? "datos al día"
+          : "hay cambios pendientes de calcular";
+        status.textContent =
+          `${versionNote} · ${dataNote} · último cálculo: ${calculatedAt}`;
+      } catch (error) {
+        button.dataset.available = "false";
+        button.disabled = true;
+        status.textContent = error instanceof Error
+          ? `No se pudo consultar el cálculo de logros: ${error.message}`
+          : "No se pudo consultar el cálculo de logros.";
+      }
+    }
+
+    async function recalculateAchievements() {
+      const button = document.getElementById("settings-achievements-recalculate");
+      const status = document.getElementById("settings-achievements-status");
+      if (!window.confirm(
+        "Se recalcularán todas las medallas a partir de los resúmenes actuales. No se modificarán reproducciones ni resúmenes. ¿Continuar?",
+      )) return;
+      button.disabled = true;
+      status.textContent = "Recalculando medallas; puede tardar unos instantes…";
+      try {
+        const headers = {};
+        if (settingsAdminKey) headers["X-API-Key"] = settingsAdminKey;
+        const response = await fetch("/api/achievements/recalculate", {
+          method: "POST",
+          headers,
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.detail || "No se pudieron recalcular las medallas.");
+        }
+        status.textContent =
+          `Cálculo completado · catálogo v${result.catalog_version} · ${formatDateTime(result.computed_at)}`;
+        await loadAchievementSettings();
+      } catch (error) {
+        console.error("No se pudieron recalcular los logros.", error);
+        status.textContent = error instanceof Error
+          ? `No se pudo recalcular: ${error.message}`
+          : "No se pudieron recalcular los logros.";
+      } finally {
+        button.disabled = button.dataset.available !== "true";
+      }
     }
 
     function clearSettingsPreview() {
@@ -4347,6 +5132,9 @@ ed_at: new Date().toISOString(),
         history.pushState(null, "", "#settings");
       }
       lastHandledLocation = location.href;
+      document.getElementById("settings-achievement-notifications").checked =
+        localStorage.getItem("mss-achievement-notifications") !== "off";
+      void loadAchievementSettings();
       if (load) loadDashboard();
     }
 
@@ -4375,6 +5163,19 @@ ed_at: new Date().toISOString(),
     document.getElementById("settings-admin-key").addEventListener("input", event => {
       settingsAdminKey = event.currentTarget.value.trim();
     });
+    document.getElementById("settings-achievement-notifications").addEventListener(
+      "change",
+      event => {
+        localStorage.setItem(
+          "mss-achievement-notifications",
+          event.currentTarget.checked ? "on" : "off",
+        );
+      },
+    );
+    document.getElementById("settings-achievements-recalculate").addEventListener(
+      "click",
+      () => void recalculateAchievements(),
+    );
     document.getElementById("refresh-button").addEventListener("click", () => {
       if (activeEntityProfile) {
         void renderEntityProfile(activeEntityProfile, {

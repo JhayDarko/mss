@@ -80,7 +80,13 @@ def test_parse_playing_now_payload_does_not_require_timestamp() -> None:
     assert listens == []
 
 
-def test_live_ingest_queues_missing_track_and_artist_metadata() -> None:
+def test_live_ingest_queues_missing_track_and_artist_metadata(monkeypatch) -> None:
+    achievement_refreshes = []
+    monkeypatch.setattr(
+        "core.rollups.refresh_achievements",
+        lambda cursor, **kwargs: achievement_refreshes.append(kwargs),
+    )
+
     class IngestCursor:
         def __init__(self, *, inserted_play: bool = True) -> None:
             self.statements: list[tuple[str, tuple[object, ...]]] = []
@@ -133,6 +139,12 @@ def test_live_ingest_queues_missing_track_and_artist_metadata() -> None:
         and params == (date(2023, 11, 14), "America/Bogota")
         for query, params in cursor.statements
     )
+    assert achievement_refreshes == [
+        {
+            "from_day": date(2023, 11, 14),
+            "timezone_name": "America/Bogota",
+        }
+    ]
 
     duplicate_cursor = IngestCursor(inserted_play=False)
     duplicate_summary = ingest_live_listens(
@@ -148,6 +160,7 @@ def test_live_ingest_queues_missing_track_and_artist_metadata() -> None:
         "select public.refresh_days" in query.lower()
         for query, _ in duplicate_cursor.statements
     )
+    assert len(achievement_refreshes) == 1
 
 
 def test_validate_token_requires_pano_token(monkeypatch) -> None:

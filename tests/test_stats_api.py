@@ -1224,9 +1224,77 @@ def test_new_analytics_routes_are_public(monkeypatch) -> None:
             client.get("/api/comparisons"),
             client.get("/api/milestones"),
             client.get("/api/data-quality"),
+            client.get("/api/achievements/overview"),
+            client.get("/api/achievements/catalog?entity=artist"),
+            client.get("/api/achievements/artist?name=Yung%20Beef"),
+            client.get("/api/achievements/track?title=CELL&artists=Nko"),
+            client.get("/api/achievements/recent?limit=10"),
         ]
+        monkeypatch.setattr(
+            "app._run_database_operation",
+            lambda operation, use_cache: {
+                "available": True,
+                "computed": False,
+                "catalog_version": None,
+                "current_catalog_version": 1,
+                "computed_for_data_version": None,
+                "current_data_version": 2,
+                "computed_at": None,
+            },
+        )
+        status = client.get("/api/achievements/status")
+        monkeypatch.setattr("app._query_database", lambda operation: [])
+        leaders = client.get("/api/achievements/leaders?code=artist_devotion")
 
-    assert [response.status_code for response in responses] == [200, 200, 200, 200]
+    assert [response.status_code for response in responses] == [200] * 9
+    assert status.status_code == 200
+    assert status.json()["computed"] is False
+    assert leaders.status_code == 200
+    assert leaders.json() == []
+
+
+def test_achievement_seen_accepts_unlock_ids_and_rejects_invalid_payload(monkeypatch) -> None:
+    class SeenCursor:
+        rowcount = 1
+
+        def __init__(self) -> None:
+            self.statements = []
+
+        def execute(self, query, params=()) -> None:
+            self.statements.append((query, params))
+
+    cursor = SeenCursor()
+    monkeypatch.setattr("app._write_database", lambda operation: operation(cursor))
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/achievements/seen",
+            json={
+                "ids": [
+                    {
+                        "entity_type": "artist",
+                        "entity_id": 12,
+                        "code": "artist_devotion",
+                        "tier": 2,
+                    }
+                ]
+            },
+        )
+        invalid = client.post("/api/achievements/seen", json={"ids": [[]]})
+
+    assert response.status_code == 200
+    assert response.json() == {"marked": 1}
+    assert "update public.achievement_unlock" in cursor.statements[0][0].lower()
+    assert invalid.status_code == 422
+
+
+def test_achievement_recalculation_requires_admin_key(monkeypatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", "expected-secret")
+
+    with TestClient(app) as client:
+        response = client.post("/api/achievements/recalculate")
+
+    assert response.status_code == 401
 
 
 def test_enrichment_route_is_public(monkeypatch) -> None:
@@ -1307,7 +1375,11 @@ def test_dashboard_phase1_visual_fixes(monkeypatch) -> None:
     assert "No disponible en el CSV" not in html
     assert 'id="profile-achievements"' in html
     assert "Discos de Oro, Platino y Diamante" in html
-    assert "medalla" not in html.casefold()
+    assert 'id="tab-achievements"' in html
+    assert 'id="profile-achievements"' in html
+    assert "renderAchievementCard(family)" in html
+    assert "profile-achievement-history" in html
+    assert "achievement-tier-ladder" in html
 
 
 def test_dashboard_phase2_navigation_and_scope(monkeypatch) -> None:
@@ -1388,7 +1460,8 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
         modules = _dashboard_module_source(client)
 
     html = response.text + styles.text + script.text + modules
-    assert html.count('class="tab-icon"') == 5
+    assert html.count('class="tab-icon"') == 6
+    assert 'id="tab-achievements"' in html
     assert ".table-wrap tbody tr { display: grid;" in html
     assert "height: 100dvh" in html
     assert "grid-template-rows: repeat(7, 14px)" in html
@@ -1414,11 +1487,11 @@ def test_dashboard_phase4_mobile_and_accessibility_support(monkeypatch) -> None:
 def test_dashboard_assets_are_served_separately() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.25")
-        script = client.get("/js/main.js?v=6.28")
+        styles = client.get("/css/main.css?v=6.27")
+        script = client.get("/js/main.js?v=6.30")
 
-    assert 'href="/css/main.css?v=6.25"' in response.text
-    assert 'src="/js/main.js?v=6.28"' in response.text
+    assert 'href="/css/main.css?v=6.27"' in response.text
+    assert 'src="/js/main.js?v=6.30"' in response.text
     assert 'id="artist-search" type="search"' in response.text
     assert styles.headers["content-type"].startswith("text/css")
     assert "javascript" in script.headers["content-type"]
@@ -1446,12 +1519,12 @@ def test_dashboard_exposes_a_live_now_playing_card(monkeypatch) -> None:
 def test_dashboard_assets_are_versioned_and_chart_js_is_served_locally() -> None:
     with TestClient(app) as client:
         response = client.get("/")
-        styles = client.get("/css/main.css?v=6.25")
-        script = client.get("/js/main.js?v=6.28")
+        styles = client.get("/css/main.css?v=6.27")
+        script = client.get("/js/main.js?v=6.30")
         chart = client.get("/vendor/chart.umd.min.js")
 
-    assert 'href="/css/main.css?v=6.25"' in response.text
-    assert 'src="/js/main.js?v=6.28"' in response.text
+    assert 'href="/css/main.css?v=6.27"' in response.text
+    assert 'src="/js/main.js?v=6.30"' in response.text
     assert 'src="/vendor/chart.umd.min.js"' in response.text
     assert styles.status_code == 200
     assert script.status_code == 200
